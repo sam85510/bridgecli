@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// 假 ps：只給「從桌面接過來」測試用。
+// 伺服器問「-axo pid=,command=」時，只回測試自己登記的程序（FAKE_PS_MAP 檔），
+// 所以真電腦上的程序永遠不會被當成桌面 claude 殺掉；其他問法原樣交給真的 /bin/ps。
+'use strict';
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+const map = process.env.FAKE_PS_MAP;
+if (map && args.join(' ') === '-axo pid=,command=') {
+  let m = {};
+  try { m = JSON.parse(fs.readFileSync(map, 'utf8')); } catch { }
+  const lines = Object.entries(m).map(([pid, cmd]) => `${String(pid).padStart(6)} ${cmd}`);
+  process.stdout.write(lines.join('\n') + (lines.length ? '\n' : ''));
+  process.exit(0);
+}
+const r = spawnSync('/bin/ps', args, { stdio: 'inherit' });
+process.exit(r.status ?? 1);

@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+// 假 claude 終端機：放在測試自己的 tmux 裡跑，不連任何 AI。
+// - FAKE_CLI_CTRL 檔內容是 busy 就在畫面印「Working (esc to interrupt)」，伺服器會當它在忙；wait 就印選單（等人按）；其他就是閒著
+// - 每收到一行輸入（伺服器 paste + Enter）就記一筆到 FAKE_CLI_LOG
+// - 有 FAKE_SESSION_DIR + FAKE_SID 時，自己寫一份跟真 claude 一樣格式的對話登記檔（sessions/<pid>.json）
+import fs from 'node:fs';
+import path from 'node:path';
+const E = process.env;
+const note = obj => { if (E.FAKE_CLI_LOG) try { fs.appendFileSync(E.FAKE_CLI_LOG, JSON.stringify({ ...obj, at: Date.now() }) + '\n'); } catch { } };
+note({ ev: 'start', pid: process.pid, argv: process.argv.slice(2) });
+if (E.FAKE_SESSION_DIR && E.FAKE_SID) {
+  fs.mkdirSync(E.FAKE_SESSION_DIR, { recursive: true });
+  fs.writeFileSync(path.join(E.FAKE_SESSION_DIR, process.pid + '.json'), JSON.stringify({
+    pid: process.pid, sessionId: E.FAKE_SID, cwd: process.cwd(), status: 'idle', kind: 'interactive',
+    name: '測試排隊', startedAt: Date.now(), updatedAt: Date.now(),
+  }));
+}
+// 用備用畫面（跟全螢幕程式一樣），清畫面時舊字不會留在捲動紀錄裡被伺服器讀到
+process.stdout.write('\x1b[?1049h');
+let last = null;
+function draw(force) {
+  let st = 'idle';
+  try { st = fs.readFileSync(E.FAKE_CLI_CTRL, 'utf8').trim(); } catch { }
+  if (st === last && !force) return;
+  last = st;
+  process.stdout.write('\x1b[H\x1b[2J\x1b[3J' + (st === 'busy' ? '✻ Working (esc to interrupt)\n' : st === 'wait' ? 'Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel\n' : 'ready\n') + '> ');
+}
+draw(true);
+setInterval(draw, 100);
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', d => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf('\n')) >= 0) {
+    const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
+    note({ ev: 'line', text: line });
+    draw(true);
+  }
+});

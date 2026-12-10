@@ -1,0 +1,94 @@
+#!/bin/zsh
+# BridgeCLI 終端機指令：設定目前 Claude 對話的標題或分區，也可查詢對話。
+exec python3 - "${0:A:h:h}" "$@" <<'PY'
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+root = Path(sys.argv[1])
+aliases = {"標題": "title", "title": "title", "分區": "section", "section": "section", "查": "get", "get": "get", "收": "close", "close": "close", "送回電腦": "todesk", "todesk": "todesk"}
+op = aliases.get(sys.argv[2]) if len(sys.argv) > 2 else None
+value = sys.argv[3] if len(sys.argv) > 3 else ""
+if not op:
+    sys.exit('用法：bridgecli 標題 "<名稱>"、bridgecli 分區 "<分區名>"、bridgecli 查 [對話編號] 、bridgecli 收 或 bridgecli 送回電腦')
+if op not in ("get", "close", "todesk") and len(sys.argv) < 4:
+    sys.exit("請提供標題或分區名稱。空字串可清除分區。")
+
+explicit = os.environ.get("BRIDGE_CONFIG")
+config_file = Path(explicit).resolve() if explicit else root / "config.json"
+try:
+    with config_file.open(encoding="utf-8") as handle:
+        config = json.load(handle)
+except FileNotFoundError:
+    if explicit:
+        sys.exit("讀不到設定檔：" + str(config_file))
+    config = {}
+except (OSError, ValueError):
+    sys.exit("無法讀取設定檔：" + str(config_file))
+
+def resolve_config_dir(folder):
+    path = Path(folder).expanduser()
+    return str(path if path.is_absolute() else (root / path).resolve())
+
+env_cfg = os.environ.get("CLAUDE_CONFIG_DIR")
+default_cfg = env_cfg or "~/.claude"
+accounts = config.get("claude", {}).get("accounts", [{}])
+configured_dirs = [resolve_config_dir(a.get("configDir") or default_cfg) for a in accounts]
+dirs = list(dict.fromkeys([resolve_config_dir(env_cfg)] + configured_dirs if env_cfg else configured_dirs))
+sid, cfg = (value, "") if op == "get" and value else ("", "")
+if not sid:
+    # 身分以實際 PID 存檔為準。遇到 shell 包裝器就逐層往上找。
+    pid = os.getppid()
+    while pid > 1 and not sid:
+        for folder in dirs:
+            try:
+                with (Path(folder) / "sessions" / f"{pid}.json").open(encoding="utf-8") as handle:
+                    current = json.load(handle).get("sessionId", "")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if current:
+                sid, cfg = current, folder
+                break
+        if not sid:
+            result = subprocess.run(["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True)
+            pid = int(result.stdout.strip() or "0") if result.returncode == 0 else 0
+if not re.fullmatch(r"[0-9a-f-]{36}", sid):
+    sys.exit("找不到對話編號。請在 Claude 終端機裡執行，或用「查」指定編號。")
+try:
+    port = int(os.environ.get("BRIDGE_PORT") or config.get("server", {}).get("port", 3100))
+    if not 1 <= port <= 65535:
+        raise ValueError
+except (TypeError, ValueError):
+    sys.exit("連接埠須為 1 到 65535。")
+
+req = urllib.request.Request(f"http://127.0.0.1:{port}/api/self",
+    data=json.dumps({"op": op, "value": value, "sid": sid, "cfg": cfg}).encode(),
+    headers={"content-type": "application/json"})
+try:
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(req, timeout=5) as response:
+        result = json.load(response)
+except urllib.error.HTTPError as exc:
+    try:
+        detail = json.load(exc).get("error") or str(exc)
+    except (ValueError, AttributeError):
+        detail = str(exc)
+    sys.exit("沒改成：" + detail)
+except (OSError, ValueError) as exc:
+    sys.exit("連不到 BridgeCLI（" + str(exc) + "）")
+if op == "get":
+    print(json.dumps(result, ensure_ascii=False))
+elif op == "todesk":
+    print("好，5 秒後把這個對話送回電腦桌面 App；到桌面 App（或手機 Claude App）點這個對話，打一句「接著做」就接上，那邊有電腦控制")
+elif op == "close":
+    print("好，5 秒後收起這個對話（交接網頁清單會先標「關閉中」）")
+elif op == "title":
+    print("標題改成「" + result.get("title", "") + "」")
+else:
+    print("放進分區「" + (result.get("section") or "原本的") + "」")
+PY

@@ -1,0 +1,9 @@
+config.json
+config.*.json
+data/
+push/data/
+*.log
+*.bak
+*.bak-*
+tests/_run-*
+.DS_Store

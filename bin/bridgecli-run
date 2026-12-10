@@ -1,0 +1,43 @@
+#!/bin/sh
+# Run a CLI (claude, codex, agy …) inside its own tmux server so the BridgeCLI phone page can see it.
+# Usage:  bridgecli-run claude [args…]
+# Tip:    alias claude='bridgecli-run claude'   (in ~/.zshrc or ~/.bashrc)
+# Skip:   BRIDGECLI_NO_TMUX=1 claude …
+# 用終端機開的對話，手機的 BridgeCLI 也看得到：每次開一個自己的 tmux（名字 bridgecli-run-…），關掉就結束。
+[ $# -gt 0 ] || { echo "usage: bridgecli-run <command> [args…]" >&2; exit 2; }
+TM=${BRIDGECLI_TMUX:-tmux}
+if [ -n "$TMUX" ] || [ -n "$BRIDGECLI_NO_TMUX" ] || [ ! -t 0 ] || [ ! -t 1 ] || ! command -v "$TM" >/dev/null 2>&1; then
+  exec "$@"
+fi
+name="${BRIDGECLI_RUN_PREFIX:-bridgecli-run-}$(date +%m%d%H%M%S)-$$"
+tmp=${TMPDIR:-/tmp}; tmp=${tmp%/}
+tail="$tmp/$name.tail"; rcf="$tmp/$name.rc"
+rm -f "$tail" "$rcf"
+# Inside tmux: run the command, then save its last screen and exit code before the window closes.
+runner='t=$1; r=$2; shift 2; "$@"; rc=$?; '"$TM"' capture-pane -p -t "$TMUX_PANE" -S -30 > "$t" 2>/dev/null; echo $rc > "$r"; exit $rc'
+"$TM" -u -L "$name" new-session -s "$name" -c "$PWD" -e "BRIDGECLI_RUN=$name" \
+  -- /bin/sh -c "$runner" bridgecli-run "$tail" "$rcf" "$@" \; \
+  set-option -t "$name" status off \; \
+  set-option -t "$name" mouse on \; \
+  set-option -t "$name" history-limit 50000 \; \
+  set-option -t "$name" escape-time 10
+trc=$?
+rc=""; [ -s "$rcf" ] && rc=$(cat "$rcf")
+[ -s "$tail" ] && grep -v 'Pane is dead' "$tail" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' | tail -n 12
+rm -f "$tail" "$rcf"
+if [ -z "$rc" ] && "$TM" -L "$name" has-session -t "$name" 2>/dev/null; then
+  echo "(still running in the background — reattach with: $TM -L $name attach)"
+  exit 0
+fi
+sock="${TMUX_TMPDIR:-/tmp}/tmux-$(id -u)/$name"
+made=0; [ -S "$sock" ] && made=1
+rm -f "$sock"
+if [ -z "$rc" ]; then
+  if [ $trc -ne 0 ] && [ $made = 0 ]; then
+    echo "(tmux could not start — running directly; the phone page will not see this one)" >&2
+    exec "$@"
+  fi
+  echo "(the window was closed from outside)" >&2
+  exit 1
+fi
+exit "$rc"
