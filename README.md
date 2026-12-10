@@ -178,7 +178,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 ## License
 
-TBD
+[MIT](LICENSE)
 
 ---
 
@@ -315,4 +315,4 @@ node bin/bridgecli-service.mjs install --print   # 只印出要寫的檔，不�
 
 ### 授權
 
-TBD（還沒定）
+[MIT](LICENSE)：可以自由使用、修改、散布，保留著作權聲明即可。
