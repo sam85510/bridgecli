@@ -43,7 +43,8 @@ const DEFAULTS = {
   workspaces: [{ id: 'home', label: '家目錄', path: '~' }],
   workspaceRoot: '~',
   usage: { sources: [], auto: true },
-  handoff: { tickets: null, toDesktop: [], fromDesktop: {} },
+  // 交接單：主視窗用 /handoff（bin/bridgecli-handoff new）寫單 → 網頁選誰接 → 寫結論 → 伺服器用 bridgecli-handoff send 傳回主視窗
+  handoff: { tickets: { format: 'markdown-sidecar', directory: '~/.bridgecli/handoff', topicField: 'topic', fromField: 'from', resultSuffix: '.result.md', stateSuffix: '.state', takenSuffix: '.taken' }, toDesktop: [], fromDesktop: {} },
   push: { enabled: 'auto' },
   ui: { appName: 'BridgeCLI', hideTitlePrefixes: [], summaryStripPrefixes: [] },
   stt: { python: null, model: 'nvidia/nemotron-3.5-asr-streaming-0.6b', language: 'zh-CN', idleMinutes: 10 },
@@ -237,7 +238,7 @@ async function capture(t, lines = 40) {
   try { return (await tm(t, ['capture-pane', '-p', '-t', t.pane, '-S', String(-lines)])).stdout; } catch { return ''; }
 }
 // 只認終端機真的跳出選單的樣子；AI 回覆裡的「要不要…？」不算（12/7 誤判成等你）
-const WAIT_RE = /[❯›]\s*1\.\s|Esc to cancel|\(y\/n\)|^\s*[│|]?\s*(Do you want to|Would you like to|Allow [^\n]*\?)/m;
+const WAIT_RE = /[❯›]\s*1\.\s|^\s*>\s*1\.\s+Yes\b|Run this command\?|Requesting permission for|Esc to cancel|\(y\/n\)|^\s*[│|]?\s*(Do you want to|Would you like to|Allow [^\n]*\?)/m;
 async function paste(t, text) {
   const buf = 'bridge-' + crypto.randomBytes(4).toString('hex');
   await new Promise((res, rej) => {
@@ -734,7 +735,7 @@ async function listSessions() {
     let last = '', firstMe = '', mtime = j.updatedAt || 0, ctx = null, named = '', ask = false;
     if (file) {
       ctx = await claudeCtx(file);
-      // 對話自己改的名字（取名.py 寫進紀錄的 customTitle）優先，CLI 自動取的「02sam-38」這種不算
+      // 對話自己改的名字（寫進紀錄的 customTitle）優先，CLI 自動取的「proj-38」這種不算
       try { named = jsonStr(await cachedTail(file, 400 * 1024), 'customTitle') ?? ''; } catch { }
       try {
         const items = await messages(file, 96 * 1024);
@@ -1215,19 +1216,30 @@ async function newTask(acct, section, text, opt = {}) {
       if (section) opt.assignSec = section;
     }
   }
+  // 家目錄：Claude 每次都要重按「信任這個資料夾」（只算這一次），一定卡 → 改開在預設工作資料夾
+  if (cwd && path.resolve(cwd) === path.resolve(HOME)) cwd = defaultWorkspace()?.path || ROOT;
   const name = opt.scheduleName || `bridgecli-${acct}-${stamp()}-${crypto.randomBytes(3).toString('hex')}`;
   const { t, pid } = await launchPane(a, name, cwd, opt.args || [], opt);
   await tm(t, ['set-option', '-t', name, 'status', 'off']).catch(() => {});
   // 排程的首句由伺服器巡查送出，讓重啟或等待資料夾信任時仍能接續。
   if (opt.scheduleName) return { name, pane: t.pane };
   pending.set(name, { state: opt.label ? opt.label + '：開啟中' : '開啟中', at: Date.now() });
+  pendT.set(name, t);
   pendWhat.set(name, a.label + (text ? '・' + String(text).replace(/\s+/g, ' ').slice(0, 12) + (String(text).length > 12 ? '…' : '') : ''));
   (async () => {
     try {
-      for (let i = 0; i < 90; i++) {
+      let asking = 0;
+      for (let i = 0; i < 90 + asking; i++) {
         await sleep(1000);
         try { await run(TMUX, ['-S', t.sock, 'has-session', '-t', name]); } catch { throw new Error("can't find session"); }
         const scr0 = await capture(t, 30);
+        // 在問人（信任資料夾、要不要允許…）：網頁卡片上直接看畫面、按選項；等人按的時間不算逾時（最多等 30 分鐘）
+        const askNow = /trust|信任/i.test(scr0) || WAIT_RE.test(scr0.split('\n').slice(-16).join('\n'));
+        if (askNow && !(acct !== X && acct !== G && /Esc to close/i.test(scr0) && !/trust|信任/i.test(scr0))) {
+          if (asking < 1800) asking++;
+          pending.set(name, { state: /trust|信任/i.test(scr0) ? '在問要不要信任這個資料夾，按「看畫面」選' : '在問你一件事，按「看畫面」回答', ask: true, at: Date.now() });
+          continue;
+        }
         if (acct === X || acct === G) {
           if (i >= 3 && taskPromptReady(a, scr0)) {
             await sleep(800);
@@ -1244,7 +1256,6 @@ async function newTask(acct, section, text, opt = {}) {
         const scr = await capture(t, 30);
         // CLI 更新後偶爾先跳一頁新功能說明（底下寫 Enter to continue · Esc to close），不關掉就一直卡著
         if (!found && /Esc to close/i.test(scr) && !/trust|信任/i.test(scr)) { await tm(t, ['send-keys', '-t', t.pane, 'Escape']).catch(() => {}); continue; }
-        if (/trust|信任/i.test(scr) && !found) { pending.set(name, { state: '要在電腦上按一下「信任這個資料夾」才能開始，回到電腦時處理', at: Date.now() }); continue; }
         if (found && i >= 2) {
           await sleep(1500);
           if (text) await paste(t, text);
@@ -1254,7 +1265,7 @@ async function newTask(acct, section, text, opt = {}) {
           return;
         }
       }
-      pending.set(name, { state: '開太久沒好，回到電腦時看一下那個視窗', at: Date.now() });
+      pending.set(name, { state: '開太久沒好，按「看畫面」看它卡在哪', ask: true, at: Date.now() });
     } catch (e) {
       const why = /can't find|no server/.test(e.message) ? '終端機視窗已結束，請在電腦查看 CLI 的啟動狀態' : e.message.slice(0, 120);
       pending.set(name, { state: '開不起來：' + why, at: Date.now() });
@@ -1381,6 +1392,197 @@ function cliStatus() {
     return { id: a.id, label: a.label, kind: a.provider, installed: !!a.cmd, loggedIn, phoneOK: canLaunch(a) && a.provider !== 'codex', localOK: canLaunch(a) };
   });
 }
+// ---------- 共用 Chrome（Playwright 擴充）----------
+// 各帳號接同一個 Chrome 人員：不用每個帳號各自登入 Chrome 擴充。帳號可以個別關掉（關掉的只用自己原本的瀏覽器工具）。
+const PW_EXT_ID = 'mmlmfjhmonkocbjadbfplnigmagldckm';
+const CHROME_DATA = process.platform === 'darwin' ? path.join(HOME, 'Library/Application Support/Google/Chrome') : path.join(HOME, '.config/google-chrome');
+function sharedCfg() {
+  const sc = { enabled: false, profile: 'Default', name: 'shared-chrome', token: '', tokenFile: '', off: [], replace: {}, ...(CFG.browser?.shared || {}) };
+  if (!sc.token && sc.tokenFile) sc.token = readOptional(localPath(sc.tokenFile)).trim();
+  return sc;
+}
+const chromeProfileName = dir => readJSON(path.join(CHROME_DATA, 'Local State')).profile?.info_cache?.[dir]?.name || dir;
+const sharedReady = () => fs.existsSync(path.join(CHROME_DATA, sharedCfg().profile, 'Extensions', PW_EXT_ID));
+function sharedOn(a) {
+  const sc = sharedCfg();
+  if (!sc.enabled || !a) return false;
+  const off = new Set([...(sc.off || []), ...(prefs().sharedChromeOff || [])]);
+  return !off.has(a.id);
+}
+function sharedServer(a) {
+  const sc = sharedCfg();
+  return { command: 'npx', args: ['-y', '@playwright/mcp@latest', '--extension', '--background', '--profile-dir-name', sc.profile, '--session-name', `${a.label}（${APP_NAME}）`],
+    env: sc.token ? { PLAYWRIGHT_MCP_EXTENSION_TOKEN: sc.token } : {} };
+}
+const claudeUserFile = a => a.loginFile;
+function claudeMcp(a) { return readJSON(claudeUserFile(a)).mcpServers || {}; }
+const GEMINI_MCP = () => localPath(GEMINI.mcpConfigFile || '~/.gemini/config/mcp_config.json');
+function tomlSections(text) {
+  const out = {};
+  let cur = null;
+  for (const line of text.split('\n')) {
+    const h = line.match(/^\s*\[mcp_servers\.("?)([^"\].]+)\1(\.env)?\]\s*$/);
+    if (h) { cur = h[3] ? null : (out[h[2]] = { enabled: true }); continue; }
+    if (/^\s*\[/.test(line)) { cur = null; continue; }
+    if (cur && /^\s*enabled\s*=\s*false/.test(line)) cur.enabled = false;
+  }
+  return out;
+}
+function tomlDrop(text, name) {
+  const lines = text.split('\n'), keep = [];
+  let skip = false;
+  for (const line of lines) {
+    const h = line.match(/^\s*\[([^\]]+)\]\s*$/);
+    if (h) skip = h[1] === `mcp_servers.${name}` || h[1] === `mcp_servers.${name}.env` || h[1] === `mcp_servers."${name}"` || h[1] === `mcp_servers."${name}".env`;
+    if (!skip) keep.push(line);
+  }
+  return keep.join('\n').replace(/\n{3,}/g, '\n\n');
+}
+const tq = s => JSON.stringify(String(s));
+function tomlServer(name, srv) {
+  let t = `\n[mcp_servers.${name}]\ncommand = ${tq(srv.command)}\nargs = [${srv.args.map(tq).join(', ')}]\n`;
+  const env = Object.entries(srv.env || {});
+  if (env.length) t += `\n[mcp_servers.${name}.env]\n` + env.map(([k, v]) => `${k} = ${tq(v)}`).join('\n') + '\n';
+  return t;
+}
+function codexToml() { return readOptional(path.join(CODEX_HOME, 'config.toml')); }
+// 每家現在接了哪些工具（照設定檔讀，不用開對話）
+function toolsOf(a) {
+  const sc = sharedCfg(), list = [];
+  if (a.provider === 'claude') {
+    for (const n of Object.keys(claudeMcp(a))) list.push(n);
+    const wrapper = readOptional(a.cmd);
+    if (a.args.includes('--chrome') || /--chrome\b/.test(wrapper) || chromeArgs(a, []).length) list.push('Claude in Chrome');
+  } else if (a.provider === 'codex') {
+    for (const [n, v] of Object.entries(tomlSections(codexToml()))) if (v.enabled) list.push(n);
+  } else {
+    for (const n of Object.keys(readJSON(GEMINI_MCP()).mcpServers || {})) list.push(n);
+  }
+  return [...new Set(list)].map(n => ({ name: n === sc.name ? '共用 Chrome' : n, shared: n === sc.name }));
+}
+const MODE_ZH = { default: '每次都問', acceptEdits: '改檔不問', plan: '只規劃不動手', bypassPermissions: '全部自動（不問）', auto: '自動判斷', dontAsk: '不問（只用允許清單）' };
+function permOf(a, live) {
+  const wrapper = readOptional(a.cmd), argv = [...a.args, wrapper].join(' ');
+  if (a.provider === 'claude') {
+    const set = readJSON(path.join(a.cfg, 'settings.json')).permissions || {};
+    const flag = argv.match(/--permission-mode[ =](\w+)/)?.[1];
+    const base = /--dangerously-skip-permissions/.test(argv) ? 'bypassPermissions' : flag || set.defaultMode || 'default';
+    return { mode: live || MODE_ZH[base] || base, allow: (set.allow || []).length, deny: (set.deny || []).length };
+  }
+  if (a.provider === 'codex') {
+    const top = codexToml().split(/\n\s*\[/)[0];
+    const ap = top.match(/^\s*approval_policy\s*=\s*"([^"]+)"/m)?.[1] || 'on-request';
+    const sb = top.match(/^\s*sandbox_mode\s*=\s*"([^"]+)"/m)?.[1] || 'workspace-write';
+    const AP = { never: '全部自動（不問）', 'on-request': '要時才問', 'on-failure': '失敗才問', untrusted: '每次都問' };
+    const SB = { 'danger-full-access': '整台電腦都能動', 'workspace-write': '只能改工作資料夾', 'read-only': '只能讀' };
+    return { mode: /--dangerously-bypass|--yolo/.test(argv) ? '全部自動（不問）' : AP[ap] || ap, sandbox: SB[sb] || sb };
+  }
+  const set = readJSON(localPath('~/.gemini/antigravity-cli/settings.json'));
+  return { mode: /--dangerously-skip-permissions/.test(argv) ? '全部自動（不問）' : (argv.match(/--mode[ =]([\w-]+)/)?.[1] || '每次都問'),
+    sandbox: set.enableTerminalSandbox ? '終端機有沙盒' : '終端機沒沙盒', allow: (set.permissions?.allow || []).length };
+}
+function acctInfo(a, live) {
+  const st = cliStatus().find(x => x.id === a.id) || {};
+  return { id: a.id, label: a.label, kind: a.provider, loggedIn: !!st.loggedIn, canLaunch: canLaunch(a), perm: permOf(a, live), tools: toolsOf(a),
+    shared: { on: sharedOn(a), ready: sharedReady() } };
+}
+// 把共用 Chrome 寫進（或拿掉）每家自己的設定檔；只有內容不同時才動，動之前留一份 .bak
+let sharedBusy = false;
+async function syncSharedChrome() {
+  if (sharedBusy) return [];
+  sharedBusy = true;
+  const done = [];
+  try {
+    const sc = sharedCfg(), ready = sharedReady();
+    for (const a of Object.values(ACCOUNTS).filter(available)) {
+      const want = sharedOn(a) && ready, srv = sharedServer(a);
+      try {
+        if (a.provider === 'claude') {
+          const cur = claudeMcp(a)[sc.name];
+          const same = cur && JSON.stringify(cur.args) === JSON.stringify(srv.args) && JSON.stringify(cur.env || {}) === JSON.stringify(srv.env);
+          if (want === !!cur && (!want || same)) continue;
+          const bin = executable(a.loginCommand || 'claude');
+          if (!bin) continue;
+          const env = { ...process.env, ...a.env, ...a.loginEnv };
+          for (const k of Object.keys(env)) if (env[k] === null) delete env[k];
+          if (cur) await run(bin, ['mcp', 'remove', '-s', 'user', sc.name], { env, timeout: 30000 }).catch(() => {});
+          if (want) await run(bin, ['mcp', 'add-json', '-s', 'user', sc.name, JSON.stringify({ type: 'stdio', ...srv })], { env, timeout: 30000 });
+        } else if (a.provider === 'codex') {
+          const file = path.join(CODEX_HOME, 'config.toml'), old = codexToml();
+          let text = tomlDrop(old, sc.name);
+          if (want) { for (const n of sc.replace?.codex || []) text = tomlDrop(text, n); text = text.replace(/\s*$/, '\n') + tomlServer(sc.name, srv); }
+          if (text.trim() === old.trim()) continue;
+          await fsp.writeFile(file + '.bak-' + APP_NAME, old, { mode: 0o600 });
+          await fsp.writeFile(file + '.tmp', text, { mode: 0o600 }); await fsp.rename(file + '.tmp', file);
+        } else {
+          const file = GEMINI_MCP(), old = readJSON(file), j = { ...old, mcpServers: { ...(old.mcpServers || {}) } };
+          if (want) j.mcpServers[sc.name] = srv; else delete j.mcpServers[sc.name];
+          if (JSON.stringify(j) === JSON.stringify(old)) continue;
+          if (fs.existsSync(file)) await fsp.copyFile(file, file + '.bak-' + APP_NAME);
+          await fsp.mkdir(path.dirname(file), { recursive: true });
+          await fsp.writeFile(file + '.tmp', JSON.stringify(j, null, 4), { mode: 0o600 }); await fsp.rename(file + '.tmp', file);
+        }
+        done.push(`${a.label}：${want ? '接上' : '拿掉'}共用 Chrome`);
+      } catch (e) { done.push(`${a.label}：沒改成（${String(e.message).slice(0, 80)}）`); }
+    }
+  } finally { sharedBusy = false; }
+  if (done.length) console.log('共用 Chrome', done.join('；'));
+  return done;
+}
+
+// ---------- 換家：把這個對話交給另一家（或另一個帳號）接著做 ----------
+async function switchPreview(key, to) {
+  const s = await findSession(key);
+  if (!s) throw new Error('對話代號不對');
+  const from = ACCOUNTS[s.acct], target = ACCOUNTS[to];
+  if (!target || !available(target)) throw new Error('找不到要換過去的帳號');
+  let live = '';
+  if (s.t && from.provider === 'claude') { try { live = modeOf(await capture(s.t, 14)) || ''; } catch { } }
+  const a = acctInfo(from, live), b = acctInfo(target);
+  const notes = [];
+  if (to === s.acct) notes.push({ bad: true, t: '同一個帳號，不用換' });
+  if (!b.loggedIn) notes.push({ bad: true, t: `${b.label} 還沒登入，換過去開不起來` });
+  if (!b.canLaunch) notes.push({ bad: true, t: `${b.label} 目前不能從這裡開` });
+  if (a.perm.mode !== b.perm.mode) notes.push({ t: `權限：${a.perm.mode} → ${b.perm.mode}` });
+  if ((a.perm.sandbox || '') !== (b.perm.sandbox || '') && b.perm.sandbox) notes.push({ t: `能動的範圍：${a.perm.sandbox || '照權限模式'} → ${b.perm.sandbox}` });
+  const an = new Set(a.tools.map(x => x.name)), bn = new Set(b.tools.map(x => x.name));
+  const lost = [...an].filter(n => !bn.has(n)), gain = [...bn].filter(n => !an.has(n));
+  if (lost.length) notes.push({ t: '換過去就沒有：' + lost.join('、') });
+  if (gain.length) notes.push({ t: '換過去多了：' + gain.join('、') });
+  if (b.shared.on && !b.shared.ready) notes.push({ t: `共用 Chrome 還沒接好（Chrome「${chromeProfileName(sharedCfg().profile)}」還沒裝 Playwright 擴充），瀏覽器先用它自己的` });
+  if (!b.shared.on && sharedCfg().enabled) notes.push({ t: `${b.label} 設成不共用 Chrome` });
+  return { from: a, to: b, notes, ok: !notes.some(n => n.bad) };
+}
+const SWITCH_DIR = path.join(DATA, 'switch');
+async function switchTask(b) {
+  const p = await switchPreview(b.key, String(b.to || ''));
+  if (!p.ok) throw new Error(p.notes.filter(n => n.bad).map(n => n.t).join('；'));
+  const s = await findSession(b.key);
+  const list = await listSessions();
+  const me = list.find(x => x.key === b.key);
+  const title = me?.title || '原本那個對話';
+  const cwd = [s.j?.cwd, me?.cwd, defaultWorkspace()?.path].find(usableDir);
+  if (!cwd) throw new Error('讀不到工作目錄');
+  let ctx = await recentContext(s);
+  if (!ctx && s.t) { try { ctx = '（終端機畫面）\n' + (await capture(s.t, 80)).replace(/\s+$/, '').slice(-4000); } catch { } }
+  if (!ctx) throw new Error('讀不到這個對話的內容，換不過去');
+  await fsp.mkdir(SWITCH_DIR, { recursive: true });
+  const f = path.join(SWITCH_DIR, `${stamp()} ${crypto.randomBytes(3).toString('hex')} ${p.from.label}到${p.to.label}.md`);
+  const more = String(b.note || '').trim();
+  await fsp.writeFile(f, `# 換家接手：${title}
+
+這個對話原本在 ${p.from.label}，${CFG.delegation?.userLabel || '使用者'}手動換到 ${p.to.label} 接著做。
+
+## 換過來之後跟原本不一樣的地方
+${p.notes.map(n => '- ' + n.t).join('\n') || '- 沒有差別'}
+
+## 原本那個對話最近在聊什麼
+${ctx}
+${more ? `\n## 換過來時交代的話\n${more}\n` : ''}`);
+  const prompt = `請用繁體中文。這個對話是從〈${title}〉（原本用 ${p.from.label}）換到你這邊接著做的。先讀這張單：${f}，看懂前因後果、還有換過來後權限和工具跟原本哪裡不同，然後用兩三句跟${CFG.delegation?.userLabel || '使用者'}說你接到哪、下一步要做什麼，等他說好再動手。`;
+  const r = await newTask(p.to.id, '', prompt, { cwd, label: '換家' });
+  return { ...r, ticket: f };
+}
 const loginPanes = new Map();
 async function loginStart(id, local) {
   const a = ACCOUNTS[id];
@@ -1472,6 +1674,7 @@ async function body(req) {
   return s ? JSON.parse(s) : {};
 }
 const b_key = u => u.searchParams.get('key');
+const pendT = new Map();
 const KEYS = { '1': '1', '2': '2', '3': '3', esc: 'Escape', enter: 'Enter', up: 'Up', down: 'Down', tab: 'Tab', btab: 'BTab' };
 const CMDS = new Set(['/model opus', '/model sonnet', '/model haiku', '/model', '/compact', '/clear', '/usage', '/status', '/context']);
 // 現在的權限模式：讀終端機最下面那行
@@ -1828,13 +2031,18 @@ async function serveArtifactView(req, res, u) {
   if (file !== main && (!file.startsWith(dir + path.sep) || file.split(path.sep).some(part => part.startsWith('.')))) return send(res, 403, { error: 'forbidden' });
   const type = VIEW_TYPES[path.extname(file).toLowerCase()];
   if (!type) return send(res, 403, { error: 'forbidden' });
+  // 頁面開著時網頁每 10 秒用 HEAD 問一次版本（檔案修改時間＋大小），換了就自己重新載入
+  let st;
+  try { st = await fsp.stat(main); } catch { return send(res, 404, { error: 'not found' }); }
+  const ver = `${Math.round(st.mtimeMs)}-${st.size}`;
+  if (req.method === 'HEAD') { res.writeHead(200, { 'cache-control': 'no-store', 'x-view-ver': ver }); return res.end(); }
   let buf;
   try { buf = await fsp.readFile(file); } catch { return send(res, 404, { error: 'not found' }); }
   if (file === main && !/<html[\s>]/i.test(buf.toString('utf8', 0, 4096))) {
     buf = Buffer.concat([Buffer.from('<!doctype html><html><head><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"></head><body>'), buf, Buffer.from('</body></html>')]);
   }
   res.writeHead(200, {
-    'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+    'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-view-ver': ver,
     'content-security-policy': 'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads',
   });
   res.end(buf);
@@ -2340,6 +2548,7 @@ ${ctx || '（讀不到，照上面要做的事理解）'}
 ${f}.結論.md
 內容：做了什麼、結果、檔案放哪（寫完整路徑）、還沒定或要${CFG.delegation?.userLabel || '使用者'}決定的，1000 字內；長的另存檔，這裡只寫路徑。
 寫好就會自動送回原本那個對話，不用自己傳。之後再改結論，覆蓋同一個檔會再送一次。
+如果${CFG.delegation?.userLabel || '使用者'}在這個對話裡跟你討論，他說「寫交接」或「寫結論」時，也照這段把結論寫進同一個檔。
 `);
   await fsp.writeFile(f + '.json', JSON.stringify({ parent: b.key, parentTitle: title, task, who, cwd, at: Date.now(), sentAt: 0 }, null, 1));
   const instructions = localPath(CFG.delegation?.instructions);
@@ -2397,6 +2606,7 @@ async function watch() {
     }
     watchReady = true;
     await checkSpawns().catch(e => console.error('分出去做', e.message));
+    await checkTickets().catch(e => console.error('交接單', e.message));
     await flushQueues();
   } catch (e) { console.error('watch', e.message); }
   await watchScheduledRuns().catch(e => console.error('排程巡查', e.message));
@@ -2471,11 +2681,14 @@ function integrationArgv(template, values = {}) {
   return command ? [command, ...argv.slice(1)] : null;
 }
 const TICKETS = CFG.handoff.tickets;
+// 沒寫 launchArgv＝內建做法：伺服器自己開對話、自己把結論傳回主視窗（別人電腦用這個）
+const TICKET_BUILTIN = !!TICKETS && !TICKETS.launchArgv;
+if (TICKET_BUILTIN && TICKETS.format === 'markdown-sidecar' && localPath(TICKETS.directory)) { try { fs.mkdirSync(localPath(TICKETS.directory), { recursive: true }); } catch { } }
 const ticketDir = () => TICKETS?.format === 'markdown-sidecar' && usableDir(localPath(TICKETS.directory)) ? localPath(TICKETS.directory) : null;
 function ticketAccounts() {
   if (!ticketDir()) return [];
   return (TICKETS.accounts || Object.keys(ACCOUNTS)).filter(id =>
-    canLaunch(ACCOUNTS[id]) && integrationArgv(TICKETS.launchArgv, { '{command}': ACCOUNTS[id].cmd }));
+    canLaunch(ACCOUNTS[id]) && (TICKET_BUILTIN || integrationArgv(TICKETS.launchArgv, { '{command}': ACCOUNTS[id].cmd })));
 }
 function desktopReturnFor(a) {
   if (!available(a)) return null;
@@ -2483,6 +2696,38 @@ function desktopReturnFor(a) {
   return list.find(entry => entry?.provider === a.provider &&
     (entry.mode === 'prompt' ? a.cmd && entry.prompt && (entry.requires || []).every(file => accessible(localPath(file)))
       : integrationArgv(entry.argv, { '{command}': a.cmd }) && (entry.requires || []).every(file => accessible(localPath(file))))) || null;
+}
+function ticketPrompt(file) {
+  const out = file + (TICKETS.resultSuffix || '.result.md');
+  const user = CFG.delegation?.userLabel || '使用者';
+  return `請用${CFG.delegation?.language || '使用者用的語言'}回答。先讀這張交接單：${file} ，這是${user}從主視窗交過來的工作。讀完用三句話講你懂的重點，再照單子做；要討論的就等${user}說話。
+${user}說「寫交接」「寫結論」或 write handoff 時（或單子上的事自己做完了），把結論（定了什麼、${user}的原話、還沒定的、改了哪些檔、下一步，1000 字內，長的另存檔只寫路徑）整份寫進 ${out} 。寫好 BridgeCLI 會自動傳回主視窗，不用自己傳；之後再改結論，覆蓋同一個檔會再傳一次。`;
+}
+// 內建交接單：結論檔寫好（4 秒沒再動）就跑 bridgecli-handoff send 傳回主視窗；同一版只送一次
+const ticketSending = new Set();
+async function checkTickets() {
+  const dir = TICKET_BUILTIN && ticketDir();
+  if (!dir) return;
+  const rs = TICKETS.resultSuffix || '.result.md';
+  let names = [];
+  try { names = (await fsp.readdir(dir)).filter(n => n.endsWith('.md' + rs)); } catch { return; }
+  for (const n of names) {
+    const out = path.join(dir, n), file = out.slice(0, -rs.length), mark = file + '.sent';
+    if (ticketSending.has(file)) continue;
+    let st, sent = 0;
+    try { st = await fsp.stat(out); } catch { continue; }
+    // 空檔（還沒寫字）、剛動過（還在寫）、沒有單子資料的都先不送
+    if (!st.size || Date.now() - st.mtimeMs < 4000 || !accessible(file + '.json')) continue;
+    try { sent = Number(await fsp.readFile(mark, 'utf8')) || 0; } catch { }
+    if (sent >= st.mtimeMs) continue;
+    await fsp.writeFile(mark, String(st.mtimeMs));
+    ticketSending.add(file);
+    const env = { ...process.env, BRIDGECLI_HANDOFF_DIR: dir, BRIDGECLI_HANDOFF_RESULT_SUFFIX: rs, BRIDGECLI_HANDOFF_STATE_SUFFIX: TICKETS.stateSuffix || '.state' };
+    execFile(path.join(DIR, 'bin', 'bridgecli-handoff'), ['send', file], { env, timeout: 6 * 60e3 }, (e, so, se) => {
+      ticketSending.delete(file);
+      console.log('交接單 結論送回', path.basename(file), (so || se || e?.message || '').trim().slice(-160));
+    });
+  }
 }
 // 桌面 App 裡開著這個對話的那支程式（--resume=<對話代號>）停掉；之後在桌面點那個對話會自己接著原本內容重開
 async function stopDesktopCopy(sid) {
@@ -2590,7 +2835,7 @@ function capabilities() {
     sttInfo: sttState(),
     usage: usageSources().length > 0,
     tickets: ticketDir() ? { accountIds: ticketIds, defaultAccountId: ticketIds.includes(TICKETS.defaultAccountId)
-      ? TICKETS.defaultAccountId : ticketIds[0] || null, help: TICKETS.help || '' } : null,
+      ? TICKETS.defaultAccountId : ticketIds[0] || null, help: TICKETS.help || (TICKET_BUILTIN ? '聊完說「寫交接」，結論會自動傳回主視窗。' : '') } : null,
     push: !!push,
     pushTest: !!push && CFG.push.testMode === 'broadcast',
     quickModelChoices: !!CFG.ui.quickModelChoices,
@@ -2637,7 +2882,7 @@ http.createServer(async (req, res) => {
       if (lines.length) fs.appendFileSync(f, lines.join('\n') + '\n');
       return send(res, 200, { ok: true });
     }
-    if (u.pathname.startsWith('/api/view/') && req.method === 'GET') return serveArtifactView(req, res, u);
+    if (u.pathname.startsWith('/api/view/') && (req.method === 'GET' || req.method === 'HEAD')) return serveArtifactView(req, res, u);
     if (req.method === 'POST' && !['/api/upload', '/api/stt'].includes(u.pathname) && !(req.headers['content-type'] || '').includes('application/json')) return send(res, 415, { error: 'json only' });
 
     if (u.pathname === '/api/caps') return send(res, 200, capabilities());
@@ -2679,6 +2924,18 @@ http.createServer(async (req, res) => {
         throw e;
       }
     }
+    if (u.pathname === '/api/dirimgs') {
+      // 回覆裡寫到資料夾（例 open "…/資料夾"）：列出裡面的圖，網頁直接排小圖。範圍跟 /api/file 一樣
+      let d = String(u.searchParams.get('p') || '');
+      if (!d.startsWith('/')) return send(res, 400, { error: '位置不對' });
+      try { d = fs.realpathSync(d); } catch { return send(res, 404, { error: '找不到這個資料夾' }); }
+      const roots = [HOME, ...WORKSPACES.map(w => w.path), ...(CFG.fileRoots || []).map(localPath)];
+      if (!roots.some(r => d.startsWith(r + path.sep)) || d.split(path.sep).some(seg => seg.startsWith('.'))) return send(res, 403, { error: '這個位置不開放' });
+      let names = [];
+      try { names = (await fsp.readdir(d)).filter(n => !n.startsWith('.') && /\.(png|jpe?g|gif|webp|heic)$/i.test(n)); } catch { return send(res, 404, { error: '找不到這個資料夾' }); }
+      const st = await Promise.all(names.map(async n => [n, (await fsp.stat(path.join(d, n)).catch(() => null))?.mtimeMs || 0]));
+      return send(res, 200, { dir: d, list: st.sort((x, y) => y[1] - x[1]).slice(0, 24).map(x => x[0]) });
+    }
     if (u.pathname === '/api/file') {
       // 對話裡提到的圖片、影片、網頁、PDF，手機直接點開看。只給看得懂的檔案類型；隱藏資料夾不給（上傳區例外）
       const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', svg: 'image/svg+xml', mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', m4a: 'audio/mp4', wav: 'audio/wav', pdf: 'application/pdf', html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', srt: 'text/plain; charset=utf-8', json: 'text/plain; charset=utf-8', csv: 'text/plain; charset=utf-8' };
@@ -2716,7 +2973,7 @@ http.createServer(async (req, res) => {
       const list = await listSessions();
       for (const [k, at] of CLOSING) if (Date.now() - at > 90e3 || !list.some(x => x.key === k)) CLOSING.delete(k);
       for (const x of list) if (CLOSING.has(x.key)) x.status = 'closing';
-      const pend = [...pending.entries()].filter(([, v]) => Date.now() - v.at < 10 * 60e3).map(([name, v]) => ({ name, what: pendWhat.get(name) || '', ...v }));
+      const pend = [...pending.entries()].filter(([, v]) => v.ask || Date.now() - v.at < 10 * 60e3).map(([name, v]) => ({ name, what: pendWhat.get(name) || '', ...v }));
       return send(res, 200, { list, pending: pend, now: Date.now(), order: await secOrder() });
     }
     if (u.pathname === '/api/sections') return send(res, 200, { sections: await secOrder() });
@@ -2813,9 +3070,12 @@ http.createServer(async (req, res) => {
         try { head = (await fsp.readFile(f, 'utf8')).replace(/\s+/g, ' ').slice(0, 140); } catch {}
         try { state = (await fsp.readFile(f + (TICKETS.stateSuffix || '.state'), 'utf8')).trim().slice(0, 80); } catch {}
         const done = accessible(f + (TICKETS.resultSuffix || '.result.md'));
+        // 按過「確定」開去聊了、還沒寫結論 → 接手中（不再排在「還沒聊」）
+        let taken = null;
+        if (!done) try { taken = JSON.parse(await fsp.readFile(f + (TICKETS.takenSuffix || '.taken'), 'utf8')); } catch {}
         const mtime = (await fsp.stat(f + '.json').catch(() => null))?.mtimeMs || 0;
         const id = n.slice(0, -8);
-        list.push({ id, topic: meta[TICKETS.topicField || 'topic'] || id, from: meta[TICKETS.fromField || 'from'] || '', head, done, state, mtime });
+        list.push({ id, topic: meta[TICKETS.topicField || 'topic'] || id, from: meta[TICKETS.fromField || 'from'] || '', head, done, state, mtime, taken: taken ? { who: ACCOUNTS[taken.acct]?.label || taken.acct || '', at: taken.at || 0 } : null });
       }
       return send(res, 200, { list });
     }
@@ -2832,10 +3092,13 @@ http.createServer(async (req, res) => {
       const ids = ticketAccounts();
       const who = b.acct || (ids.includes(TICKETS.defaultAccountId) ? TICKETS.defaultAccountId : ids[0]);
       if (!ids.includes(who)) return send(res, 400, { error: '這個帳號無法接單' });
-      const argv = integrationArgv(TICKETS.launchArgv, { '{command}': ACCOUNTS[who].cmd, '{id}': id, '{file}': file });
-      if (!argv) return send(res, 400, { error: '找不到接單工具' });
-      const cwd = [localPath(meta[TICKETS.cwdField || 'cwd']), localPath(TICKETS.cwd), defaultWorkspace()?.path].find(usableDir);
-      return send(res, 200, await newTask(who, '', '', { cwd, argv, label: '接交接單' }));
+      const argv = TICKET_BUILTIN ? null : integrationArgv(TICKETS.launchArgv, { '{command}': ACCOUNTS[who].cmd, '{id}': id, '{file}': file });
+      if (!argv && !TICKET_BUILTIN) return send(res, 400, { error: '找不到接單工具' });
+      // 家目錄 Claude 每次都要重按「信任這個資料夾」（只算這一次），開了會卡住 → 改用交接單預設資料夾
+      const cwd = [localPath(meta[TICKETS.cwdField || 'cwd']), localPath(TICKETS.cwd), defaultWorkspace()?.path].find(d => usableDir(d) && path.resolve(d) !== path.resolve(HOME));
+      const r = TICKET_BUILTIN ? await newTask(who, '', ticketPrompt(file), { cwd, label: '接交接單' }) : await newTask(who, '', '', { cwd, argv, label: '接交接單' });
+      await fsp.writeFile(file + (TICKETS.takenSuffix || '.taken'), JSON.stringify({ acct: who, at: Date.now() })).catch(() => {});
+      return send(res, 200, r);
     }
     if (u.pathname === '/api/resume' && req.method === 'POST') {
       const b = await body(req);
@@ -3040,6 +3303,19 @@ http.createServer(async (req, res) => {
       await paste(s.t, text);
       return send(res, 200, { ok: true });
     }
+    if (u.pathname === '/api/pend/screen') {
+      const t = pendT.get(String(u.searchParams.get('name') || ''));
+      if (!t) return send(res, 404, { error: '這個視窗已經不在了' });
+      try { return send(res, 200, { text: (await capture(t, 40)).replace(/\s+$/, '') }); } catch { return send(res, 404, { error: '這個視窗已經不在了' }); }
+    }
+    if (u.pathname === '/api/pend/key' && req.method === 'POST') {
+      const b = await body(req), name = String(b.name || ''), t = pendT.get(name);
+      if (!t) return send(res, 404, { error: '這個視窗已經不在了' });
+      if (b.k === 'kill') { await tm(t, ['kill-session', '-t', name]).catch(() => {}); pendT.delete(name); pending.delete(name); return send(res, 200, { ok: true }); }
+      if (!KEYS[b.k]) return send(res, 400, { error: '不能按' });
+      await tm(t, ['send-keys', '-t', t.pane, KEYS[b.k]]);
+      return send(res, 200, { ok: true });
+    }
     if (u.pathname === '/api/key' && req.method === 'POST') {
       const b = await body(req);
       const s = await findSession(b.key);
@@ -3047,6 +3323,19 @@ http.createServer(async (req, res) => {
       touchSchedule(b.key);
       await tm(s.t, ['send-keys', '-t', s.t.pane, KEYS[b.k]]);
       return send(res, 200, { ok: true });
+    }
+    if (u.pathname === '/api/switch/preview') return send(res, 200, await switchPreview(u.searchParams.get('key'), String(u.searchParams.get('to') || '')));
+    if (u.pathname === '/api/switch' && req.method === 'POST') return send(res, 200, await switchTask(await body(req)));
+    if (u.pathname === '/api/shared') {
+      if (req.method === 'POST') {
+        const b = await body(req), a = ACCOUNTS[String(b.id || '')];
+        if (b.id && !a) return send(res, 400, { error: '找不到這個帳號' });
+        if (a) { const off = new Set(prefs().sharedChromeOff || []); if (b.on) off.delete(a.id); else off.add(a.id); setPref('sharedChromeOff', [...off]); }
+        await syncSharedChrome();
+      }
+      const sc = sharedCfg();
+      return send(res, 200, { enabled: !!sc.enabled, profile: chromeProfileName(sc.profile), ready: sharedReady(), token: !!sc.token,
+        list: Object.values(ACCOUNTS).filter(available).map(a => ({ id: a.id, label: a.label, kind: a.provider, on: sharedOn(a), tools: toolsOf(a).map(t => t.name) })) });
     }
     if (u.pathname === '/api/spawn' && req.method === 'POST') {
       return send(res, 200, await spawnTask(await body(req)));
@@ -3076,6 +3365,7 @@ http.createServer(async (req, res) => {
     tick();
     setInterval(tick, SCHEDULE_PERIOD);
     setInterval(cuLockTick, 30e3);
+    if (sharedCfg().enabled) { syncSharedChrome().catch(e => console.warn('共用 Chrome：' + e.message)); setInterval(() => syncSharedChrome().catch(() => {}), 60e3); }
     if (RENAME_WANT) setInterval(() => renameTick().catch(e => console.warn('代打改名：' + e.message)), 8000);
   }
 });

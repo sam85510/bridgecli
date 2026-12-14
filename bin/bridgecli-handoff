@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""BridgeCLI handoff: hand work from your main Claude window to another account / Codex / Gemini,
+then send the conclusion back to that main window.
+
+  bridgecli-handoff new "<short topic>"   < ticket text     (run by the main Claude window, e.g. via /handoff)
+  bridgecli-handoff send <ticket.md>                        (BridgeCLI runs this when <ticket>.result.md appears)
+
+Tickets live in $BRIDGECLI_HANDOFF_DIR (default ~/.bridgecli/handoff):
+  <ticket>.md          what to do (written by the main window)
+  <ticket>.md.json     {topic, from, sid, host, configDir, cwd}
+  <ticket>.md.result.md  the conclusion (written by whoever picked it up)
+  <ticket>.md.state    delivery state (written by `send`)
+
+`send` uses your own `claude` command (set BRIDGECLI_HANDOFF_CLAUDE to point at another one).
+"""
+import glob, json, os, re, shutil, subprocess, sys, time, uuid
+
+HOME = os.path.expanduser('~')
+DIR = os.path.expanduser(os.environ.get('BRIDGECLI_HANDOFF_DIR') or '~/.bridgecli/handoff')
+# BridgeCLI passes these when its config uses other suffixes
+RESULT = os.environ.get('BRIDGECLI_HANDOFF_RESULT_SUFFIX') or '.result.md'
+STATE = os.environ.get('BRIDGECLI_HANDOFF_STATE_SUFFIX') or '.state'
+
+
+def config_dir(meta=None):
+    d = (meta or {}).get('configDir') or os.environ.get('CLAUDE_CONFIG_DIR') or '~/.claude'
+    return os.path.expanduser(d)
+
+
+def live_session(sid, cdir):
+    """The running Claude session with this id (desktop app or terminal), or None."""
+    for p in glob.glob(os.path.join(cdir, 'sessions', '*.json')):
+        try:
+            d = json.load(open(p))
+            if d.get('sessionId') != sid:
+                continue
+            os.kill(int(d['pid']), 0)
+            return d
+        except Exception:
+            continue
+    return None
+
+
+def arrived(sid, cdir, mark):
+    for p in glob.glob(os.path.join(cdir, 'projects', '*', sid + '.jsonl')):
+        with open(p, 'rb') as h:
+            h.seek(0, 2)
+            h.seek(max(0, h.tell() - 3_000_000))
+            if mark.encode() in h.read():
+                return True
+    return False
+
+
+def state(ticket, text):
+    with open(ticket + STATE, 'w') as h:
+        h.write(text + '\n')
+    return text
+
+
+def cmd_new(args):
+    sid = os.environ.get('CLAUDE_CODE_SESSION_ID')
+    if not sid:
+        sys.exit('Run this from inside a Claude Code session (CLAUDE_CODE_SESSION_ID is not set).')
+    topic = re.sub(r'[/\\:\n*?"<>|\[\]]', ' ', ' '.join(args)).strip()[:60] or 'handoff'
+    os.makedirs(DIR, exist_ok=True)
+    f = os.path.join(DIR, f'{time.strftime("%m%d-%H%M%S")} {topic}.md')
+    body = sys.stdin.read().strip()
+    if not body:
+        sys.exit('Ticket text is empty: pass it on stdin.')
+    with open(f, 'w') as h:
+        h.write(body + '\n')
+    cdir = config_dir()
+    me = live_session(sid, cdir) or {}
+    meta = {'topic': topic, 'from': me.get('name') or '', 'sid': sid, 'host': me.get('hostSessionId') or '',
+            'configDir': cdir, 'cwd': os.getcwd()}
+    with open(f + '.json', 'w') as h:
+        json.dump(meta, h, ensure_ascii=False)
+    print(f'Ticket saved: {f}')
+    print('Open BridgeCLI → + → Handoff tickets, pick who takes it. The conclusion comes back to this window.')
+
+
+def cmd_send(args):
+    if not args:
+        sys.exit(__doc__)
+    ticket = args[0]
+    out = ticket + RESULT
+    if not os.path.exists(out):
+        sys.exit('No conclusion yet: ' + out)
+    try:
+        meta = json.load(open(ticket + '.json'))
+    except Exception:
+        meta = {}
+    sid, cdir = meta.get('sid'), config_dir(meta)
+    text = open(out).read().strip()
+    if not text:
+        sys.exit('Conclusion is empty: ' + out)
+    if not sid:
+        return print(state(ticket, f'Ticket has no main window recorded; conclusion kept in {out}'))
+    me = live_session(sid, cdir)
+    if not me:
+        return print(state(ticket, f'Main window is closed; conclusion kept in {out}'))
+    target = me.get('name') or meta.get('from') or me.get('hostSessionId') or meta.get('host')
+    if not target:
+        return print(state(ticket, f'Main window has no name to address; conclusion kept in {out}'))
+    claude = os.environ.get('BRIDGECLI_HANDOFF_CLAUDE') or shutil.which('claude') or next((p for p in ('/opt/homebrew/bin/claude', '/usr/local/bin/claude',
+                                                         HOME + '/.local/bin/claude') if os.path.exists(p)), None)
+    if not claude:
+        return print(state(ticket, f'claude command not found; conclusion kept in {out}'))
+    mark = 'handoff-' + uuid.uuid4().hex[:8]
+    msg = (f'(Handoff conclusion for "{meta.get("topic") or os.path.basename(ticket)}", {mark}) Read it, tell the user the key points in one or two '
+           f'sentences, then continue.\n\n{text[:3000]}\n\nFull text: {out}')
+    q = ('One-off delivery job. Load ListAgents and SendMessage with ToolSearch. Find the session '
+         f'"{target}" with ListAgents (match its id or exact name) and send it the text between the lines below with '
+         'SendMessage, unchanged. Reply with one word: OK if sent, NO if not found.\n-----\n' + msg + '\n-----')
+    env = {k: v for k, v in os.environ.items() if not k.startswith('CLAUDE')}
+    if meta.get('configDir') and os.path.realpath(cdir) != os.path.realpath(HOME + '/.claude'):
+        env['CLAUDE_CONFIG_DIR'] = cdir
+    state(ticket, 'Sending…')
+    try:
+        r = subprocess.run([claude, '-p', '--model', 'haiku', '--strict-mcp-config', '--setting-sources', 'project',
+                            '--allowedTools', 'ToolSearch,ListAgents,SendMessage'],
+                           input=q, text=True, capture_output=True, timeout=150, env=env, cwd=HOME)
+    except Exception as e:
+        return print(state(ticket, f'Not sent ({type(e).__name__}); conclusion kept in {out}'))
+    if (r.stdout or '').strip().upper().endswith('NO'):
+        return print(state(ticket, f'Main window "{target}" was not found; conclusion kept in {out}'))
+    # the main window may be busy, the message waits in its queue; if claude itself failed, only look briefly
+    for _ in range(90 if r.returncode == 0 else 10):
+        if arrived(sid, cdir, mark):
+            return print(state(ticket, f'Delivered to the main window{" " + repr(me.get("name")) if me.get("name") else ""}'))
+        time.sleep(2)
+    tail = (r.stdout or r.stderr or '').strip()[-120:]
+    if r.returncode != 0:
+        return print(state(ticket, f'Not sent (claude exited {r.returncode}: {tail}); conclusion kept in {out}'))
+    print(state(ticket, f'Sent but not read yet ({tail}); conclusion kept in {out}'))
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in ('new', 'send'):
+        sys.exit(__doc__)
+    (cmd_new if sys.argv[1] == 'new' else cmd_send)(sys.argv[2:])
+
+
+if __name__ == '__main__':
+    main()

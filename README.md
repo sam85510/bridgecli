@@ -17,6 +17,8 @@ Manage the Claude Code, Codex and Gemini (Antigravity) CLI sessions running in `
 - **Terminal sessions too** — sessions you start in a normal terminal with `bridgecli-run` show up on the phone as well.
 - **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page.
 - **Claude in Chrome** — sessions started from the phone get `--chrome` automatically when the Claude in Chrome extension is installed.
+- **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
+- **Switch provider mid-task** (換家) — continue a conversation with another account, Codex or Gemini: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session that picks up the recent conversation. The original stays as it was.
 
 ## Requirements
 
@@ -74,6 +76,7 @@ Other top‑level fields and their defaults (see `DEFAULTS` in `server.mjs`):
 | `codex` | `{ "enabled": "auto", "command": "codex", "home": null }` (`home` null = `CODEX_HOME` or `~/.codex`) |
 | `gemini` | `{ "enabled": "auto", "command": "agy", "brainDir": "~/.gemini/antigravity-cli/brain" }` |
 | `push` | `{ "enabled": "auto" }` |
+| `handoff.tickets` | `{ "format": "markdown-sidecar", "directory": "~/.bridgecli/handoff" }` — see [Handoff](#handoff-from-your-main-claude-window); `null` turns it off |
 | `usage` | `{ "sources": [], "auto": true }` — see [Usage bar](#usage-bar) |
 | `stt` | `{ "python": null, "model": "nvidia/nemotron-3.5-asr-streaming-0.6b", "language": "zh-CN", "idleMinutes": 10 }` |
 | `ui.appName` | `BridgeCLI` |
@@ -166,6 +169,49 @@ The bar at the top shows Claude plan usage (5‑hour and weekly %) and Codex lim
 
 If the Claude in Chrome extension is installed, sessions started from the phone get `--chrome` so they can use your browser. Set `"claude": { "chrome": false }` to turn it off (or `true` to always add it).
 
+### Handoff from your main Claude window
+
+Take a piece of work out of your main Claude Code window (in the Claude desktop app or a terminal), let another Claude account, Codex or Gemini work on it in BridgeCLI, and get the conclusion back in the main window. Do the setup below first.
+
+1. In the main window, type `/handoff`. Claude writes a handoff ticket (what to do, your own words, what is decided, file paths) and shows where it saved it.
+2. In BridgeCLI: **＋ → 交接單 (Handoff tickets)** → pick the ticket → pick who takes it → press **接交接單 (Take ticket)**. A new session opens and reads the ticket. If it stops at a login or "trust this folder" prompt, press **看畫面 (Show screen)** and answer it.
+3. Work or discuss there. When the work is done, or when you say **"write handoff"** (or 「寫交接」「寫結論」), it writes the conclusion (asked to stay under 1,000 words) to the conclusion file.
+4. BridgeCLI picks up the saved conclusion within a few seconds and sends it to the main window (up to the first 3,000 characters, plus the path of the full file). The main window is asked to sum it up in a sentence or two and carry on.
+
+Keep BridgeCLI and the original main window open until you see the conclusion arrive there.
+
+**Setup** (once). Run these from the root of the BridgeCLI folder; you can paste this section to your AI and ask it to do it. Stop and check first if a file with the same name already exists at the destination.
+
+```sh
+# 1. put bridgecli-handoff on PATH (any folder on your PATH works)
+mkdir -p ~/.local/bin
+ln -s "$PWD/bin/bridgecli-handoff" ~/.local/bin/bridgecli-handoff
+
+# 2. install the /handoff command for Claude Code
+mkdir -p ~/.claude/commands
+cp -i handoff/handoff.md ~/.claude/commands/handoff.md
+
+# 3. restart BridgeCLI if it was started before this feature existed
+```
+
+- Optional: save a second copy of `handoff.md` under a name in your own language (for example `交接.md`, which gives you `/交接`).
+- Needs `python3` on the computer: check with `python3 --version`. If `~/.local/bin` is not on your `PATH`, skip step 1 and replace `bridgecli-handoff` in the copied `handoff.md` with the full path in quotes.
+- Delivery uses the Claude CLI on the computer running BridgeCLI. If BridgeCLI cannot find `claude`, set `BRIDGECLI_HANDOFF_CLAUDE` to its full path.
+- An account with its own config folder (`CLAUDE_CONFIG_DIR`) that does not share `commands` needs its own copy of `handoff.md` in `<that folder>/commands/`.
+- Claude windows that were already open get `/handoff` after you restart them (or in a new window). `/handoff` works in Claude Code sessions, which can run local commands; it does not work in a plain chat.
+
+**How it works / limits**
+
+- Tickets are plain-text files in `~/.bridgecli/handoff`: `<ticket>.md`, `<ticket>.md.json` (which window wrote it, its working folder and session id), `<ticket>.md.result.md` (the conclusion), `<ticket>.md.state` (delivery state).
+- **What goes where**: the ticket stays on your computer, but the session that takes it reads it, so its content goes to whichever account or AI service you pick. Delivering the conclusion also passes part of it through Claude. Leave secrets and unneeded personal data out of tickets, and pick a taker you are fine sharing them with.
+- **Delivery**: BridgeCLI runs one short `claude -p` (Haiku, with `ToolSearch`, `ListAgents` and `SendMessage` allowed) under the config folder the main window used, to pass the message on. Each delivery uses a little of that account's usage; check which account that config folder is logged in to.
+- The main window is found by its session id and its title. A clear, unique title helps; avoid renaming it before the conclusion arrives. A new window with the same name cannot stand in for a closed one.
+- A saved conclusion is not the same as a delivered one. `<ticket>.md.state` says `Delivered`, or why not (window closed or not found, `claude` not found, not logged in), and the conclusion stays in its file. After fixing the cause, save the conclusion file again (non-empty) and BridgeCLI sends it again.
+- Codex and Gemini may ask for permission while reading the ticket or writing the conclusion. Check the paths and allow only what this ticket needs; if one cannot write the file, ask it to show the conclusion and save it yourself.
+- The main window and BridgeCLI must run on the same computer as the same user.
+- Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
+- `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
+
 ## macOS permissions
 
 If the project or your workspaces are inside **Downloads**, **Documents** or **Desktop**, macOS may block access. Allow it in **System Settings → Privacy & Security → Files and Folders** (for Terminal, or for `node` when started by a LaunchAgent).
@@ -201,6 +247,8 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **終端機開的也看得到**：在一般終端機用 `bridgecli-run` 開的對話，手機也看得到。
 - **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。
 - **Claude in Chrome**：裝了 Claude in Chrome 擴充，手機開的對話自動帶 `--chrome`。
+- **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
+- **做到一半換家**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後開一個新對話，接上前面聊的內容；原本的對話留著不動。
 
 ### 需要什麼
 
@@ -302,6 +350,49 @@ node bin/bridgecli-service.mjs install --print   # 只印出要寫的檔，不�
 #### Claude in Chrome
 
 裝了 Claude in Chrome 擴充，手機開的 Claude 對話會自動帶 `--chrome`，可以用你的瀏覽器。不要的話設 `"claude": { "chrome": false }`（`true` 是一律帶）。
+
+#### 從主視窗交接
+
+把一件事從主要的 Claude Code 視窗（Claude 桌面 App 或終端機裡）拿出來，交給別的 Claude 帳號、Codex 或 Gemini 在 BridgeCLI 裡做，做完結論回到主視窗。第一次用先照下面裝好。
+
+1. 在主視窗打 `/handoff`：Claude 會寫一張交接單（要做什麼、你的原話、已經定的、相關檔案路徑），並告訴你存在哪裡。
+2. 到 BridgeCLI：**＋ → 交接單** → 點那張單 → 選誰接 → 按**接交接單**。會開一個新對話，先讀單子。如果停在登入或「信任這個資料夾」，按**看畫面**回答。
+3. 在那邊做事或討論。事情做完，或你說**「寫交接」**（「寫結論」、write handoff 也可以），它會把結論（請它控制在 1000 字內）寫進結論檔。
+4. BridgeCLI 幾秒內看到結論檔，就把結論傳回主視窗（最多前 3000 字，加上全文檔案的路徑）。主視窗會被要求用一兩句跟你講重點，再接著原本的事。
+
+看到結論回到主視窗之前，BridgeCLI 和原本的主視窗都不要關。
+
+**安裝**（做一次）。在 BridgeCLI 資料夾最上層執行；可以把這一節整段貼給你的 AI，請它照著裝。目的地已經有同名檔案的話，先停下來確認。
+
+```sh
+# 1. 讓 bridgecli-handoff 在 PATH 裡（PATH 裡任何一個資料夾都可以）
+mkdir -p ~/.local/bin
+ln -s "$PWD/bin/bridgecli-handoff" ~/.local/bin/bridgecli-handoff
+
+# 2. 把 /handoff 指令裝進 Claude Code
+mkdir -p ~/.claude/commands
+cp -i handoff/handoff.md ~/.claude/commands/handoff.md
+
+# 3. BridgeCLI 如果是加這個功能之前就開著的，重開一次
+```
+
+- 選用：想用中文指令，把 `handoff.md` 另存一份叫 `交接.md`，就能打 `/交接`。
+- 電腦要有 `python3`：用 `python3 --version` 確認。`~/.local/bin` 不在 `PATH` 裡的話，第 1 步跳過，改成把複製過去的 `handoff.md` 裡的 `bridgecli-handoff` 換成加了引號的完整路徑。
+- 傳回去用的是跑 BridgeCLI 那台電腦上的 Claude 指令。BridgeCLI 找不到 `claude` 時，把 `BRIDGECLI_HANDOFF_CLAUDE` 設成它的完整路徑。
+- 有自己設定資料夾（`CLAUDE_CONFIG_DIR`）、又沒有共用 `commands` 的帳號，要在 `<那個資料夾>/commands/` 也放一份 `handoff.md`。
+- 已經開著的 Claude 視窗，重開那個視窗（或開新的）才會有 `/handoff`。`/handoff` 要在能跑本機指令的 Claude Code 對話裡用，一般聊天不行。
+
+**怎麼運作、有什麼限制**
+
+- 交接單是一般的文字檔，放在 `~/.bridgecli/handoff`：`<單子>.md`、`<單子>.md.json`（哪個視窗寫的、它的工作資料夾和對話編號）、`<單子>.md.result.md`（結論）、`<單子>.md.state`（有沒有傳到）。
+- **資料會到哪裡**：交接單存在你的電腦，但接手的對話會讀它，所以內容會交給你選的那個帳號或 AI 服務；傳回結論時，部分結論也會經過 Claude。密碼、金鑰和不必要的個資不要寫進交接單，選你放心交給它的接手對象。
+- **怎麼傳回去**：BridgeCLI 用主視窗那個設定資料夾跑一次很短的 `claude -p`（Haiku，允許 `ToolSearch`、`ListAgents`、`SendMessage`）把話帶到。每傳一次會用到那個帳號一點額度；先確認那個設定資料夾登入的是哪個帳號。
+- 是照主視窗的對話編號和標題找它的：取一個清楚、不重複的標題比較好認，收到結論前不要改名。主視窗關掉後，開一個同名的新視窗也接不上。
+- 結論檔存好，不等於傳到了。`<單子>.md.state` 會寫 `Delivered`（傳到了），或沒傳到的原因（主視窗關了或找不到、找不到 `claude`、沒登入），結論都留在檔案裡。排除原因後，把結論檔再存一次（不能是空的），BridgeCLI 會再傳一次。
+- Codex、Gemini 讀單或寫結論時可能會問要不要允許。先看清楚路徑，只允許這張單需要的；寫不了檔的話，請它把結論顯示出來，你自己存。
+- 主視窗和 BridgeCLI 要在同一台電腦、同一個使用者帳號下。
+- 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
+- 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
 
 ### macOS 權限
 

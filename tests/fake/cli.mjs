@@ -8,28 +8,35 @@ import path from 'node:path';
 const E = process.env;
 const note = obj => { if (E.FAKE_CLI_LOG) try { fs.appendFileSync(E.FAKE_CLI_LOG, JSON.stringify({ ...obj, at: Date.now() }) + '\n'); } catch { } };
 note({ ev: 'start', pid: process.pid, argv: process.argv.slice(2) });
-if (E.FAKE_SESSION_DIR && E.FAKE_SID) {
+// FAKE_TRUST=1：先跳「要不要信任這個資料夾」，按 1 才算開好（才寫登記檔）
+let trusted = !E.FAKE_TRUST;
+function register() {
+  if (!(E.FAKE_SESSION_DIR && E.FAKE_SID)) return;
   fs.mkdirSync(E.FAKE_SESSION_DIR, { recursive: true });
   fs.writeFileSync(path.join(E.FAKE_SESSION_DIR, process.pid + '.json'), JSON.stringify({
     pid: process.pid, sessionId: E.FAKE_SID, cwd: process.cwd(), status: 'idle', kind: 'interactive',
     name: '測試排隊', startedAt: Date.now(), updatedAt: Date.now(),
   }));
 }
+if (trusted) register();
 // 用備用畫面（跟全螢幕程式一樣），清畫面時舊字不會留在捲動紀錄裡被伺服器讀到
 process.stdout.write('\x1b[?1049h');
 let last = null;
 function draw(force) {
   let st = 'idle';
   try { st = fs.readFileSync(E.FAKE_CLI_CTRL, 'utf8').trim(); } catch { }
+  if (!trusted) st = 'trust';
   if (st === last && !force) return;
   last = st;
-  process.stdout.write('\x1b[H\x1b[2J\x1b[3J' + (st === 'busy' ? '✻ Working (esc to interrupt)\n' : st === 'wait' ? 'Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel\n' : 'ready\n') + '> ');
+  process.stdout.write('\x1b[H\x1b[2J\x1b[3J' + (st === 'trust' ? 'Do you trust this folder?\n❯ 1. Yes, I trust this folder\n  2. No, exit\nEnter to confirm · Esc to cancel\n' : st === 'busy' ? '✻ Working (esc to interrupt)\n' : st === 'wait' ? 'Do you want to proceed?\n❯ 1. Yes\n  2. No\nEsc to cancel\n' : 'ready\n') + '> ');
 }
 draw(true);
 setInterval(draw, 100);
 let buf = '';
 process.stdin.setEncoding('utf8');
+if (!trusted && process.stdin.isTTY) process.stdin.setRawMode(true); // 跟真的一樣：按一個鍵就算，不用 Enter
 process.stdin.on('data', d => {
+  if (!trusted) { if (d.includes('1')) { trusted = true; if (process.stdin.isTTY) process.stdin.setRawMode(false); register(); draw(true); } else if (d.includes('2')) process.exit(0); return; }
   buf += d;
   let i;
   while ((i = buf.indexOf('\n')) >= 0) {

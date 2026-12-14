@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
-<meta name="bridge-note" content="幕後整理：給別人用的版本補了四項功能，你這邊的用法不變">
+<meta name="bridge-note" content="開新對話時如果在問你（例如要不要信任資料夾），上方卡片按「看畫面」就能直接選">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <style>
 :root{
@@ -127,6 +127,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 .empty{padding:40px 20px;text-align:center;color:var(--muted)}
 .flink{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;margin:2px 0;border-radius:8px;background:var(--accent-soft);color:var(--accent);text-decoration:none;font-weight:600;word-break:break-all}
 .fimgl{display:inline-block;vertical-align:top;margin-right:6px}
+.fgal{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.fgal .fimgl{margin:0;max-width:calc(50% - 4px)}.fgal .fimg{max-height:300px;margin:0}.fgal small{display:block;font-size:12px;color:var(--muted);margin-top:2px;word-break:break-all}
 .fimgl.bad img{display:none}.fimgl.bad::after{content:'圖片打不開：' attr(title);font-size:13px;color:var(--muted)}
 .fimg{display:block;max-width:min(100%,480px);max-height:480px;margin:6px 0;border-radius:10px;border:1px solid var(--line);background:var(--bg);opacity:0;transition:opacity .25s}
 .fimg.ok{opacity:1}
@@ -362,6 +363,7 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .tt .ctx{cursor:pointer}
 @media(max-width:899px){.tt .ctx em{display:none}}
 .rolebar button{background:var(--primary)!important}.rolel{margin:4px 0 8px;padding-left:20px;font-size:15px;line-height:1.7}#roleName{width:100%;margin-top:6px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+.pend:has(button[data-pend]){display:flex;align-items:center;gap:10px}.pend button[data-pend]{white-space:nowrap;flex:none;margin-left:auto;border:0;background:var(--accent);color:#fff;border-radius:8px;min-height:36px;padding:0 12px;font-weight:600}
 .needlogin{display:flex;align-items:center;gap:10px}.needlogin button{white-space:nowrap;flex:none;margin-left:auto;border:0;background:transparent;color:var(--accent);border-radius:8px;min-height:36px;padding:0 12px;font-weight:600}
 /* 12/5 直覺檢查 */
 .hb{border:0;background:none;padding:0;display:grid;place-items:center;color:var(--accent);width:44px;height:44px;flex:none;border-radius:8px}
@@ -803,6 +805,15 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
 .bub.ai .mdask{background:var(--accent-soft);color:var(--accent);border-radius:10px;padding:8px 12px;margin:4px 0 0}
 .bub.ai .mdask .num{color:inherit}
 .bub.ai .mdmute{color:var(--muted);font-size:.86em;margin-top:2px}
+.swdiff{margin:4px 0 12px}.swn{margin:0 0 10px;padding-left:20px;font-size:15px;line-height:1.5}.swn li.bad{color:var(--bad,#c0392b);font-weight:600}
+.swt{width:100%;border-collapse:collapse;font-size:15px;table-layout:fixed}.swt th{width:5.5em;text-align:left;color:var(--muted);font-weight:500;vertical-align:top;padding:6px 4px}
+.swt td{padding:6px 4px;vertical-align:top;word-break:break-word;border-top:1px solid var(--line,rgba(127,127,127,.2))}.swt tr:first-child td{border-top:0}.swt td small{display:block;color:var(--muted);font-size:12px}.swt td.chg{color:var(--accent,#b85c00);font-weight:600}
+/* 12/13 鍵盤遮輸入框：下方面板跟著鍵盤墊高，高度不超過看得到的範圍 */
+.sheet{bottom:var(--kb,0px);max-height:min(88dvh,calc(var(--vvh,100dvh) - 8px))}
+#artifactActions{bottom:var(--kb,0px);max-height:min(88dvh,calc(var(--vvh,100dvh) - 8px))}
+html.kbon .sheet .go{position:static;box-shadow:none}
+@media (min-width:900px){.sheet{bottom:calc(24px + var(--kb,0px));max-height:min(88dvh,calc(var(--vvh,100dvh) - 48px))}}
+@media (min-width:800px){#artifactActions{bottom:calc(24px + var(--kb,0px));max-height:min(88dvh,calc(var(--vvh,100dvh) - 48px))}}
 </style>
 </head>
 <body>
@@ -828,7 +839,7 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
   <symbol id="bridge-icon-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
   <symbol id="bridge-icon-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4Z"/></symbol>
   <symbol id="bridge-icon-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
-  <symbol id="bridge-icon-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="bridge-icon-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="bridge-icon-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></symbol>
 </svg>
 <div id="app"><div id="split" role="separator" aria-orientation="vertical" aria-label="拖拉調整側欄寬度（點兩下回預設）" tabindex="0"></div>
   <section id="list" class="view">
@@ -988,7 +999,7 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
     <div class="sub">按了會切到 CLI 顯示結果。</div>
   </div>
   <div class="field">這個對話
-    <div class="cmdrow"><button data-act="pin" id="pinBtn">置頂</button><button data-act="rename">改名</button><button data-act="move">移到分區</button><button data-act="todesk" hidden>送回電腦<small>在電腦桌面 App 接著聊</small></button></div>
+    <div class="cmdrow"><button data-act="pin" id="pinBtn">置頂</button><button data-act="rename">改名</button><button data-act="move">移到分區</button><button data-act="switch">換家<small>交給別家或別的帳號接著做</small></button><button data-act="todesk" hidden>送回電腦<small>在電腦桌面 App 接著聊</small></button></div>
   </div>
   <div class="field danger">小心使用
     <div class="cmdrow"><button data-cmd="/clear" data-confirm="清空後，它會忘記這段對話的所有內容，找不回來。確定要清空嗎？">/clear<small>清空重來</small></button><button data-act="close">收起對話<small>可從「新增 → 舊對話」重開</small></button></div>
@@ -1099,6 +1110,11 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
 <div class="sheet" id="loginSheet" role="dialog" aria-label="帳號登入">
   <div class="vhead"><button class="bk" data-back="1">‹ 設定</button><h2>帳號登入</h2><button class="x done" data-close="1">完成</button></div>
   <div id="loginList"></div>
+  <div id="shareBox" hidden>
+    <h3 class="acct-h">共用 Chrome</h3>
+    <div class="hint" id="shareNote"></div>
+    <div id="shareList"></div>
+  </div>
   <div id="acctAdd" hidden>
     <h3 class="acct-h">加一個 Claude 帳號</h3>
     <div class="secadd"><input id="acctName" placeholder="名字，例：帳2" maxlength="20" autocomplete="off"><button id="acctGo">加</button></div>
@@ -1123,6 +1139,26 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
   </div>
   <div class="err" id="spawnErr"></div>
   <button class="go" id="goSpawn">開新對話去做</button>
+</div>
+
+<div class="sheet" id="pendSheet" role="dialog" aria-label="開啟中的視窗">
+  <div class="vhead"><h2>它在等你按</h2><button class="x done" data-close="1">完成</button></div>
+  <pre class="lscreen" id="pendScreen">讀取中…</pre>
+  <div class="lkeys"><button data-pk="1">1</button><button data-pk="2">2</button><button data-pk="3">3</button><button data-pk="up">↑</button><button data-pk="down">↓</button><button data-pk="enter">確定（Enter）</button><button data-pk="esc">返回</button></div>
+  <div class="err" id="pendErr"></div>
+  <button class="go" id="pendKill">不要了，關掉這個視窗</button>
+</div>
+
+<div class="sheet" id="switchSheet" role="dialog" aria-label="換家">
+  <div class="vhead"><button class="bk" data-back="1">‹ 指令</button><h2>換家</h2><button class="x done" data-close="1">完成</button></div>
+  <div class="sub" id="swFrom"></div>
+  <div class="field">換到
+    <div class="tgs" id="swTgs"></div>
+  </div>
+  <div id="swDiff" class="swdiff"></div>
+  <label class="field">換過去時交代（可不填）<textarea id="swNote" rows="2" placeholder="例：接著把第三段改完"></textarea></label>
+  <div class="err" id="swErr"></div>
+  <button class="go" id="goSwitch">換過去</button>
 </div>
 
 <div id="login" hidden>
@@ -1173,6 +1209,7 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
   <header class="vhead">
     <button class="bk" id="artifactViewBack" type="button" aria-label="回頁面清單"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-back"/></svg></button>
     <h2 id="artifactViewTitle"></h2>
+    <button class="bk" id="artifactViewReload" type="button" aria-label="重新整理" title="重新整理"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-reload"/></svg></button>
     <a class="done" id="artifactViewOut" target="_blank" rel="noopener noreferrer">到 Claude 開</a>
   </header>
   <iframe id="artifactFrame" title="頁面內容" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"></iframe>
@@ -1262,13 +1299,15 @@ async function api(p, body, ms = 12000) {
   catch (e) { setOffline(true, navigator.onLine ? '手機有開 Tailscale 嗎？電腦有開著嗎？連上後會自動恢復。' : '手機沒有網路。連上後會自動恢復。'); throw new Error('連不到電腦'); }
   finally { clearTimeout(to); }
   if (r.status === 502 || r.status === 503 || r.status === 504) { setOffline(true, '電腦連得到，但 BridgeCLI 尚未開啟。'); throw new Error('交接程式沒在跑'); }
+  // 網路斷一半時回應只收到一截、讀不成資料：當成連不到，等連回來自動恢復（以前會把清單弄壞、整頁卡死要重新整理）
+  const j = await r.json().catch(() => null);
+  if (!j && r.ok) { setOffline(true, '連線不穩，資料沒收完整。連上後會自動恢復。'); throw new Error('連線不穩'); }
   setOffline(false);
-  const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && p !== '/api/login') { showLogin(j.passwordLogin); throw new Error('要登入'); }
-  if (!r.ok) throw new Error(j.error || r.status);
+  if (r.status === 401 && p !== '/api/login') { showLogin(j?.passwordLogin); throw new Error('要登入'); }
+  if (!r.ok) throw new Error(j?.error || r.status);
   return j;
 }
-$('#pend').addEventListener('click', e => { if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } });
+$('#pend').addEventListener('click', e => { const pb = e.target.closest('[data-pend]'); if (pb) { pendOpen(pb.dataset.pend); return; } if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } });
 function showLogin(canUsePassword) {
   $('#login').hidden = false;
   $('#offline').hidden = true;
@@ -1377,8 +1416,26 @@ function hlNums(html) {
   return t.innerHTML;
 }
 function md(s) {
-  return hlNums(mdRaw(s));
+  return hlNums(mdRaw(s)) + dirGallery(s);
 }
+// 回覆裡寫到資料夾（open "…/資料夾"）但沒寫圖的完整位置：把那個資料夾的圖排在回覆下面。
+// 回覆有提到檔名就只排那幾張，沒提到就排最新的 6 張
+const DIRIMGS = new Map();
+function dirGallery(s) {
+  const dirs = [...new Set([...String(s).matchAll(/open\s+"(\/(?:Users|Volumes)\/[^"\n]+?)\/?"/g)].map(m => m[1]).filter(d => !/\.[A-Za-z0-9]{1,5}$/.test(d)))];
+  return dirs.map(d => {
+    const named = [...String(s).matchAll(/([^\s/`「」（）()：:，,]+\.(?:png|jpe?g|gif|webp|heic))(?![\w.])/gi)].map(m => m[1]);
+    return `<div class="fgal" data-dir="${esc(d)}" data-names="${esc(named.join('|'))}">${galHtml(d, named)}</div>`;
+  }).join('');
+}
+function galHtml(d, named) {
+  const got = DIRIMGS.get(d);
+  if (got === null) return '';
+  if (!got) { DIRIMGS.set(d, null); api('/api/dirimgs?p=' + encodeURIComponent(d)).then(j => { DIRIMGS.set(d, j.list); fillGal(d); }).catch(() => DIRIMGS.set(d, [])); return ''; }
+  const pick = named.length ? got.filter(n => named.includes(n)) : got.slice(0, 6);
+  return pick.map(n => { const u = esc(fileUrl(d + '/' + n)); return `<a class="fimgl" href="${u}" target="_blank" rel="noopener" title="${esc(n)}"><img class="fimg" loading="lazy" src="${u}" alt="${esc(n)}" onload="this.classList.add('ok')" onerror="this.parentNode.classList.add('bad')"><small>${esc(n)}</small></a>`; }).join('');
+}
+function fillGal(d) { document.querySelectorAll('.fgal').forEach(g => { if (g.dataset.dir === d) g.innerHTML = galHtml(d, g.dataset.names ? g.dataset.names.split('|') : []); }); }
 function mdRaw(s) {
   return s.replace(/\r\n?/g, '\n').split(/```[^\n]*\n?([\s\S]*?)```/g)
     .map((part, i) => i % 2 ? `<pre>${esc(part)}</pre>` : mdBlocks(part)).join('');
@@ -1561,7 +1618,7 @@ let NEWJOB = null, NBTIMER = null, NBHIDE = null; // 開新對話狀態列
 function renderPending(p) {
   LASTPEND = p;
   newbarTick(p);
-  const parts = p.filter(x => x.state !== '好了' && !(NEWJOB && x.name === NEWJOB.name)).map(x => { const bad = /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}</div>`; });
+  const parts = p.filter(x => x.state !== '好了' && !(NEWJOB && x.name === NEWJOB.name)).map(x => { const bad = x.ask || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
   if (NEEDLOGIN) parts.push('<div class="pend bad needlogin">還沒有登入任何 AI 帳號<button data-needlogin="1">去登入</button></div>');
   if (CAPS.role && !NEEDLOGIN && ROLE && !ROLE.installed && !ROLE.asked) parts.push('<div class="pend needlogin rolebar">要裝角色機嗎？視窗會有 emoji 名稱、自動分區<button data-role="1">看看</button></div>');
   // 一條一條比：沒變的那條留著不重畫（不重播動畫、不掉焦點），只加新的、拿掉沒了的
@@ -1579,6 +1636,7 @@ async function refresh() {
   try {
     if (!capsReady) { await loadCaps(); checkLogin(); }
     const j = await api('/api/list');
+    if (!Array.isArray(j.list)) throw new Error('清單資料不完整');
     // 關掉的對話從清單消失時播一下動畫、跳一句，讓你知道發生什麼事
     const gone = LIST.filter(x => x.status === 'closing' && !j.list.some(y => y.key === x.key));
     if (gone.length) {
@@ -1951,7 +2009,13 @@ function vvSync(e) {
   const r = document.documentElement.style;
   r.setProperty('--vvh', Math.round(v.height) + 'px');
   r.setProperty('--vvt', Math.round(v.offsetTop) + 'px');
+  // 下面滑出來的面板（新增、換家交代、頁面改名…）原本貼在畫面最底，鍵盤一開就被蓋住；改成墊高「鍵盤蓋住的那段」
+  const H = document.documentElement.clientHeight || window.innerHeight;
+  r.setProperty('--kb', Math.max(0, Math.round(H - v.height - v.offsetTop)) + 'px');
+  document.documentElement.classList.toggle('kbon', H - v.height > 120);
   if (e?.type === 'resize' && document.activeElement === input) $('#msgs').scrollTop = $('#msgs').scrollHeight;
+  const a = document.activeElement;
+  if (e?.type === 'resize' && a?.closest?.('.sheet') && /^(INPUT|TEXTAREA)$/.test(a.tagName)) setTimeout(() => a.scrollIntoView({ block: 'nearest' }), 300);
 }
 window.visualViewport?.addEventListener('resize', vvSync);
 window.visualViewport?.addEventListener('scroll', vvSync);
@@ -2507,7 +2571,24 @@ async function loginPaint() {
     $('#acctAdd').hidden = !add; if (add) $('#acctMain').textContent = add.main;
     $('#loginList').innerHTML = list.map(x => `<div class="lrow"><b>${esc(x.label)}</b><span class="st${x.loggedIn ? ' ok' : ''}">${!x.installed ? '這台電腦還沒裝' : x.loggedIn ? '已登入' : '還沒登入'}${!x.phoneOK && !x.loggedIn ? '・請用 CLI 登入' : ''}</span>${x.phoneOK || (x.localOK && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) ? `<button data-l="${esc(x.id)}" data-p="${x.phoneOK ? 1 : 0}">${x.loggedIn ? '重新登入' : '登入'}</button>` : ''}</div>`).join('');
   } catch (e) { $('#loginErr').textContent = e.message; }
+  sharePaint();
 }
+async function sharePaint(r) {
+  try {
+    r ||= await api('/api/shared');
+    $('#shareBox').hidden = !r.enabled; if (!r.enabled) return;
+    $('#shareNote').textContent = !r.ready ? `Chrome 的「${r.profile}」還沒裝 Playwright 擴充，裝好後會自動接上。`
+      : r.token ? '已接上：打開的帳號都用同一個 Chrome。' : '已接上。還沒設連線碼，每個帳號第一次用時要在 Chrome 按一下允許。';
+    $('#shareList').innerHTML = r.list.map(x => `<label class="inrow"><span><span>${esc(x.label)}</span><small>${esc(x.tools.join('、') || '還沒接工具')}</small></span><span class="schedule-switch"><input type="checkbox" role="switch" data-sh="${esc(x.id)}"${x.on ? ' checked' : ''}></span></label>`).join('');
+  } catch (e) { $('#loginErr').textContent = e.message; }
+}
+$('#shareList').addEventListener('change', async e => {
+  const c = e.target.closest('[data-sh]'); if (!c) return;
+  c.disabled = true;
+  try { sharePaint(await api('/api/shared', { id: c.dataset.sh, on: c.checked }, 60000)); }
+  catch (er) { c.checked = !c.checked; $('#loginErr').textContent = er.message; }
+  finally { c.disabled = false; }
+});
 function linkify(t) { return esc(t).replace(/(https:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener">$1</a>'); }
 async function loginPoll() {
   if (!LGN) return;
@@ -2959,6 +3040,7 @@ $('#cmdSheet').onclick = async e => {
   if (b.dataset.confirm && !confirm(b.dataset.confirm)) return;
   try {
     if (b.dataset.act === 'spawn') { cmdSheet(false); spawnSheet(true); return; }
+    if (b.dataset.act === 'switch') { cmdSheet(false); switchSheet(true); return; }
     if (b.dataset.act === 'move') { cmdSheet(false); movePaint(); $('#moveErr').textContent = ''; setTimeout(() => sh('moveSheet', true), 50); return; }
     if (b.dataset.act === 'pin') { await togglePin(CUR); cmdSheet(false); return; }
     if (b.dataset.act === 'rename') {
@@ -3010,6 +3092,62 @@ $('#goSpawn').onclick = async () => {
     $('#msgs').insertAdjacentHTML('beforeend', '<div class="qnote">已開子視窗：' + esc(task.slice(0, 40)) + '。新對話在清單裡，做完結論會自動回到這裡。</div>');
   } catch (er) { $('#spawnErr').textContent = '分不出去：' + er.message; }
   finally { btn.disabled = false; btn.textContent = '開新對話去做'; }
+};
+// 開啟中的視窗在問人（信任資料夾、要不要允許）：直接在這裡看畫面、按選項
+let PENDNAME = '', pendTimer = null;
+async function pendShow() {
+  if (!PENDNAME) return;
+  try { const j = await api('/api/pend/screen?name=' + encodeURIComponent(PENDNAME)); $('#pendScreen').textContent = j.text.split('\n').slice(-24).join('\n'); $('#pendErr').textContent = ''; }
+  catch (e) { $('#pendErr').textContent = e.message; }
+}
+function pendOpen(name) { PENDNAME = name; $('#pendScreen').textContent = '讀取中…'; sh('pendSheet', true); pendShow(); clearInterval(pendTimer); pendTimer = setInterval(pendShow, 1500); }
+function pendClose() { clearInterval(pendTimer); PENDNAME = ''; sh('pendSheet', false); refresh(); }
+$('#pendSheet').addEventListener('click', async e => {
+  if (e.target.closest('[data-close]')) return pendClose();
+  const b = e.target.closest('[data-pk]'); if (!b) return;
+  try { await api('/api/pend/key', { name: PENDNAME, k: b.dataset.pk }); setTimeout(pendShow, 400); setTimeout(refresh, 1500); } catch (er) { $('#pendErr').textContent = er.message; }
+});
+$('#pendKill').onclick = async () => { if (!confirm('關掉這個還沒開好的視窗？')) return; try { await api('/api/pend/key', { name: PENDNAME, k: 'kill' }); pendClose(); } catch (er) { $('#pendErr').textContent = er.message; } };
+// 換家：把這個對話交給別家或別的帳號接著做，換之前先看權限、工具哪裡不同
+let SWWHO = '', SWSEQ = 0;
+function switchSheet(show) {
+  if (show) {
+    $('#swErr').textContent = '';
+    $('#swFrom').textContent = '把〈' + (CUR?.title || '這個對話') + '〉交給另一家接著做，原本的對話留著';
+    const cur = CUR.key.split(':')[0], ids = launchAccounts().map(a => typeof a === 'string' ? a : a.id).filter(id => id !== cur);
+    SWWHO = accountChoices('#swTgs', ids, SWWHO, ids[0]);
+    $('#swTgs').closest('.field').hidden = !ids.length;
+    if (!ids.length) { $('#swDiff').innerHTML = '<div class="empty">沒有別的帳號可以換</div>'; $('#goSwitch').disabled = true; }
+    else swPaint();
+  }
+  sh('switchSheet', show);
+}
+async function swPaint() {
+  const seq = ++SWSEQ, key = CUR?.key;
+  $('#goSwitch').disabled = true; $('#swDiff').innerHTML = '<div class="empty">比對中…</div>';
+  try {
+    const p = await api('/api/switch/preview?key=' + encodeURIComponent(key) + '&to=' + encodeURIComponent(SWWHO));
+    if (seq !== SWSEQ) return;
+    const tl = x => x.tools.map(t => t.name).join('、') || '沒有';
+    const sc = x => !x.shared.on ? '不共用' : x.shared.ready ? '共用' : '共用（還沒接好）';
+    const rows = [['登入', x => x.loggedIn ? '已登入' : '還沒登入'], ['權限', x => x.perm.mode], ['能動範圍', x => x.perm.sandbox || '照權限'], ['接的工具', tl], ['Chrome', sc]];
+    $('#swDiff').innerHTML = `<ul class="swn">${p.notes.map(n => `<li class="${n.bad ? 'bad' : ''}">${esc(n.t)}</li>`).join('') || '<li>權限和工具都一樣</li>'}</ul>`
+      + `<table class="swt"><tr><th></th><td><b>${esc(p.from.label)}</b><small>現在</small></td><td><b>${esc(p.to.label)}</b><small>換過去</small></td></tr>`
+      + rows.map(([k, f]) => { const a = f(p.from), b = f(p.to); return `<tr><th>${k}</th><td>${esc(a)}</td><td class="${a !== b ? 'chg' : ''}">${esc(b)}</td></tr>`; }).join('') + '</table>';
+    $('#goSwitch').disabled = !p.ok;
+  } catch (e) { if (seq === SWSEQ) { $('#swDiff').innerHTML = ''; $('#swErr').textContent = e.message; } }
+}
+bindAcctPicker('#swTgs', v => { SWWHO = v; swPaint(); });
+$('#switchSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) switchSheet(false); if (e.target.closest('[data-back]')) { switchSheet(false); $('#cmdBtn').click(); } });
+$('#goSwitch').onclick = async () => {
+  const btn = $('#goSwitch'), lb = byAccount(SWWHO)?.label || SWWHO;
+  btn.disabled = true; btn.textContent = '換過去中…';
+  try {
+    await api('/api/switch', { key: CUR.key, to: SWWHO, note: $('#swNote').value }, 30000);
+    $('#swNote').value = ''; switchSheet(false); refresh();
+    $('#msgs').insertAdjacentHTML('beforeend', '<div class="qnote">已換到 ' + esc(lb) + '：新對話在清單裡，它會先講接到哪。這個對話還開著，確定接好再收起。</div>');
+  } catch (er) { $('#swErr').textContent = '換不過去：' + er.message; }
+  finally { btn.textContent = '換過去'; }
 };
 // 推播：要先在 iPhone 用 Safari「加入主畫面」，從主畫面那顆打開才收得到
 async function bellState() {
@@ -3309,14 +3447,31 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
     viewerFromChat = fromChat;
     $('#artifactViewTitle').textContent = x.title;
     $('#artifactViewOut').href = x.url;
-    frame.src = '/api/view/' + encodeURIComponent(x.id) + '/';
+    viewSrc = '/api/view/' + encodeURIComponent(x.id) + '/'; viewVer = '';
+    frame.src = viewSrc; viewStamp();
+    clearInterval(viewTimer); viewTimer = setInterval(viewCheck, 10000);
     viewer.classList.remove('closing');
     viewer.hidden = false;
     if (panel.open) panel.close();
     $('#artifactViewBack').focus({ preventScroll: true });
   }
+  // 頁面開著時發了新版：每 10 秒問電腦一次版本，換了就自己重新載入、跳一句；標題列也有重新整理鈕
+  let viewSrc = '', viewVer = '', viewTimer = 0;
+  const viewHead = async () => { try { const r = await fetch(viewSrc, { method: 'HEAD', cache: 'no-store' }); return r.ok ? r.headers.get('x-view-ver') || '' : ''; } catch { return ''; } };
+  const viewStamp = async () => { const src = viewSrc, v = await viewHead(); if (src === viewSrc && v) viewVer = v; };
+  const viewReload = () => { frame.src = viewSrc + '?v=' + Date.now(); viewStamp(); };
+  async function viewCheck() {
+    if (viewer.hidden || document.hidden || !viewSrc) return;
+    const src = viewSrc, v = await viewHead();
+    if (src !== viewSrc || !v) return;
+    if (viewVer && v !== viewVer) { viewVer = v; frame.src = viewSrc + '?v=' + Date.now(); toast('已換成新版'); }
+    else if (!viewVer) viewVer = v;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) viewCheck(); });
+  $('#artifactViewReload').onclick = viewReload;
   function closeViewer() {
     if (viewer.hidden || viewer.classList.contains('closing')) return;
+    clearInterval(viewTimer); viewSrc = '';
     const done = () => { viewer.hidden = true; viewer.classList.remove('closing'); frame.src = 'about:blank'; };
     if (!viewerFromChat) { showDialog(panel); render(); }
     if (RM.matches) return done();
