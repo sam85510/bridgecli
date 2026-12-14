@@ -80,6 +80,9 @@ Other top‑level fields and their defaults (see `DEFAULTS` in `server.mjs`):
 | `usage` | `{ "sources": [], "auto": true }` — see [Usage bar](#usage-bar) |
 | `stt` | `{ "python": null, "model": "nvidia/nemotron-3.5-asr-streaming-0.6b", "language": "zh-CN", "idleMinutes": 10 }` |
 | `ui.appName` | `BridgeCLI` |
+| `notify.managerTitle` | `""` — see [A manager window](#a-manager-window) |
+| `updates` | `{ "check": true, "intervalHours": 12 }` — see [Update checks](#update-checks) |
+| `role.repository` | the role machine starter kit on GitHub; `null` hides Settings → 角色機 |
 
 Codex and Gemini show up automatically when their command is found on `PATH`; set `"enabled": false` to hide them.
 
@@ -97,6 +100,37 @@ Open the `https://…ts.net` URL on your phone and log in with your password.
 You can also skip the password for specific Tailscale users: `tailscale serve` passes the `Tailscale-User-Login` header, and logins listed in `auth.tailscaleAllowedLogins` (or one per line in `auth.tailscaleLoginsFile`) are let in.
 
 **Do not use `tailscale funnel` or any other way to expose this port to the public internet.** Anyone who gets in can type into your terminals.
+
+## Recommended setup
+
+### A manager window
+
+Keep one Claude session open as your "manager" and give it a title such as `管理` (or anything you like). Put a piece of that title in `notify.managerTitle`:
+
+```json
+{ "notify": { "managerTitle": "管理" } }
+```
+
+BridgeCLI then sends a message (prefixed `【BridgeCLI 自動回報】`) into that session when something goes wrong, so it can look into it without you copying error text around:
+
+- the web page hits a script error (from any phone or computer);
+- a new session fails to start or is not ready after 90 seconds — the message includes the full text you typed, so nothing is lost;
+- a new version of BridgeCLI or the role machine is out (see below).
+
+The same event is sent at most once an hour. Leave `managerTitle` empty to turn this off.
+
+### Role machine (optional)
+
+The [role machine starter kit](https://github.com/sam85510/role-machine-starter) (角色機入門包, Traditional Chinese) gives your Claude sessions emoji titles, auto‑sorted sections, and notes and daily logs that survive closing a window. In BridgeCLI open Settings → 角色機（選裝）→ 幫我裝: it opens a Claude session that explains what will change and installs only after you agree. The kit is updated regularly.
+
+### Update checks
+
+Every 12 hours BridgeCLI asks GitHub whether BridgeCLI itself or the role machine kit has a newer version, and shows a bar at the top of the page with how to update:
+
+- BridgeCLI installed with `git clone`: run `git -C <folder> pull`, then restart BridgeCLI.
+- Role machine: tell any Claude session 「幫我更新角色機」.
+
+Turn it off in Settings → 自動檢查更新, or with `"updates": { "check": false }`. Only the latest commit of the two public repos is read; nothing about your computer is sent.
 
 ## Optional
 
@@ -300,6 +334,37 @@ tailscale serve status        # 會顯示 https://<機器名>.<tailnet>.ts.net �
 也可以讓指定的 Tailscale 帳號免密碼：`tailscale serve` 會帶 `Tailscale-User-Login` 標頭，列在 `auth.tailscaleAllowedLogins`（或 `auth.tailscaleLoginsFile` 一行一個）的帳號直接放行。
 
 **不要用 `tailscale funnel` 或任何方法把這個連接埠開到公開網路。** 進得來的人就能在你的終端機打字。
+
+### 建議用法
+
+#### 開一個管理視窗
+
+留一個 Claude 對話當「管理視窗」，標題取個好認的字，例如「管理」。把標題裡的一段字寫進設定：
+
+```json
+{ "notify": { "managerTitle": "管理" } }
+```
+
+之後出了這些事，BridgeCLI 會自動傳一則「【BridgeCLI 自動回報】」給管理視窗，讓它去查，不用你自己貼錯誤訊息：
+
+- 網頁出錯（手機或電腦都算）。
+- 開新對話失敗，或開了 90 秒還沒好。訊息裡會附上你原本打的全文，字不會弄丟。
+- BridgeCLI 或角色機有新版（見下面）。
+
+同一件事一小時只通知一次。`managerTitle` 留空就不通知。
+
+#### 角色機（選裝）
+
+[角色機入門包](https://github.com/sam85510/role-machine-starter)讓 Claude 換視窗也不失憶：視窗標題有 emoji 和號碼、自動分區、開工讀筆記、收工記日誌。在 BridgeCLI 的「設定 → 角色機（選裝）→ 幫我裝」，會開一個 Claude 對話，先講會改什麼，你說好才裝。入門包會定期更新。
+
+#### 自動檢查更新
+
+BridgeCLI 每 12 小時到 GitHub 看一次 BridgeCLI 和角色機入門包有沒有新版，有的話頁面上方會出現一條提示，寫怎麼更新：
+
+- 用 `git clone` 裝的 BridgeCLI：跑 `git -C <資料夾> pull`，再重開 BridgeCLI。
+- 角色機：在任一個 Claude 對話打「幫我更新角色機」。
+
+不想檢查，到「設定 → 自動檢查更新」關掉，或在設定檔寫 `"updates": { "check": false }`。只讀這兩個公開專案的最新版本，不會傳你電腦上的任何資料出去。
 
 ### 選用功能
 

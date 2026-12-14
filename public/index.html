@@ -432,6 +432,7 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .gbody.opening .item:nth-child(2){animation-delay:.03s}.gbody.opening .item:nth-child(3){animation-delay:.06s}.gbody.opening .item:nth-child(n+4){animation-delay:.09s}
 #items.swap{animation:fadeIn .2s ease}
 #msgs:not([hidden]),#screen:not([hidden]){animation:fadeIn .2s ease}
+#pend .updbar{gap:12px}#pend .updbar>span{min-width:0;flex:1}#pend .updbar small{display:block;margin-top:4px;font-size:14px;opacity:.8;overflow-wrap:anywhere}#pend .updbar button{flex-shrink:0}
 #acctAdd:not([hidden]),#oldBox:not([hidden]),#tkBox:not([hidden]),#newBox:not([hidden]),#scheduleBox:not([hidden]),#scheduleForm:not([hidden]),#loginRun:not([hidden]),#loginList,#roleAskBox:not([hidden]),.sheet .err:not(:empty){animation:up .22s ease}
 .slstar.pop{animation:pop .3s ease}
 .grp .caret{transition:transform .22s ease}
@@ -1058,6 +1059,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="grpt">其他設定</div>
   <div class="vrow"><button data-open="secSheet">分區管理</button><button data-open="loginSheet">帳號登入</button></div>
   <div class="vrow" id="roleMenu" hidden><button data-open="roleSheet">角色機（選裝）</button></div>
+  <label class="inrow"><span>自動檢查更新<small>到 GitHub 看 BridgeCLI 和角色機有沒有新版</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="optUpd"></span></label>
 </div>
 
 <div class="sheet" id="roleSheet" role="dialog" aria-label="角色機">
@@ -1315,7 +1317,15 @@ async function api(p, body, ms = 12000) {
   if (!r.ok) throw new Error(j?.error || r.status);
   return j;
 }
-$('#pend').addEventListener('click', e => { const pb = e.target.closest('[data-pend]'); if (pb) { pendOpen(pb.dataset.pend); return; } if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } });
+$('#pend').addEventListener('click', e => { const pb = e.target.closest('[data-pend]'); if (pb) { pendOpen(pb.dataset.pend); return; } if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } const us = e.target.closest('[data-updseen]'); if (us) updSeen(us.dataset.updseen); });
+// 檢查更新：伺服器每 12 小時到 GitHub 看一次；這裡 30 分鐘問一次結果
+let UPDS = [];
+async function updLoad(post) {
+  try { const j = await api('/api/updates', post); UPDS = Array.isArray(j.list) ? j.list : []; $('#optUpd').checked = !!j.on; renderPending(LASTPEND || []); } catch { }
+}
+async function updSeen(id) { await updLoad({ op: 'seen', id }); toast('好，這一版不再提醒'); }
+$('#optUpd').onchange = e => updLoad({ op: 'toggle', on: e.target.checked }).then(() => toast(e.target.checked ? '會自動檢查更新' : '不檢查更新了'));
+setTimeout(() => updLoad(), 3000); setInterval(() => updLoad(), 30 * 60e3);
 function showLogin(canUsePassword) {
   $('#login').hidden = false;
   $('#offline').hidden = true;
@@ -1653,6 +1663,7 @@ function renderPending(p) {
   newbarTick(p);
   const parts = p.filter(x => x.state !== '好了' && !(NEWJOB && x.name === NEWJOB.name)).map(x => { const bad = x.ask || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
   if (NEEDLOGIN) parts.push('<div class="pend bad needlogin">還沒有登入任何 AI 帳號<button data-needlogin="1">去登入</button></div>');
+  for (const x of UPDS) parts.push(`<div class="pend needlogin updbar"><span>${esc(x.label)} 有新版<small>${esc(x.how)}</small></span><button data-updseen="${esc(x.id)}">${x.git ? '知道了' : '更新好了'}</button></div>`);
   if (CAPS.role && !NEEDLOGIN && ROLE && !ROLE.installed && !ROLE.asked) parts.push('<div class="pend needlogin rolebar">要裝角色機嗎？視窗會有 emoji 名稱、自動分區<button data-role="1">看看</button></div>');
   // 一條一條比：沒變的那條留著不重畫（不重播動畫、不掉焦點），只加新的、拿掉沒了的
   const box = $('#pend'), have = new Map();
@@ -1958,7 +1969,9 @@ const HK_ACT = [
   ['set', '設定', '⌘,', () => $('#viewBtn').click()],
 ];
 let HK = {}; try { HK = JSON.parse(localStorage.getItem('bhotkeys') || '{}'); } catch {}
-const hkOf = id => (id in HK ? HK[id] : HK_ACT.find(a => a[0] === id)[2]);
+// 修飾鍵統一排成 ⌃⌥⇧⌘，預設寫「⌘⇧D」跟按下去記成「⇧⌘D」才對得上
+const hkNorm = c => { const m = String(c || '').match(/^[⌃⌥⇧⌘]*/)[0]; return [...'⌃⌥⇧⌘'].filter(x => m.includes(x)).join('') + String(c || '').slice(m.length); };
+const hkOf = id => hkNorm(id in HK ? HK[id] : HK_ACT.find(a => a[0] === id)[2]);
 const HK_CODE = { Slash: '/', Period: '.', Comma: ',', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`', Minus: '-', Equal: '=', Backslash: '\\', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: '⏎', Space: 'Space', Backspace: '⌫' };
 function hkCombo(e) {
   const k = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : HK_CODE[e.code] || (/^F\d+$/.test(e.key) ? e.key : '');

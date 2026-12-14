@@ -48,6 +48,12 @@ const DEFAULTS = {
   push: { enabled: 'auto' },
   ui: { appName: 'BridgeCLI', hideTitlePrefixes: [], summaryStripPrefixes: [] },
   stt: { python: null, model: 'nvidia/nemotron-3.5-asr-streaming-0.6b', language: 'zh-CN', idleMinutes: 10 },
+  // 角色機（選裝）：入門包放在 GitHub，設定頁可以一鍵開對話安裝
+  role: { repository: 'https://github.com/sam85510/role-machine-starter', starterDir: '~/角色機入門包' },
+  // 出錯自動通知管理視窗：managerTitle 填管理視窗標題裡的一段字（空的＝不通知）
+  notify: { managerTitle: '' },
+  // 自動到 GitHub 看 BridgeCLI 和角色機有沒有新版；網頁設定頁也能關
+  updates: { check: true, intervalHours: 12, repository: 'https://github.com/sam85510/bridgecli' },
 };
 function readConfig() {
   let source;
@@ -838,6 +844,87 @@ async function findRollout(id) {
   try { const { stdout } = await run('find', [path.join(CODEX_HOME, 'sessions'), '-name', `rollout-*${id}.jsonl`], { timeout: 5000 }); return stdout.split('\n')[0] || null; } catch { return null; }
 }
 // key -> {acct, j, tmux}
+// 送字進對話：Claude 忙的時候也直接送，它會在做事中途讀到；Codex、Gemini 照舊排隊
+// 它停在選單（要不要允許）時不能直接貼，Enter 會替你按下選項 → 先排隊，選完再送
+async function deliver(key, text) {
+  const s = await findSession(key);
+  if (!s?.t) return { error: '這個對話不能從這裡打字' };
+  const scr = await capture(s.t, 14);
+  if ((queue.get(key) || []).length || WAIT_RE.test(scr) || ((s.codex || s.gemini) && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr))) {
+    const m = { id: crypto.randomBytes(4).toString('hex'), text, at: Date.now() };
+    if (!queue.has(key)) queue.set(key, []);
+    queue.get(key).push(m);
+    return { queued: m.id };
+  }
+  await paste(s.t, text);
+  return { ok: true };
+}
+// 出錯自動通知管理視窗（notify.managerTitle：標題含這段字、能打字的對話）；同一件事一小時只通知一次
+const NOTIFIED = new Map();
+async function notifyManager(sig, text) {
+  const want = CFG.notify?.managerTitle;
+  if (!want || Date.now() - (NOTIFIED.get(sig) || 0) < 3600e3) return;
+  NOTIFIED.set(sig, Date.now());
+  try {
+    const m = (await listSessions()).find(x => x.canType && String(x.title || '').includes(want));
+    if (!m) return console.log('通知管理視窗：找不到標題含「' + want + '」的對話');
+    const r = await deliver(m.key, '【BridgeCLI 自動回報】' + text);
+    console.log('通知管理視窗', m.key, JSON.stringify(r));
+  } catch (e) { console.log('通知管理視窗失敗', e.message); }
+}
+// ---------- 檢查更新：BridgeCLI 本身、角色機入門包 ----------
+// 用 git 裝的：比對本機 HEAD；不是 git（下載 zip）：第一次看到的版本當基準，按「更新好了」再換基準
+const UPD_F = path.join(DATA, 'updates.json');
+let UPD = { at: 0, list: [] };
+function updOn() { const p = prefs().updateCheck; return p === undefined ? CFG.updates?.check !== false : !!p; }
+function ghRepo(url) { const m = String(url || '').match(/github\.com[/:]([^/]+)\/([^/.#?]+)/); return m ? m[1] + '/' + m[2] : ''; }
+async function gitHead(dir) {
+  try { return (await run('git', ['-C', dir, 'rev-parse', 'HEAD'], { timeout: 5000 })).stdout.trim(); } catch { return ''; }
+}
+async function gitHas(dir, sha, head) {
+  try { await run('git', ['-C', dir, 'merge-base', '--is-ancestor', sha, head], { timeout: 5000 }); return true; } catch { return false; }
+}
+function updTargets() {
+  const t = [];
+  const bridge = ghRepo(CFG.updates?.repository);
+  if (bridge) t.push({ id: 'bridge', label: 'BridgeCLI', repo: bridge, dir: DIR,
+    how: dir => `在終端機跑 git -C "${dir}" pull，再重開 BridgeCLI。` });
+  const role = ghRepo(CFG.role?.repository);
+  if (role && roleInstalled()) t.push({ id: 'role', label: '角色機', repo: role, dir: localPath(CFG.role.starterDir || '~/角色機入門包'),
+    how: () => '在任一個 Claude 對話打「幫我更新角色機」，它會照入門包的說明更新。' });
+  return t;
+}
+async function checkUpdates(force) {
+  if (!updOn()) { UPD = { at: Date.now(), list: [] }; return UPD; }
+  const every = Math.max(1, Number(CFG.updates?.intervalHours) || 12) * 3600e3;
+  if (!force && Date.now() - UPD.at < every) return UPD;
+  const seen = readJSON(UPD_F), list = [];
+  for (const x of updTargets()) {
+    try {
+      const r = await fetch(`https://api.github.com/repos/${x.repo}/commits/HEAD`, { headers: { 'user-agent': 'BridgeCLI', accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(8000) });
+      if (!r.ok) continue;
+      const j = await r.json(), sha = j.sha, when = j.commit?.committer?.date || '';
+      if (!sha) continue;
+      const head = fs.existsSync(path.join(x.dir, '.git')) ? await gitHead(x.dir) : '';
+      let behind;
+      if (head) behind = head !== sha && !(await gitHas(x.dir, sha, head));
+      else { if (!seen[x.id]) { seen[x.id] = sha; fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(UPD_F, JSON.stringify(seen, null, 1)); } behind = seen[x.id] !== sha; }
+      if (!behind) continue;
+      const item = { id: x.id, label: x.label, sha: sha.slice(0, 7), when, msg: String(j.commit?.message || '').split('\n')[0].slice(0, 120), how: x.how(x.dir), git: !!head };
+      list.push(item);
+      notifyManager('upd:' + x.id + ':' + sha, `${x.label} 在 GitHub 有新版（${item.when.slice(0, 10)}：${item.msg}）。${item.how}`);
+    } catch { }
+  }
+  UPD = { at: Date.now(), list };
+  return UPD;
+}
+function updSeen(id) {
+  const x = UPD.list.find(i => i.id === id); if (!x) return;
+  const seen = readJSON(UPD_F);
+  fetch(`https://api.github.com/repos/${updTargets().find(t => t.id === id)?.repo}/commits/HEAD`, { headers: { 'user-agent': 'BridgeCLI' }, signal: AbortSignal.timeout(8000) })
+    .then(r => r.json()).then(j => { if (j.sha) { seen[id] = j.sha; fs.writeFileSync(UPD_F, JSON.stringify(seen, null, 1)); } }).catch(() => {});
+  UPD.list = UPD.list.filter(i => i.id !== id);
+}
 async function findSession(key) {
   const [acct, sid] = String(key).split(':');
   if (!available(ACCOUNTS[acct])) return null;
@@ -1266,9 +1353,11 @@ async function newTask(acct, section, text, opt = {}) {
         }
       }
       pending.set(name, { state: '開太久沒好，按「看畫面」看它卡在哪', ask: true, at: Date.now() });
+      notifyManager('new:slow:' + name, `開新對話開了 90 秒還沒好（${pendWhat.get(name) || a.label}）。使用者打的字：${text ? '\n' + String(text).slice(0, 1500) : '（沒有）'}`);
     } catch (e) {
       const why = /can't find|no server/.test(e.message) ? '終端機視窗已結束，請在電腦查看 CLI 的啟動狀態' : e.message.slice(0, 120);
       pending.set(name, { state: '開不起來：' + why, at: Date.now() });
+      notifyManager('new:fail:' + name, `開新對話失敗（${a.label}，資料夾 ${cwd}）：${why}。使用者打的字沒送出去，全文：${text ? '\n' + String(text).slice(0, 1500) : '（沒有）'}`);
     }
   })();
   return { name };
@@ -2880,6 +2969,8 @@ http.createServer(async (req, res) => {
       const f = path.join(DATA, 'client.log');
       try { if (fs.existsSync(f) && fs.statSync(f).size > 2e6) fs.renameSync(f, f + '.1'); } catch { }
       if (lines.length) fs.appendFileSync(f, lines.join('\n') + '\n');
+      for (const ev of (Array.isArray(b?.events) ? b.events : []).slice(0, 50))
+        if (ev && ev.k === 'error') notifyManager('client:' + String(ev.msg).slice(0, 80) + ev.src, `網頁出錯：${String(ev.msg).slice(0, 300)}（位置 ${ev.src || '?'}）。裝置：${/iPhone|iPad|Android/.exec(req.headers['user-agent'] || '')?.[0] || '電腦'}。完整紀錄在 BridgeCLI 資料夾的 client.log。`);
       return send(res, 200, { ok: true });
     }
     if (u.pathname.startsWith('/api/view/') && (req.method === 'GET' || req.method === 'HEAD')) return serveArtifactView(req, res, u);
@@ -2984,6 +3075,15 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/clis') return send(res, 200, { list: await cliStatus(), role: { installed: roleInstalled(), asked: prefs().roleAsk || '' }, add: canAddAccount() ? { main: mainClaude().label } : null });
     if (u.pathname === '/api/clis/add' && req.method === 'POST') { try { return send(res, 200, addClaudeAccount(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (u.pathname === '/api/self' && req.method === 'POST') { try { return send(res, 200, await selfEdit(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (u.pathname === '/api/updates') {
+      if (req.method === 'POST') {
+        const b = await body(req);
+        if (b.op === 'toggle') setPref('updateCheck', !!b.on);
+        if (b.op === 'seen') updSeen(String(b.id || ''));
+        if (b.op === 'toggle' || b.op === 'check') await checkUpdates(true);
+      } else checkUpdates(false).catch(() => {});
+      return send(res, 200, { on: updOn(), list: UPD.list, at: UPD.at });
+    }
     if (u.pathname === '/api/role' && req.method === 'POST') {
       const b = await body(req);
       if (!CFG.role?.repository) return send(res, 404, { error: '未啟用角色機整合' });
@@ -3305,22 +3405,12 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/send' && req.method === 'POST') {
       const b = await body(req);
-      const s = await findSession(b.key);
-      if (!s?.t) return send(res, 400, { error: '這個對話不能從這裡打字' });
       const text = String(b.text || '').replace(/\r\n/g, '\n').trim();
+      if (!(await findSession(b.key))?.t) return send(res, 400, { error: '這個對話不能從這裡打字' });
       if (!text) return send(res, 400, { error: '沒有字' });
       touchSchedule(b.key);
-      const scr = await capture(s.t, 14);
-      // Claude 忙的時候也直接送，它會在做事中途讀到；Codex、Gemini 照舊排隊
-      // 它停在選單（要不要允許）時不能直接貼，Enter 會替你按下選項 → 先排隊，選完再送
-      if ((queue.get(b.key) || []).length || WAIT_RE.test(scr) || ((s.codex || s.gemini) && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr))) {
-        const m = { id: crypto.randomBytes(4).toString('hex'), text, at: Date.now() };
-        if (!queue.has(b.key)) queue.set(b.key, []);
-        queue.get(b.key).push(m);
-        return send(res, 200, { queued: m.id });
-      }
-      await paste(s.t, text);
-      return send(res, 200, { ok: true });
+      const r = await deliver(b.key, text);
+      return send(res, r.error ? 400 : 200, r);
     }
     if (u.pathname === '/api/pend/screen') {
       const t = pendT.get(String(u.searchParams.get('name') || ''));
