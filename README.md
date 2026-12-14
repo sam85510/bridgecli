@@ -265,7 +265,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 ### 安裝與啟動
 
 ```sh
-git clone <this-repo-url> bridgecli
+git clone https://github.com/sam85510/bridgecli.git bridgecli
 cd bridgecli
 # 照下面寫一份 config.json，或直接用內建預設值
 node server.mjs
