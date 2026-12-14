@@ -814,6 +814,14 @@ body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:
 html.kbon .sheet .go{position:static;box-shadow:none}
 @media (min-width:900px){.sheet{bottom:calc(24px + var(--kb,0px));max-height:min(88dvh,calc(var(--vvh,100dvh) - 48px))}}
 @media (min-width:800px){#artifactActions{bottom:calc(24px + var(--kb,0px));max-height:min(88dvh,calc(var(--vvh,100dvh) - 48px))}}
+.cblk{position:relative;margin:4px 0}
+.cblk .cbar{display:flex;justify-content:flex-end;gap:6px;margin-bottom:4px}
+.cblk .cbtn{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:0 10px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--fg);font-size:14px;cursor:pointer}
+.cblk .cbtn .glyph{width:16px;height:16px}
+.cblk .cbtn:disabled{opacity:.5}
+.cblk .crun-out{margin-top:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto}
+.cblk .crun-out.bad{color:var(--warn)}
+.cblk .cbtn[data-crun]{color:var(--accent,var(--primary));border-color:currentColor}
 </style>
 </head>
 <body>
@@ -839,7 +847,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <symbol id="bridge-icon-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
   <symbol id="bridge-icon-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4Z"/></symbol>
   <symbol id="bridge-icon-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
-  <symbol id="bridge-icon-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="bridge-icon-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="bridge-icon-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol><symbol id="bridge-icon-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol><symbol id="bridge-icon-reload" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></symbol>
 </svg>
 <div id="app"><div id="split" role="separator" aria-orientation="vertical" aria-label="拖拉調整側欄寬度（點兩下回預設）" tabindex="0"></div>
   <section id="list" class="view">
@@ -1437,9 +1445,34 @@ function galHtml(d, named) {
 }
 function fillGal(d) { document.querySelectorAll('.fgal').forEach(g => { if (g.dataset.dir === d) g.innerHTML = galHtml(d, g.dataset.names ? g.dataset.names.split('|') : []); }); }
 function mdRaw(s) {
-  return s.replace(/\r\n?/g, '\n').split(/```[^\n]*\n?([\s\S]*?)```/g)
-    .map((part, i) => i % 2 ? `<pre>${esc(part)}</pre>` : mdBlocks(part)).join('');
+  const p = s.replace(/\r\n?/g, '\n').split(/```([^\n`]*)\n?([\s\S]*?)```/g);
+  let out = '';
+  for (let i = 0; i < p.length; i += 3) { out += mdBlocks(p[i]); if (i + 2 < p.length) out += codeBlk(p[i + 1], p[i + 2]); }
+  return out;
 }
+// 程式碼區塊右上角：複製；終端機指令（bash/sh/zsh）多一顆「執行」，直接在電腦上跑（不經過對話、不叫 AI），輸出顯示在區塊下面
+const RUN_LANG = /^(bash|sh|zsh|shell|console)$/i;
+function codeBlk(lang, code) {
+  const c = code.replace(/\n$/, ''), run = RUN_LANG.test(lang.trim());
+  return `<div class="cblk"><div class="cbar">${run ? `<button type="button" class="cbtn" data-crun>${icon('term')}執行</button>` : ''}<button type="button" class="cbtn" data-ccopy>${icon('copy')}複製</button></div><pre>${esc(c)}</pre></div>`;
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch {}
+  const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0;top:0';
+  document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} ta.remove(); return ok;
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.cblk .cbtn'); if (!b) return;
+  const code = b.closest('.cblk').querySelector('pre').textContent;
+  if (b.hasAttribute('data-ccopy')) { toast(await copyText(code) ? '已複製' : '複製不了，請長按選字'); return; }
+  const blk = b.closest('.cblk'); let o = blk.querySelector('.crun-out');
+  if (!o) { o = document.createElement('pre'); o.className = 'crun-out'; blk.appendChild(o); }
+  o.textContent = '執行中…'; o.classList.remove('bad');
+  b.disabled = true;
+  try { const r = await api('/api/run', { code, cwd: CUR?.cwd || '' }, 70000); o.textContent = (r.out || '').trim() || (r.exit === 0 ? '完成（沒有輸出）' : ''); if (r.exit !== 0) { o.classList.add('bad'); o.textContent += (o.textContent ? '\n' : '') + '（沒跑成功' + (r.exit == null ? '' : '，代碼 ' + r.exit) + '）'; } }
+  catch (er) { o.textContent = '沒送出：' + er.message; o.classList.add('bad'); }
+  finally { setTimeout(() => { b.disabled = false; }, 1500); }
+});
 function ago(ms) {
   const m = Math.round((Date.now() - ms) / 60000);
   if (m < 1) return '剛剛'; if (m < 60) return m + ' 分'; const h = Math.round(m / 60);

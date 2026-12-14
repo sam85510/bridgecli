@@ -3284,6 +3284,25 @@ http.createServer(async (req, res) => {
       if (!s?.t) return send(res, 400, { error: '這個對話不在終端機裡' });
       return send(res, 200, { text: await capture(s.t, 300) });
     }
+    // 對話裡程式碼區塊的「執行」：直接在電腦上跑（不經過對話），回傳輸出
+    if (u.pathname === '/api/run' && req.method === 'POST') {
+      const b = await body(req);
+      const code = String(b.code || '').replace(/\r\n/g, '\n').trim();
+      if (!code || code.length > 20000) return send(res, 400, { error: '沒有指令' });
+      let cwd = os.homedir();
+      try { const c = String(b.cwd || '').replace(/^~(?=\/|$)/, os.homedir()); if (c && fs.statSync(c).isDirectory()) cwd = c; } catch {}
+      const sh = process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : '/bin/sh';
+      const out = await new Promise(resolve => {
+        let o = '', done = false;
+        const p = spawn(sh, ['-lc', code], { cwd, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+        const add = d => { if (o.length < 8000) o += d; };
+        p.stdout.on('data', add); p.stderr.on('data', add);
+        const fin = (exit, extra = '') => { if (done) return; done = true; clearTimeout(to); resolve({ exit, out: (o + extra).slice(0, 8000) }); };
+        const to = setTimeout(() => { try { p.kill('SIGTERM'); } catch {} fin(null, '\n（跑超過 60 秒，先停掉）'); }, 60000);
+        p.on('error', e => fin(null, e.message)); p.on('close', c => fin(c));
+      });
+      return send(res, 200, { ok: true, cwd, ...out });
+    }
     if (u.pathname === '/api/send' && req.method === 'POST') {
       const b = await body(req);
       const s = await findSession(b.key);
