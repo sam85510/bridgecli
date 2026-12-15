@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="Codex 額度用完會紅字顯示">
+<meta name="bridge-note" content="這版換成 BridgeCLI 的藍色，清單上面的用量改成小圓環，點一下就能看每個帳號用了幾 %、幾點重置；右上角選單可以開關自動壓縮；Codex 和 Gemini 也能加第二、第三個帳號；在 Mac App 裡鈴鐺改成用系統通知">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <style>
 :root{
@@ -362,6 +362,12 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .secadd>.mic-wrap{flex:1}
 #acctAdd{margin-top:14px}
 .acct-h{font-size:16px;margin:0 0 10px}
+/* 加帳號：先選哪一家（Claude／Codex／Gemini，沒裝的不列） */
+.acctkinds{display:flex;gap:6px;margin:0 0 10px;padding:3px;border-radius:10px;background:var(--seg-track,var(--line))}
+.acctkinds:empty{display:none}
+.acctkinds button{flex:1;min-height:36px;border:0;border-radius:8px;background:transparent;color:var(--fg);font:inherit;font-size:15px;transition:background .18s ease,box-shadow .18s ease}
+.acctkinds button[aria-checked="true"]{background:var(--seg-face,var(--card));box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+#acctKindNote{margin-top:8px}
 .secadd .mic-wrap>.mic-btn{background:none;color:var(--muted);border-radius:50%;padding:0;min-height:0;font-weight:normal}
 .secadd .mic-wrap>.mic-btn.on{background:var(--warn);color:#fff}
 #roleSheet .mic-wrap>#roleName{margin-top:0;min-height:44px}
@@ -800,6 +806,10 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 #updbar span,#updbar button{white-space:nowrap}
 body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:12px;z-index:90;display:flex;align-items:center;justify-content:center;border:2px dashed var(--primary);border-radius:16px;background:color-mix(in srgb,var(--bg) 82%,transparent);color:var(--primary);font-size:20px;font-weight:700;pointer-events:none;animation:up .15s ease}
 #updbar span{max-width:min(64vw,520px)}
+/* 更新說明寫完整：可以換行，不截成「…」 */
+#updbar span,#updnote span{white-space:normal;overflow-wrap:anywhere;line-height:1.4}#updbar small:empty{display:none}#updbar small,#updnote small{display:block;margin-top:2px;font-size:14px;opacity:.85}#updbar:has(small:not(:empty)){border-radius:18px;padding:12px 10px 12px 18px;width:min(92vw,560px);box-sizing:border-box}#updbar:has(small:not(:empty)) span{max-width:none;flex:1;min-width:0}#updnote{width:min(92vw,560px);box-sizing:border-box}
+#updnote{position:fixed;left:0;right:0;margin:0 auto;bottom:calc(16px + env(safe-area-inset-bottom));z-index:97;display:flex;align-items:center;gap:12px;max-width:min(92vw,560px);padding:12px 10px 12px 18px;border-radius:18px;background:var(--toast-bg);color:var(--toast-fg);font-size:15px;box-shadow:0 6px 24px var(--panel-shadow);animation:up .25s ease}
+#updnote span{flex:1;min-width:0}#updnote button{flex-shrink:0;border:0;border-radius:999px;background:var(--primary);color:var(--primary-fg);font-weight:600;min-height:36px;padding:0 14px}
 #updbar button{border:0;border-radius:999px;background:var(--primary);color:var(--primary-fg);font-weight:600;min-height:36px;padding:0 14px}
 @media (prefers-reduced-motion:reduce){.sheet,.sheet.show{transition:none}.hb:active,.go:active,.tg:active,.item:active,.toolpill .icon:active,#sendBtn:active{transform:none}#msgs,#screen,.item.fresh{animation:none}}
 
@@ -1173,6 +1183,38 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   @keyframes mdlFly{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
 }
 @media (prefers-reduced-motion:reduce){.mdlmenu .mdlsub.enter,.mdlmenu .mdlroot.back{animation:none}}
+/* 自動壓縮那一層：字寫完整不截斷，最下面一段說明會套用到哪裡（可換行） */
+.mdlmenu [data-subp="cmp"] .ml{overflow:visible;text-overflow:clip}
+.mdlmenu [data-subp="cmp"] button small{margin-left:auto;padding-left:12px}
+.mdlmenu .cmpnote{margin:4px 0 2px;padding:6px 10px 4px;border-top:1px solid var(--line);max-width:236px;font-size:12px;line-height:1.5;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
+.mdlmenu .mdlsub .mdlsec{pointer-events:none}
+/* 主色：圖示的藍（#1a8cff → #14d2c4），＋鈕、送出、自己的泡泡用藍色漸層 */
+:root{--b1:#1a8cff;--b2:#14d2c4;--bgrad:linear-gradient(135deg,#1a8cff,#14c4c4);--megrad:linear-gradient(135deg,#1670d8,#0b8a9a);
+  --accent:#1570d6;--accent-soft:#e3effd;--primary:#1570d6;--me:#1570d6}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--accent:#6db4ff;--accent-soft:#16283d;--primary:#1570d6;--me:#1570d6}}
+:root[data-theme="dark"]{--accent:#6db4ff;--accent-soft:#16283d;--primary:#1570d6;--me:#1570d6}
+.hb.add,#sendBtn:not(:disabled){background:var(--bgrad)}
+.me:not(.queued){background:var(--megrad)}
+/* 用量那排是小圓環，點了打開用量總覽 */
+.usage{align-items:center}
+.usage .ufold{display:none}
+#list .usage .u,.usage .u{flex:none;display:inline-flex;flex-direction:column;align-items:center;gap:2px;background:none;padding:0;border-radius:0;min-width:46px}
+.usage .u small{font-size:11px;color:var(--muted);white-space:nowrap}
+.uring{--p:0;--s:32px;width:var(--s);height:var(--s);border-radius:50%;display:grid;place-items:center;position:relative;flex:none;
+  background:conic-gradient(var(--b1),var(--b2) calc(var(--p)*1%),var(--line) 0)}
+.uring.hi{background:conic-gradient(#ff8a3d,var(--hot) calc(var(--p)*1%),var(--line) 0)}
+.uring::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--card)}
+.uring em{position:relative;z-index:1;font-style:normal;font-size:11px;font-weight:700;color:var(--fg)}
+.uring.mid em{color:var(--warn)}.uring.hi em{color:var(--hot)}
+@media (max-width:599px){.usage .u{min-width:40px}.uring{--s:28px}.uring em{font-size:10px}}
+#usageSheet .uat{font-size:13px;color:var(--muted);white-space:nowrap}
+.ugrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;padding:4px 0 8px}
+.ucard{border:1px solid var(--line);border-radius:14px;padding:14px 10px;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
+.ucard .uring{--s:76px}.ucard .uring::after{inset:8px}.ucard .uring em{font-size:18px}
+.ucard b{font-size:16px;font-weight:600}
+.ucard .sub{font-size:13px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
+.utag{font-size:13px;font-weight:700;border-radius:6px;padding:1px 8px;color:var(--accent);background:var(--accent-soft)}
+.utag.mid{color:var(--warn);background:var(--warn-soft)}.utag.hi{color:var(--hot);background:var(--hot-soft)}
 </style>
 </head>
 <body>
@@ -1214,7 +1256,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
         <button class="hb" id="bell" aria-label="通知" hidden><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-bell-off"/></svg></span></button>
         <button class="hb add" id="plus" aria-label="新增" disabled><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-plus"/></svg></span></button>
       </div>
-      <button class="usage" id="usage" type="button" aria-controls="udet" aria-expanded="false" hidden></button>
+      <button class="usage" id="usage" type="button" aria-controls="usageSheet" aria-haspopup="dialog" aria-expanded="false" hidden></button>
     </header>
     <div class="btip" id="bellTip" hidden><div id="bellMsg"></div><button class="x done" data-close="1">完成</button></div>
     <div class="udet" id="udet" hidden><div><table id="utab"></table><button class="uclose">收起</button></div></div>
@@ -1387,6 +1429,10 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="vhead"><h2>通知</h2><button class="x done" data-close="1">完成</button></div>
   <div id="notesSheetBody"></div>
 </div>
+<div class="sheet" id="usageSheet" role="dialog" aria-label="用量總覽">
+  <div class="vhead"><h2>用量總覽</h2><span class="uat" id="uAt"></span><button class="done" data-close="1">完成</button></div>
+  <div class="ugrid" id="ugrid"></div>
+</div>
 <div class="sheet" id="viewSheet" role="dialog" aria-label="設定">
   <div class="vhead"><h2>設定</h2><button class="done" data-close="1">完成</button></div>
   <div class="grpt">顯示方式</div>
@@ -1495,12 +1541,15 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div id="shareBox" hidden>
     <h3 class="acct-h">共用 Chrome</h3>
     <div class="hint" id="shareNote"></div>
+    <label class="inrow" id="shareNoAskRow"><span><span>讓 AI 用 Chrome 不再每次問</span><small id="shareNoAskSub">打開後，程式自己從 Chrome 讀出連線碼，各帳號連 Chrome 不再跳「允許」。代價：這台電腦上用你帳號跑的程式，都能不經詢問操作這個 Chrome（包括已登入的網站）。只在自己的電腦打開。</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="shareNoAsk"></span></label>
     <div id="shareList"></div>
   </div>
   <div id="acctAdd" hidden>
-    <h3 class="acct-h">加一個 Claude 帳號</h3>
+    <h3 class="acct-h">加一個帳號</h3>
+    <div class="acctkinds" id="acctKinds" role="radiogroup" aria-label="哪一家"></div>
     <div class="secadd"><input id="acctName" placeholder="名字，例：帳2" maxlength="20" autocomplete="off"><button id="acctGo">加</button></div>
-    <label class="inrow"><span><span>跟「<b id="acctMain"></b>」共用記憶</span><small>規則、技能、以前的對話也共用；登入和額度各自一份</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="acctShare" checked></span></label>
+    <label class="inrow" id="acctShareRow"><span><span>跟「<b id="acctMain"></b>」共用記憶</span><small>規則、技能、以前的對話也共用；登入和額度各自一份</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="acctShare" checked></span></label>
+    <div class="hint" id="acctKindNote" hidden></div>
   </div>
   <div id="loginRun" hidden>
     <div class="hint" id="loginTip"></div>
@@ -1661,7 +1710,7 @@ async function loadCaps() {
     TKWHO = accountChoices('#tkTgs', CAPS.tickets?.accountIds || [], TKWHO, CAPS.tickets?.defaultAccountId);
     $('#goTk').hidden = !TKWHO;
     $('#goNew').disabled = !WHO || !CAPS.workspaces.length;
-    if (CAPS.push) { $('#bell').hidden = false; showBell(); } // 這台收不到也照樣顯示：按了會教怎麼加入主畫面
+    if (CAPS.push && !IN_MAC_APP) { $('#bell').hidden = false; showBell(); } // 手機、瀏覽器收不到也照樣顯示（按了教怎麼加入主畫面）；Mac App 自己發系統通知，不顯示
     else $('#bell').hidden = true;
     if (CAPS.usage) {
       loadUsage();
@@ -2032,7 +2081,7 @@ function rowsHtml(l) {
     const selected = CUR?.key === x.key;
     if (selected) markSeen(x);
     const summary = PREF.sum === '1' ? `<span class="summary${x.err ? ' err' : ''}">${esc(x.last || x.section)}</span>` : '';
-    const meta = PREF.meta === '1' ? `<span class="kind">${x.kind === 'codex' ? 'Codex' : x.kind === 'gemini' ? 'Gemini' : 'Claude・' + esc(x.acctLabel)}・${esc(x.where || '')}</span>` : '';
+    const meta = PREF.meta === '1' ? `<span class="kind">${x.kind === 'codex' || x.kind === 'gemini' ? (x.kind === 'codex' ? 'Codex' : 'Gemini') + (x.acctLabel && !/^(Codex|Gemini)$/.test(x.acctLabel) ? '・' + esc(x.acctLabel) : '') : 'Claude・' + esc(x.acctLabel)}・${esc(x.where || '')}</span>` : '';
     const status = stChip(x);
     const detail = summary + status;
     const cr = ctxRaw(x), cc = x && x.ctx, avt = Array.from(x.acctLabel || '?').slice(0, 2).join('');
@@ -2959,7 +3008,7 @@ $('#secSel').onchange = () => { try { localStorage.setItem('bsec', $('#secSel').
 $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) sheet(false); });
 $('#cmdSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) { e.stopPropagation(); cmdSheet(false); } }, true);
 $('#spawnSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) spawnSheet(false); if (e.target.closest('[data-back]')) { spawnSheet(false); $('#cmdBtn').click(); } });
-$('#mask').onclick = () => { sheet(false); cmdSheet(false); spawnSheet(false); viewSheet(false); ['secSheet', 'moveSheet', 'loginSheet', 'slashSheet', 'roleSheet', 'notesSheet'].forEach(id => sh(id, false)); };
+$('#mask').onclick = () => { sheet(false); cmdSheet(false); spawnSheet(false); viewSheet(false); ['secSheet', 'moveSheet', 'loginSheet', 'slashSheet', 'roleSheet', 'notesSheet', 'usageSheet'].forEach(id => sh(id, false)); };
 function slashOff() { if ($('#slashSheet').classList.contains('show')) sh('slashSheet', false); }
 function sh(id, show) { $('#' + id).classList.toggle('show', show); $('#mask').classList.toggle('show', show); if (id === 'loginSheet' && !show) loginStop(); }
 // 分區管理（網頁自己的，不用桌面 App 也能分）
@@ -3078,8 +3127,9 @@ async function loginPaint() {
   $('#loginErr').textContent = ''; $('#loginList').innerHTML = '<div class="empty">讀取中…</div>';
   try {
     const { list, add } = await api('/api/clis');
-    $('#acctAdd').hidden = !add; if (add) $('#acctMain').textContent = add.main;
-    $('#loginList').innerHTML = list.map(x => `<div class="lrow"><b>${esc(x.label)}</b><span class="st${x.loggedIn ? ' ok' : ''}">${!x.installed ? '這台電腦還沒裝' : x.loggedIn ? '已登入' : '還沒登入'}${!x.phoneOK && !x.loggedIn ? '・請用 CLI 登入' : ''}</span>${x.phoneOK || (x.localOK && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) ? `<button data-l="${esc(x.id)}" data-p="${x.phoneOK ? 1 : 0}">${x.loggedIn ? '重新登入' : '登入'}</button>` : ''}</div>`).join('');
+    ADDOK = !!add; $('#acctAdd').hidden = !add; if (add) { $('#acctMain').textContent = add.main || ''; acctKindsPaint(add.kinds || (add.main ? [{ kind: 'claude', label: 'Claude' }] : [])); }
+    const KN = { codex: 'Codex', gemini: 'Gemini' };
+    $('#loginList').innerHTML = list.map(x => `<div class="lrow"><b>${esc(x.label)}${x.extra && KN[x.kind] && !x.label.toLowerCase().includes(x.kind) ? `<small>（${KN[x.kind]}）</small>` : ''}</b><span class="st${x.loggedIn ? ' ok' : ''}">${!x.installed ? '這台電腦還沒裝' : x.loggedIn ? '已登入' : '還沒登入'}${!x.phoneOK && !x.loggedIn ? '・請用 CLI 登入' : ''}</span>${x.phoneOK || (x.localOK && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) ? `<button data-l="${esc(x.id)}" data-p="${x.phoneOK ? 1 : 0}">${x.loggedIn ? '重新登入' : '登入'}</button>` : ''}</div>`).join('');
   } catch (e) { $('#loginErr').textContent = e.message; }
   sharePaint();
 }
@@ -3088,7 +3138,9 @@ async function sharePaint(r) {
     r ||= await api('/api/shared');
     $('#shareBox').hidden = !r.enabled; if (!r.enabled) return;
     $('#shareNote').textContent = !r.ready ? `Chrome 的「${r.profile}」還沒裝 Playwright 擴充，裝好後會自動接上。`
-      : r.token ? '已接上：打開的帳號都用同一個 Chrome。' : '已接上。還沒設連線碼，每個帳號第一次用時要在 Chrome 按一下允許。';
+      : r.token ? '已接上：打開的帳號都用同一個 Chrome，連線不用再按允許（開著的對話重開後生效）。' : '已接上。每個帳號連 Chrome 時，要在 Chrome 按一下「允許」。';
+    $('#shareNoAsk').checked = !!r.noAsk; $('#shareNoAsk').disabled = !!r.fixedToken || !r.ready;
+    if (r.fixedToken) $('#shareNoAskSub').textContent = '設定檔裡已直接寫了連線碼，要改請改設定檔。';
     $('#shareList').innerHTML = r.list.map(x => `<label class="inrow"><span><span>${esc(x.label)}</span><small>${esc(x.tools.join('、') || '還沒接工具')}</small></span><span class="schedule-switch"><input type="checkbox" role="switch" data-sh="${esc(x.id)}"${x.on ? ' checked' : ''}></span></label>`).join('');
   } catch (e) { $('#loginErr').textContent = e.message; }
 }
@@ -3110,13 +3162,35 @@ async function loginPoll() {
     el.innerHTML = linkify(txt); if (atEnd) el.scrollTop = el.scrollHeight;
   } catch { }
 }
-function loginStop() { clearInterval(lgnTimer); if (LGN) { api('/api/clilogin/end', { name: LGN }).catch(() => { }); LGN = null; } $('#loginRun').hidden = true; $('#loginList').hidden = false; $('#acctAdd').hidden = !$('#acctMain').textContent; }
+$('#shareNoAsk').addEventListener('change', async e => {
+  const c = e.target, want = c.checked;
+  if (want && !confirm('打開後，這台電腦上用你帳號跑的程式，都能不經詢問操作這個 Chrome（包括已登入的網站）。確定要打開？')) { c.checked = false; return; }
+  c.disabled = true; $('#loginErr').textContent = '';
+  try { sharePaint(await api('/api/shared', { noAsk: want }, 60000)); toast(want ? '好了，之後連 Chrome 不再問' : '關掉了，之後連 Chrome 會再問'); }
+  catch (er) { c.checked = !want; $('#loginErr').textContent = er.message; }
+  finally { c.disabled = false; }
+});
+function loginStop() { clearInterval(lgnTimer); if (LGN) { api('/api/clilogin/end', { name: LGN }).catch(() => { }); LGN = null; } $('#loginRun').hidden = true; $('#loginList').hidden = false; $('#acctAdd').hidden = !ADDOK; }
+// 加帳號選哪一家：Claude 才有「共用記憶」；Codex、Gemini 各自一個資料夾，登入、用量、對話都分開
+let ADDOK = false, ADDKIND = 'claude';
+const ACCT_KIND_NOTE = { codex: '新帳號有自己的資料夾：登入、額度、對話都跟原本的 Codex 分開。加好會直接開登入畫面。', gemini: '新帳號有自己的資料夾：登入、額度、對話都跟原本的 Gemini 分開，原本那個不會被登出。加好會直接開登入畫面。' };
+function acctKindsPaint(kinds) {
+  if (!kinds.some(k => k.kind === ADDKIND)) ADDKIND = kinds[0]?.kind || 'claude';
+  $('#acctKinds').innerHTML = kinds.length > 1 ? kinds.map(k => `<button type="button" role="radio" data-kind="${esc(k.kind)}" aria-checked="${k.kind === ADDKIND}">${esc(k.label)}</button>`).join('') : '';
+  $('#acctShareRow').hidden = ADDKIND !== 'claude' || !$('#acctMain').textContent;
+  $('#acctKindNote').hidden = ADDKIND === 'claude'; $('#acctKindNote').textContent = ACCT_KIND_NOTE[ADDKIND] || '';
+}
+$('#acctKinds').onclick = e => {
+  const b = e.target.closest('[data-kind]'); if (!b) return;
+  ADDKIND = b.dataset.kind;
+  acctKindsPaint([...$('#acctKinds').querySelectorAll('[data-kind]')].map(x => ({ kind: x.dataset.kind, label: x.textContent })));
+};
 $('#acctGo').onclick = async () => {
   const label = $('#acctName').value.trim();
   if (!label) { $('#loginErr').textContent = '請幫新帳號取個名字'; return; }
   $('#acctGo').disabled = true; $('#loginErr').textContent = '';
   try {
-    const j = await api('/api/clis/add', { label, share: $('#acctShare').checked });
+    const j = await api('/api/clis/add', { label, kind: ADDKIND, share: $('#acctShare').checked });
     $('#acctName').value = ''; capsReady = false; refresh();
     toast(j.shared ? `加好「${j.label}」，記憶跟「${j.shared}」共用。接著登入` : `加好「${j.label}」。接著登入`);
     await loginOpen(j.id);
@@ -3472,7 +3546,7 @@ async function loadUsage() {
   if (!CAPS.usage) return;
   try {
     const { usage } = await api('/api/usage');
-    $('#usage').hidden = $('#udet').hidden = !usage.length;
+    $('#usage').hidden = !usage.length; $('#udet').hidden = true;
     if (!usage.length) { setUsageOpen(false); return; }
     USAGE = usage; paintUsage();
     if (0) $('#usage').innerHTML = `<span class="ufold">這週用量 ${icon('down')}</span>` + usage.map(u => {
@@ -3487,11 +3561,13 @@ async function loadUsage() {
 function uHide() { try { return JSON.parse(localStorage.getItem('buhide') || '[]'); } catch { return []; } }
 function paintUsage() {
   const hide = uHide(), show = USAGE.filter(u => !hide.includes(u.name));
-  $('#usage').innerHTML = `<span class="ufold">這週用量 ${icon('down')}</span>` + show.map(u => {
+  $('#usage').innerHTML = show.map(u => {
     const p = u.week ?? u.five ?? 0;
-    return `<span class="u ${ucls(p)}"><small>${esc(u.name)} <b>${p}%</b></small> <span class="ubar"><i class="${ucls(p)}" style="width:${Math.max(0, Math.min(100, p))}%"></i></span></span>`;
+    return `<span class="u" title="${esc(u.name)} 這週用了 ${p}%"><span class="uring ${ucls(p)}" style="--p:${Math.max(0, Math.min(100, p))}"><em>${p}</em></span><small>${esc(u.name)}</small></span>`;
   }).join('');
+  $('#usage').setAttribute('aria-label', '用量總覽：' + show.map(u => `${u.name} ${u.week ?? u.five ?? 0}%`).join('、'));
   $('#usage').hidden = !show.length;
+  paintUsageSheet();
   const tg = $('#uShowTgs'); if (!tg) return;
   $('#uShowField').hidden = !USAGE.length;
   tg.innerHTML = USAGE.map(u => `<button class="tg${hide.includes(u.name) ? '' : ' on'}" data-uh="${esc(u.name)}" aria-pressed="${!hide.includes(u.name)}">${esc(u.name)}</button>`).join('');
@@ -3502,11 +3578,27 @@ $('#uShowTgs').onclick = e => {
   try { localStorage.setItem('buhide', JSON.stringify(h)); } catch {}
   paintUsage();
 };
+// 用量總覽：每個帳號一張圓環卡（本週用了幾 %、幾點重置、5 小時用量、快用完提醒）
+function wkday(iso) { if (!iso) return ''; const d = new Date(iso); return `${when(iso).split(' ')[0]}（${'日一二三四五六'[d.getDay()]}）${when(iso).split(' ')[1]}`; }
+function paintUsageSheet() {
+  const g = $('#ugrid'); if (!g) return;
+  g.innerHTML = USAGE.map(u => {
+    const p = u.week ?? u.five ?? 0, c = ucls(p);
+    const tag = p >= 100 ? '用完了' : p >= 90 ? '快用完' : p >= 70 ? '剩不多' : '可以用';
+    const reset = u.weekReset ? `${wkday(u.weekReset)} 重置` : '';
+    const five = u.five != null && u.week != null ? `5 小時用了 ${u.five}%` : '';
+    return `<div class="ucard"><span class="uring ${c}" style="--p:${Math.max(0, Math.min(100, p))}"><em>${p}%</em></span><b>${esc(u.name)}</b><span class="utag ${c}">${tag}</span><span class="sub">${[reset, five].filter(Boolean).join('<br>')}</span></div>`;
+  }).join('');
+  const n = new Date(); $('#uAt').textContent = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')} 更新`;
+}
 function setUsageOpen(open) {
-  $('#udet').classList.toggle('open', open);
+  if (!open && !$('#usageSheet').classList.contains('show')) return;
+  if (open) paintUsageSheet();
+  sh('usageSheet', open);
   $('#usage').setAttribute('aria-expanded', String(open));
 }
-$('#usage').onclick = () => setUsageOpen(!$('#udet').classList.contains('open'));
+$('#usageSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) setUsageOpen(false); });
+$('#usage').onclick = () => setUsageOpen(true);
 $('#udet').onclick = e => { if (e.target.closest('.uclose')) setUsageOpen(false); };
 
 // 停止、指令
@@ -3644,6 +3736,28 @@ function paintModel() {
 }
 // 兩層：第一層三列（換家／模型／思考深度＋目前值 ›），點了開第二層
 // 電腦（寬 ≥ 600）：第二層從第一層左邊側邊展開，滑過或點都可；手機：同一個面板往左滑進第二層，上面有「‹ 模型」返回
+// 第一層多一列「自動壓縮」：開／關＋壓縮時機（對話長到多少字就自動整理）
+// 開／關寫這個帳號的設定檔；壓縮時機在對話裡打 /autocompact（只改這個模型）。開著的對話沒辦法只改自己，會套用到用同一份設定的帳號 → 選單最下面寫清楚
+const CMPW = [['auto', '自動', 'Claude 自己挑'], ['200k', '200K', '早壓縮、省額度'], ['350k', '350K', ''], ['500k', '500K', ''], ['1m', '1M', '最晚壓縮、最耗額度']];
+let CMP = null; // { key, model, enabled, window, shared, err }
+let CMPSW = null; // 剛在這頁選的時機 { key, window, at }：對話忙的時候指令要等它閒下來才跑、設定檔還沒變，2 分鐘內先照剛選的顯示
+const cmpLabel = w => w === 'auto' || !w ? '自動' : Number(w) >= 1e6 ? (Number(w) / 1e6) + 'M' : Math.round(Number(w) / 1e3) + 'K';
+const cmpNow = () => CMP && CUR && CMP.key === CUR.key ? CMP : null;
+function cmpScope(c, mn) {
+  const who = (c.shared || []).length > 1 ? c.shared.join('、') + '（共用同一份設定）' : (c.shared?.[0] || '這個帳號');
+  return `會套用到${who}的所有 Claude 對話，包括電腦上開的；壓縮時機只改 ${mn}。`;
+}
+async function cmpLoad() {
+  if (!CUR || CUR.kind === 'codex' || CUR.kind === 'gemini') return;
+  const key = CUR.key, model = MODEL.id || '';
+  try {
+    const r = await api('/api/compact?key=' + encodeURIComponent(key) + '&model=' + encodeURIComponent(model));
+    let w = r.window;
+    if (CMPSW && CMPSW.key === key && Date.now() - CMPSW.at < 120e3 && cmpLabel(w) !== cmpLabel(CMPSW.window)) w = CMPSW.window; else CMPSW = null;
+    CMP = { key, model: r.model || model, enabled: r.enabled, window: w, shared: r.shared || [] };
+  } catch (er) { CMP = { key, err: er.message }; }
+  if (CUR?.key === key && !$('#mdlMenu').hidden) mdlFill();
+}
 let MDLSUB = '';
 const mdlWide = () => matchMedia('(min-width:600px)').matches;
 function mdlFill() {
@@ -3673,9 +3787,22 @@ function mdlFill() {
   if (!x) {
     root += go('eff', '思考深度', EFF.find(e => e[0] === eff)?.[1] || '—');
     subs += sub('eff', '思考深度', '', EFF.map(([v, zh, note]) => `<button type="button" role="menuitemradio" aria-checked="${eff === v}" class="${eff === v ? 'on' : ''}" data-eff="${v}"><span class="ml">${zh}</span><small>${note}</small>${icon('check')}</button>`).join(''));
+    // 4. 自動壓縮：開／關＋壓縮時機；只有 Claude 有
+    const c = cmpNow();
+    root += go('cmp', '自動壓縮', !c ? '讀取中' : c.err ? '讀不到' : !c.enabled ? '關' : cmpLabel(c.window));
+    let body = '';
+    if (c && !c.err) {
+      const onRow = (v, label, note) => { const on = c.enabled === v; return `<button type="button" role="menuitemradio" aria-checked="${on}" class="${on ? 'on' : ''}" data-cmpon="${v ? 1 : 0}"><span class="ml">${label}</span><small>${note}</small>${icon('check')}</button>`; };
+      const mn = (MODEL.name || c.model || '').replace(/^claude-/i, '') || '這個模型';
+      body = onRow(true, '開', '快滿時自動整理') + onRow(false, '關', '滿了要自己按壓縮')
+        + `<div class="mdlsec" role="presentation">壓縮時機<small>${esc(mn)}</small></div>`
+        + CMPW.map(([v, label, note]) => { const on = cmpLabel(c.window) === label; return `<button type="button" role="menuitemradio" aria-checked="${on}" class="${on ? 'on' : ''}" data-cmpw="${v}"><span class="ml">${label}</span>${note ? `<small>${note}</small>` : ''}${icon('check')}</button>`; }).join('')
+        + `<p class="cmpnote">${esc(cmpScope(c, mn))}</p>`;
+    } else body = `<p class="cmpnote">${c?.err ? esc('讀不到設定：' + c.err) : '讀取中'}</p>`;
+    subs += sub('cmp', '自動壓縮', '', body);
   }
   const m = $('#mdlMenu');
-  if (!['sw', 'model', 'eff'].includes(MDLSUB) || !subs.includes(`data-subp="${MDLSUB}"`)) MDLSUB = '';
+  if (!['sw', 'model', 'eff', 'cmp'].includes(MDLSUB) || !subs.includes(`data-subp="${MDLSUB}"`)) MDLSUB = '';
   m.classList.toggle('insub', !!MDLSUB);
   m.innerHTML = `<div class="mdlroot" role="none">${root}</div>${subs}<div class="mdlerr" id="mdlErr" role="status"></div>`;
   mdlPlaceSub();
@@ -3717,7 +3844,9 @@ function mdlOpen() {
   if (!CUR || !CUR.canType) return;
   lnkClose(true);
   MDLSUB = '';
+  if (CMP && CMP.key !== CUR.key) CMP = null;
   mdlFill();
+  cmpLoad(); // 每次打開都重讀（別的對話、電腦上可能剛改過）
   const m = $('#mdlMenu'); m.classList.remove('closing'); m.hidden = false; fitMenu(m); m.scrollTop = 0;
   $('#mdlBtn').setAttribute('aria-expanded', 'true');
   m.querySelector('[data-sub]')?.focus({ preventScroll: true });
@@ -3744,6 +3873,33 @@ $('#mdlMenu').onclick = async e => {
   if (e.target.closest('[data-back]')) { mdlSub('', 'back'); return; }
   const sb = e.target.closest('[data-sw]');
   if (sb) { mdlClose(); if (sb.dataset.sw !== (CUR.acct || CUR.key.split(':')[0])) swAskOpen(sb.dataset.sw); return; }
+  const cb = e.target.closest('[data-cmpon],[data-cmpw]'), c = cmpNow();
+  if (cb && c && !c.err) {
+    const key = CUR.key, t = $('#mdlErr');
+    if (cb.dataset.cmpon !== undefined) {
+      const on = cb.dataset.cmpon === '1';
+      if (on === c.enabled) { mdlClose(); return; }
+      if (!on && !confirm(`關掉自動壓縮？\n${cmpScope(c, '').replace(/；.*$/, '')}\n對話滿了會停住，要自己按「壓縮」。`)) return;
+      cb.disabled = true;
+      try {
+        const r = await api('/api/compact', { key, model: c.model, enabled: on });
+        CMP = { key, model: r.model || c.model, enabled: r.enabled, window: r.window, shared: r.shared || c.shared };
+        mdlClose();
+      } catch (er) { cb.disabled = false; if (t) t.textContent = er.message; }
+      return;
+    }
+    const v = cb.dataset.cmpw;
+    if (cmpLabel(c.window) === CMPW.find(x => x[0] === v)?.[1]) { mdlClose(); return; }
+    cb.disabled = true;
+    try {
+      await api('/api/cmd', { key, cmd: '/autocompact ' + v });
+      CMP = { ...c, window: v === 'auto' ? 'auto' : v.endsWith('m') ? parseFloat(v) * 1e6 : parseFloat(v) * 1e3 };
+      CMPSW = { key, window: CMP.window, at: Date.now() };
+      mdlClose();
+      setTimeout(() => loadMsgs(true), 1200);
+    } catch (er) { cb.disabled = false; if (t) t.textContent = er.message; }
+    return;
+  }
   const eb = e.target.closest('[data-eff]');
   if (eb) {
     const key = CUR.key, lvl = eb.dataset.eff;
@@ -4040,8 +4196,11 @@ async function bellState() {
     return sub && Notification.permission === 'granted' ? 'on' : 'off';
   } catch { return 'no'; }
 }
+// 鈴鐺：在 Mac App 裡用系統通知，不教加入主畫面
+const IN_MAC_APP = /BridgeCLI-Mac/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && !/Safari\/|Chrome\/|Firefox\//.test(navigator.userAgent));
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && !IN_MAC_APP);
 async function showBell() {
-  const st = await bellState();
+  const st = IN_MAC_APP ? 'on' : await bellState();
   const bell = $('#bell');
   bell.querySelector('use').setAttribute('href', st === 'on' ? '#bridge-icon-bell' : '#bridge-icon-bell-off');
   bell.setAttribute('aria-label', st === 'on' ? '通知已開啟' : '通知未開啟');
@@ -4064,7 +4223,8 @@ async function bellOn() {
 }
 $('#bell').onclick = async () => {
   const st = await showBell();
-  if (st === 'no') return bellTip('這個畫面收不到通知。iPhone 要先用 Safari 按「分享 → 加入主畫面」，再從主畫面的捷徑打開，然後按這顆鈴鐺。', true);
+  if (IN_MAC_APP) return bellTip('這台 Mac 的通知由 BridgeCLI App 發：對話做完、在等你回或等你允許時，右上角會跳系統通知。要關掉或改設定，到 Mac 的「系統設定 → 通知 → BridgeCLI」。手機要收通知，用手機打開網頁再按這顆鈴鐺。', true);
+  if (st === 'no') return bellTip(IS_IOS ? '這個畫面收不到通知。iPhone 要先用 Safari 按「分享 → 加入主畫面」，再從主畫面的捷徑打開，然後按這顆鈴鐺。' : '這個瀏覽器收不到網頁通知。請改用 Chrome、Edge 或 Safari 打開這個網址，再按這顆鈴鐺。', true);
   if (st === 'on') return bellTip('通知開著。可在裝置的通知設定關閉。' +
     (CAPS.pushTest ? '<div class="row"><button data-b="test">送一則測試</button></div>' : ''), true);
   bellTip('打開後，它們做完或在等你按，手機會跳通知。按「好」之後 iPhone 會問你要不要允許。<div class="row"><button data-b="on">好，打開通知</button></div>', true);
@@ -4676,14 +4836,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 (function updWatch() {
   const bar = document.createElement('div'); bar.id = 'updbar'; bar.hidden = true; bar.setAttribute('role', 'status');
   // 條上只寫「有新版本」；改了什麼（頁首 bridge-note）只在重新整理後、跟上次看過的不一樣時跳一次「已更新：…」
-  bar.innerHTML = '<span>有新版本</span><button type="button">重新整理</button>';
+  bar.innerHTML = '<span><b>有新版本</b><small></small></span><button type="button">重新整理</button>';
   const mine = document.querySelector('meta[name="bridge-note"]')?.content || '';
-  try { if (mine && localStorage.getItem('bnote') !== mine) { if (localStorage.getItem('bnote') !== null) setTimeout(() => toast('已更新：' + mine, 5000), 800); localStorage.setItem('bnote', mine); } } catch {}
+  // 重新整理後用一張卡寫完整的「已更新：…」，按「知道了」才收
+  try { if (mine && localStorage.getItem('bnote') !== mine) { if (localStorage.getItem('bnote') !== null) setTimeout(() => { const c = document.createElement('div'); c.id = 'updnote'; c.setAttribute('role', 'status'); c.innerHTML = '<span><b>已更新</b><small></small></span><button type="button">知道了</button>'; c.querySelector('small').textContent = mine; c.querySelector('button').onclick = () => c.remove(); document.body.append(c); }, 800); localStorage.setItem('bnote', mine); } } catch {}
   bar.querySelector('button').onclick = () => location.reload();
   document.body.append(bar);
   const sig = t => { let h = 0; for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
   let base = null, busy = false;
-  const check = async () => { if (busy || document.hidden) return; busy = true; try { const r = await fetch('/', { cache: 'no-store' }); if (r.ok) { const t = await r.text(), s = sig(t); if (base === null) base = s; else if (s !== base) { bar.querySelector('span').textContent = '有新版本'; bar.hidden = false; } } } catch { } busy = false; };
+  const check = async () => { if (busy || document.hidden) return; busy = true; try { const r = await fetch('/', { cache: 'no-store' }); if (r.ok) { const t = await r.text(), s = sig(t); if (base === null) base = s; else if (s !== base) { const n = (t.match(/<meta name="bridge-note" content="([^"]*)"/) || [])[1] || ''; const tx = document.createElement('textarea'); tx.innerHTML = n; bar.querySelector('small').textContent = n && n !== mine ? tx.value : ''; document.querySelector('#updnote')?.remove(); bar.hidden = false; } } } catch { } busy = false; };
   check(); setInterval(check, 180000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 })();
 

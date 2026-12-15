@@ -3,7 +3,8 @@ import AppKit
 
 @MainActor
 final class App: NSObject, NSApplicationDelegate {
-    // v0.3.1：拿掉右側欄、螢幕上方小膠囊和小卡。App ＝ 主視窗（同一個網頁）＋背景小幫手＋系統通知。
+    // App ＝ 主視窗（同一個網頁）＋背景小幫手＋系統通知＋動態島（瀏海膠囊）＋選單列等你數。
+    let overlays = Overlays()
     lazy var main = MainWindow()
     let host = ServerHost()
     lazy var settings = SettingsWindow(host: host)
@@ -15,9 +16,13 @@ final class App: NSObject, NSApplicationDelegate {
     var streak = FailureStreak()
     let notifications = Notifications()
     var tracker = EventTracker()
-    // 只讀清單（GET /api/list）算通知，不開網頁。
+    // 只讀清單（GET /api/list）算等你數、動態島和通知，不開網頁。
     let feed = LocalFeed(verification: false)
     private var polling = false
+    // 動態島：剛做完還沒看的、按過「知道了」的錯誤。
+    var replies = ReplyMemory()
+    var dismissed = Set<String>()
+    private(set) var lastInbox: Inbox?
     var status: NSStatusItem!
     private var pollTimer: Timer?
 
@@ -27,10 +32,26 @@ final class App: NSObject, NSApplicationDelegate {
         notifications.install()
     }
 
-    // 點系統通知：在主視窗打開那個對話。
+    // 點系統通知、動態島：在主視窗打開那個對話。
     func show(_ avatar: Avatar) { main.open(avatar) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        overlays.open = { [weak self] avatar in self?.show(avatar) }
+        overlays.counted = { [weak self] count in self?.showCount(count) }
+        let client = IslandClient(base: Server.local, session: feed.session)
+        overlays.link = IslandLink(screen: { await client.screen($0) }, reply: { await client.reply($0) },
+                                   command: { await client.command($0) })
+        overlays.dismissError = { [weak self] id in self?.dismissed.insert(id); self?.rebuild() }
+        overlays.replied = { [weak self] key in self?.replies.seen(key); self?.rebuild() }
+        overlays.refresh = { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self?.poll() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { self?.poll() }
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // 設定頁改了動態島開關（存進 UserDefaults）：馬上重讀，不用重開 App。
+        NotificationCenter.default.addObserver(self, selector: #selector(prefsChanged),
+            name: UserDefaults.didChangeNotification, object: nil)
         configureMenu()
         configureMainMenu()
         // App 當主機：3100 沒在聽就由 App 帶起伺服器；起來後主視窗會自己重載。
@@ -70,10 +91,26 @@ final class App: NSObject, NSApplicationDelegate {
         if inbox != nil { main.revive() }
         // 連續 3 次讀不到清單：叫主機檢查伺服器。
         if streak.record(ok: inbox != nil) { host.ensureRunning() }
-        guard let inbox else { return }
+        guard let inbox else { lastInbox = nil; overlays.update(board: .idle, count: 0); return }
         // 第一輪只建基準（tracker 回空），之後的變化送系統通知。
         let events = tracker.update(inbox)
+        let now = ProcessInfo.processInfo.systemUptime
+        replies.record(events, now: now)
+        replies.prune(inbox, now: now)
+        lastInbox = inbox
+        rebuild()
         if !events.isEmpty { notifications.deliver(events) }
+    }
+    // 動態島：一次只顯示最急的一件。
+    func rebuild() {
+        guard let inbox = lastInbox else { return }
+        overlays.update(board: IslandBoard.build(inbox, replied: replies.keys, dismissed: dismissed),
+                        count: IslandBoard.waitingCount(inbox))
+    }
+    @objc func screensChanged() { overlays.drawPills() }
+    // UserDefaults 的通知可能從別的執行緒來，一律丟回主執行緒。
+    @objc nonisolated func prefsChanged() {
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.overlays.prefs = IslandPrefs(.standard) } }
     }
     @objc func showMain() { main.show() }
     @objc func checkOwnership() {
@@ -103,8 +140,9 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func configureMenu() {
-        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        status = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         status.button?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "BridgeCLI")
+        status.button?.imagePosition = .imageLeading
         status.button?.toolTip = "BridgeCLI"
         let menu = NSMenu()
         menu.autoenablesItems = false
@@ -115,6 +153,14 @@ final class App: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "結束 BridgeCLI", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items where !item.isSeparatorItem { item.target = self }
         status.menu = menu
+    }
+    // 選單列圖示旁的等你數（沒有瀏海的螢幕預設不掛膠囊，就靠這個）。0 只留圖示。
+    func showCount(_ count: Int) {
+        guard let button = status?.button else { return }
+        button.title = Island.menuTitle(count)
+        button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        button.toolTip = count > 0 ? "BridgeCLI　\(count) 個對話在等你" : "BridgeCLI"
+        button.setAccessibilityLabel(button.toolTip)
     }
     // 一般 App 的選單列：BridgeCLI、編輯（拷貝貼上給網頁用）、顯示、視窗。
     func configureMainMenu() {
@@ -166,6 +212,7 @@ final class App: NSObject, NSApplicationDelegate {
     }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) {
+        overlays.stop()
         ownerTimer?.invalidate()
         pollTimer?.invalidate()
     }

@@ -29,7 +29,7 @@ const LINKS = [
   { url: 'https://mac-mini.tail1234.ts.net/', host: 'mac-mini.tail1234.ts.net', title: '', note: '手機從外面連這個', at: now - 300e3, last: now - 300e3, r: 'me', n: 1 },
 ];
 const ACCTS = [
-  { id: 'T', label: '主帳', provider: 'claude', canLaunch: true, toDesktop: false, fromDesktop: false },
+  { id: 'T', label: 'Work', provider: 'claude', canLaunch: true, toDesktop: false, fromDesktop: false },
   { id: 'B', label: '工作帳', provider: 'claude', canLaunch: true, toDesktop: false, fromDesktop: false },
   { id: 'X', label: 'Codex', provider: 'codex', canLaunch: true, toDesktop: false, fromDesktop: false },
   { id: 'G', label: 'Gemini', provider: 'gemini', canLaunch: true, toDesktop: false, fromDesktop: false },
@@ -39,7 +39,7 @@ async function open({ width = 390, height = 844, mobile = true, dark = false, ki
   const st = defaultState();
   st.caps.quickModelChoices = true;
   st.caps.accounts = accounts;
-  st.list[0].kind = kind; st.list[0].title = title; st.list[0].acctLabel = '主帳';
+  st.list[0].kind = kind; st.list[0].title = title; st.list[0].acctLabel = 'Work';
   st.model = kind === 'claude' ? 'claude-opus-5-5' : ''; st.modelName = kind === 'claude' ? 'Opus 5.5' : '';
   st.effort = kind === 'claude' ? effort : '';
   st.links = links;
@@ -75,10 +75,10 @@ test('按鈕顯示「Opus 5.5·高」；第一層三列（換家／模型／思�
     await sleep(250);
     // 兩層：第一層只有三列，右邊是目前值，第二層先藏著
     const roots = await page.eval(`[...document.querySelectorAll('#mdlMenu [data-sub]')].map(b => [b.querySelector('.ml').textContent, b.querySelector('small').textContent])`);
-    assert.deepEqual(roots, [['換家', 'Claude 主帳'], ['模型', 'Opus'], ['思考深度', '高']]);
+    assert.deepEqual(roots, [['換家', 'Claude Work'], ['模型', 'Opus'], ['思考深度', '高'], ['自動壓縮', '自動']]);
     assert.equal(await page.eval(`[...document.querySelectorAll('#mdlMenu [data-subp]')].every(p => p.hidden)`), true, '第二層先藏著');
     const r0 = await page.eval(rect('#mdlMenu'));
-    assert.ok(r0.h <= 130, `第一層矮（${r0.h}px）`);
+    assert.ok(r0.h <= 164, `第一層矮（${r0.h}px，四列）`);
     // 滑過「模型」就展開第二層（電腦）
     const mg = await page.eval(rect('#mdlMenu [data-sub="model"]'));
     await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mg.l + 20, y: mg.t + mg.h / 2 });
@@ -90,7 +90,7 @@ test('按鈕顯示「Opus 5.5·高」；第一層三列（換家／模型／思�
     await shot(page, '3b-電腦-亮-第二層模型');
     await mdlSub(page, 'eff');
     const sw = await page.eval(`[...document.querySelectorAll('#mdlMenu [data-sw]')].map(b => [b.dataset.sw, b.querySelector('.ml').textContent, b.querySelector('small')?.textContent || '', b.classList.contains('on')])`);
-    assert.deepEqual(sw, [['T', 'Claude', '主帳', true], ['B', 'Claude', '工作帳', false], ['X', 'Codex', '', false], ['G', 'Gemini', '', false]]);
+    assert.deepEqual(sw, [['T', 'Claude', 'Work', true], ['B', 'Claude', '工作帳', false], ['X', 'Codex', '', false], ['G', 'Gemini', '', false]]);
     const eff = await page.eval(`[...document.querySelectorAll('#mdlMenu [data-eff]')].map(b => [b.dataset.eff, b.querySelector('.ml').textContent, b.classList.contains('on')])`);
     assert.deepEqual(eff, [['low', '低', false], ['medium', '中', false], ['high', '高', true], ['xhigh', '很高', false], ['max', '最高', false]]);
     // 選項至少 34px 高（下拉要緊湊：列高改 34、列與列無空隙、整列可點，手指點偏一點也會點到相鄰那列而不是空白）；打勾在右邊
@@ -343,7 +343,7 @@ test('兩層選單：手機點「模型」滑進第二層（有動畫、有返�
       await page.waitFor(`!document.getElementById('mdlMenu').hidden`);
       await sleep(250);
       const r0 = await page.eval(rect('#mdlMenu'));
-      assert.ok(r0.h <= 130, `${tag}：第一層矮（${r0.h}px）`);
+      assert.ok(r0.h <= 164, `${tag}：第一層矮（${r0.h}px，四列）`);
       await shot(page, `12-${tag}-第一層`);
       await page.tap('#mdlMenu [data-sub="model"]');
       await page.waitFor(`!document.querySelector('#mdlMenu [data-subp="model"]').hidden`);

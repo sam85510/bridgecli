@@ -1,5 +1,5 @@
-// 檢查：頁面換新版的提醒（）
-// 底部條只寫「有新版本」＋重新整理；改了什麼（bridge-note）只在重新整理後、跟上次看過的不一樣時跳一次「已更新：…」，最多兩行
+// 檢查：頁面換新版的提醒
+// 底部條「有新版本」下面寫完整的這次改了什麼；重新整理後、跟上次看過的不一樣時跳一張「已更新」卡，整句寫完、按「知道了」才收
 // 想留截圖：UPD_SHOTS=<資料夾> node --test tests/page-update.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -45,8 +45,8 @@ async function open({ width = 390, height = 844, mobile = true, dark = false, ht
   return { api, page, async done() { await page.close(); await api.close(); } };
 }
 
-test('bridge-note 有寫、20 字內、不是 12/15 前那句舊的', () => {
-  assert.ok(NOTE.length > 0 && NOTE.length <= 20, `bridge-note 20 字內（現在 ${NOTE.length} 字：${NOTE}）`);
+test('bridge-note 有寫、一句話（150 字內）、不是 12/15 前那句舊的', () => {
+  assert.ok(NOTE.length > 0 && NOTE.length <= 150, `bridge-note 一句話（現在 ${NOTE.length} 字：${NOTE}）`);
   assert.ok(!NOTE.includes('看畫面'), '不是之前一直沒改的那句');
   assert.match(HTML, /每次發版都要改下面這句 bridge-note/, '頁首有提醒發版要改的註解');
 });
@@ -55,8 +55,7 @@ test('note 沒變：重新整理後不跳「已更新」', async () => {
   const { page, done } = await open({ seen: NOTE });
   try {
     await sleep(1500);
-    assert.ok(!(await page.eval(`document.getElementById('toast').textContent`)).includes('已更新'), '一樣的話不再跳');
-    assert.equal(await page.eval(`document.getElementById('toast').classList.contains('show')`), false);
+    assert.equal(await page.eval(`!!document.getElementById('updnote')`), false, '一樣的話不再跳');
     assert.deepEqual(page.errors, []);
   } finally { await done(); }
 });
@@ -65,36 +64,38 @@ test('第一次打開（沒看過任何一句）：不跳「已更新」', async
   const { page, done } = await open();
   try {
     await sleep(1500);
-    assert.ok(!(await page.eval(`document.getElementById('toast').textContent`)).includes('已更新'));
+    assert.equal(await page.eval(`!!document.getElementById('updnote')`), false);
   } finally { await done(); }
 });
 
-test('note 變了：重新整理後跳一次「已更新：…」，長的換行最多兩行、不超出畫面；再整理不再跳', async () => {
+test('note 變了：重新整理後跳一張「已更新」卡，整句寫完不截斷、不超出畫面，按知道了收起；再整理不再跳', async () => {
   for (const [name, o] of [['1-手機-亮-已更新', {}], ['2-手機-暗-已更新長句', { dark: true, html: withNote(LONG) }], ['3-電腦-亮-已更新長句', { width: 1440, height: 900, mobile: false, html: withNote(LONG) }]]) {
     const { api, page, done } = await open({ ...o, seen: '上一版的一句' });
     try {
       const note = o.html ? LONG : NOTE;
-      await page.waitFor(`document.getElementById('toast').classList.contains('show') && document.getElementById('toast').textContent.startsWith('已更新：')`, { what: name + ' 跳已更新' });
-      assert.equal(await page.eval(`document.getElementById('toast').textContent`), '已更新：' + note);
-      await sleep(300);
-      const g = await page.eval(`(() => { const e = document.getElementById('toast'), r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { l: r.left, r: r.right, h: e.clientHeight, lh: parseFloat(cs.lineHeight), pad: parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom), ws: cs.whiteSpace }; })()`);
+      await page.waitFor(`!!document.getElementById('updnote')`, { what: name + ' 跳已更新' });
+      assert.equal(await page.eval(`document.querySelector('#updnote small').textContent`), note, '整句寫完');
+      await sleep(400);
+      const g = await page.eval(`(() => { const e = document.getElementById('updnote'), s = e.querySelector('small'), r = e.getBoundingClientRect(), cs = getComputedStyle(s); return { l: r.left, r: r.right, ws: cs.whiteSpace, to: cs.textOverflow, clip: s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1 }; })()`);
       const w = o.width || 390;
       assert.ok(g.l >= 0 && g.r <= w, `${name}：在畫面內（${g.l}～${g.r}）`);
       assert.equal(g.ws, 'normal', '會換行');
-      assert.ok(g.h <= g.lh * 2 + g.pad + 1, `${name}：最多兩行（${g.h}px）`);
-      if (!o.html) assert.ok(g.h <= g.lh + g.pad + 1 || w < 400, '短的一行就放得下');
+      assert.notEqual(g.to, 'ellipsis', '不截成點點點');
+      assert.equal(g.clip, false, '字沒有被切掉');
       await shot(page, name);
       // 看過了，再整理就不跳
+      await page.eval(`document.querySelector('#updnote button').click()`);
+      assert.equal(await page.eval(`!!document.getElementById('updnote')`), false, name + '：按知道了收起');
       await page.goto(api.url);
       await page.waitFor(`!!document.querySelector('.item[data-key]')`);
       await sleep(1500);
-      assert.ok(!(await page.eval(`document.getElementById('toast').textContent`)).includes('已更新'), name + '：看過就不再跳');
+      assert.equal(await page.eval(`!!document.getElementById('updnote')`), false, name + '：看過就不再跳');
       assert.deepEqual(page.errors, []);
     } finally { await done(); }
   }
 });
 
-test('頁面檔換新版：底部條只寫「有新版本」＋重新整理，不放長說明，在畫面內', async () => {
+test('頁面檔換新版：底部條寫「有新版本」＋完整說明＋重新整理，不截斷，在畫面內', async () => {
   for (const [name, o] of [['4-手機-亮-有新版本', {}], ['5-手機-暗-有新版本', { dark: true }], ['6-電腦-亮-有新版本', { width: 1440, height: 900, mobile: false }]]) {
     const { api, page, done } = await open(o);
     try {
@@ -103,8 +104,9 @@ test('頁面檔換新版：底部條只寫「有新版本」＋重新整理，�
       api.state.html = withNote(LONG) + '\n<!-- 新版 -->';
       await page.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
       await page.waitFor(`!document.getElementById('updbar').hidden`, { what: name + ' 條出現' });
-      assert.equal(await page.eval(`document.querySelector('#updbar span').textContent`), '有新版本');
-      assert.ok(!(await page.eval(`document.getElementById('updbar').textContent`)).includes('故意寫很長'), '條上不出現說明');
+      assert.equal(await page.eval(`document.querySelector('#updbar b').textContent`), '有新版本');
+      assert.equal(await page.eval(`document.querySelector('#updbar small').textContent`), LONG, '條上寫完整的說明');
+      assert.equal(await page.eval(`(() => { const s = document.querySelector('#updbar small'); return s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1; })()`), false, '說明沒被切掉');
       assert.equal(await page.eval(`document.querySelector('#updbar button').textContent`), '重新整理');
       await sleep(400); // 滑上來的動畫
       const r = await page.eval(`(() => { const r = document.getElementById('updbar').getBoundingClientRect(); return { l: r.left, r: r.right }; })()`);

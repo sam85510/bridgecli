@@ -10,8 +10,8 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.2 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
-| 2 | Mac App | **v0.3.1 Beta** | A native window for the web page, a background helper, macOS notifications. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 1 | Web (server + phone page) | **v0.9.3 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
+| 2 | Mac App | **v0.4.0 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
 ## Features
@@ -19,7 +19,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Two views per session** — a chat view (messages read from the CLI's own session files) and a CLI view (the live `tmux` terminal, with keys like Esc / Enter / arrows / Tab).
 - **Start new sessions** — pick an account and a workspace folder; the session is launched inside `tmux` on the computer.
 - **Resume old sessions** from history.
-- **Multiple accounts** — Settings → account login lets you add another Claude account from the web page. By default the new account shares memory, rules and skills with the first account (`projects`, `agents`, `commands`, `skills`, plus `CLAUDE.md`, `settings.json`, `hooks`, `plugins`, `output-styles`, `rules` when they exist); login and usage stay separate.
+- **Multiple accounts** — Settings → account login lets you add another Claude account from the web page. By default the new account shares memory, rules and skills with the first account (`projects`, `agents`, `commands`, `skills`, plus `CLAUDE.md`, `settings.json`, `hooks`, `plugins`, `output-styles`, `rules` when they exist); login and usage stay separate. Codex and Gemini (Antigravity `agy`) can also have a second, third… account: in Settings → account login → "Add an account", pick Codex or Gemini, give it a name, then press **Log in** on the new row. Each account gets its own folder under the data folder (`~/.bridgecli/accounts/<id>`), its own login, usage and session list, and shows up when you start or switch a session. Codex accounts use their own `CODEX_HOME` and log in with `codex login --device-auth` (works from the phone). Gemini accounts run `agy` with `HOME` set to the account folder and the login token stored in a file there (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`), so your first Gemini login in the macOS Keychain is never touched; the account folder links back to the rest of your home folder so `~/...` paths still work. Your first Codex/Gemini account stays exactly as it was.
 - **Schedules** — run a prompt once, daily or weekly at a set time, with a chosen permission mode.
 - **Voice input** — use the phone's built‑in speech recognition (Web Speech API), or a speech model running on the computer (optional, see below).
 - **Push notifications** — get notified when a session finishes, asks you something, or waits for a permission decision.
@@ -27,6 +27,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Terminal sessions too** — sessions you start in a normal terminal with `bridgecli-run` show up on the phone as well.
 - **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page.
 - **Claude in Chrome** — sessions started from the phone get `--chrome` automatically when the Claude in Chrome extension is installed.
+- **Auto-compact from the menu** — in a Claude session, the small menu at the top right can turn auto-compact on or off and set when it compacts (auto, 200K, 350K, 500K, 1M). Turning it on or off changes that account's Claude Code settings file, so it applies to every Claude session using that file (including ones started on the computer); the menu says which accounts are affected, and the file is backed up first (last 20 kept). The compact point is sent to the session as `/autocompact` and changes that account's current model; if the session is busy, it takes effect once it is idle. If you turn auto-compact off, a full session stops until you compact it yourself.
 - **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
 - **Switch provider mid-task** (換家) — continue a conversation with another account, Codex or Gemini **in the same chat view**: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session that gets the conversation so far. The new part continues below a divider line in the same view, and the list shows the two parts as one item.
 - **Two-level menu at the top right of a chat** — the first level has three rows: switch provider (換家), model, and thinking depth (思考深度, Claude's `/effort`), each showing its current value; tap one to open its choices.
@@ -221,6 +222,14 @@ The bar at the top shows Claude plan usage (5‑hour and weekly %) and Codex lim
 
 If the Claude in Chrome extension is installed, sessions started from the phone get `--chrome` so they can use your browser. Set `"claude": { "chrome": false }` to turn it off (or `true` to always add it).
 
+### Shared Chrome (Playwright extension)
+
+With `"browser": { "shared": { "enabled": true, "profile": "Default" } }` and the [Playwright MCP Bridge](https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm) extension installed in that Chrome profile, every account (Claude, Codex, Gemini) gets the same `shared-chrome` browser tool. Each account can be turned off in Settings → account login → Shared Chrome.
+
+By default Chrome asks "Allow" every time an AI connects. To stop that, turn on **"Let AI use Chrome without asking"** (讓 AI 用 Chrome 不再每次問) in the same place (also in the web settings inside the Mac App window). BridgeCLI then reads the extension's connection token straight from Chrome's local storage on this computer (you don't copy anything), saves it to a file only you can read (`~/.bridgecli/playwright-token`, or `browser.shared.tokenFile`), and writes it as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` into each account's MCP config (`~/.claude.json` for Claude, `config.toml` for Codex, `mcp_config.json` for Gemini). It re-checks every minute, so regenerating the token in the extension is picked up automatically. Turning it off deletes the token file, and the next check (within a minute) rewrites those configs without it; older `.bak-BridgeCLI` backups of the Codex/Gemini configs may still contain it, so delete them if that matters. BridgeCLI never shows the token on screen or in its logs. Sessions already running need a restart to pick it up. If Chrome has no token yet, let any AI use Chrome once and press Allow, then turn the switch on.
+
+Trade-off: while it is on, any program running as your user on this computer can drive that Chrome without asking, including sites you are signed in to. That includes every AI session BridgeCLI starts (scheduled or fully automatic ones too) and anyone who can open your BridgeCLI page. Only turn it on on your own computer, and consider a separate Chrome profile with only the sites you want AI to use.
+
 ### Handoff from your main Claude window
 
 Take a piece of work out of your main Claude Code window (in the Claude desktop app or a terminal), let another Claude account, Codex or Gemini work on it in BridgeCLI, and get the conclusion back in the main window. Do the setup below first.
@@ -264,13 +273,15 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
 - `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
 
-## Mac App (v0.3.1 Beta)
+## Mac App (v0.4.0 Beta)
 
 The Mac App gives you:
 
 - **one native window** that opens the same web page;
 - **a background helper** that keeps the server running;
 - **macOS notifications** when a session finishes, waits for you, or hits an error (click one to open that session);
+- **a notch pill** (Dynamic Island style) next to the notch that shows the most urgent session, and a waiting count next to the menu bar icon. Hover the pill to expand it: when the permission prompt can be read in full, you can press **Allow / Deny** right from the notch (otherwise only Open is shown, and the screen is checked again before any key is sent), type a reply, or stop a running session. These **really send keys to the CLI**; if you don't want that, turn it off in Settings › 動態島 (Dynamic Island) by unchecking the first box. On screens without a notch the pill appears at the top center only if "show on external displays" is on;
+- **a Providers section in Settings** that shows whether Claude (each account), Codex and Gemini are installed and signed in, with install instructions or a Sign in button that opens Terminal;
 - **permissions granted once** (Full Disk Access, see below) that the CLIs it starts also get.
 
 **Install the web version first** (the steps above) and check that `node server.mjs` works; the App uses the `server.mjs` in the same folder.
@@ -374,8 +385,8 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.2 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
-| 2 | Mac App | **v0.3.1 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.3 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
+| 2 | Mac App | **v0.4.0 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
 ### 功能
@@ -383,7 +394,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **兩種看法**：對話（讀 CLI 自己的對話存檔）和 CLI（直接看 `tmux` 終端機畫面，可按 Esc、Enter、方向鍵、Tab）。
 - **開新對話**：選帳號和工作資料夾，在電腦的 `tmux` 裡開一個新對話。
 - **接回舊對話**：從歷史紀錄接著做。
-- **多帳號**：設定 → 帳號登入，可以從網頁加另一個 Claude 帳號。預設跟第一個帳號共用記憶、規則、技能（`projects`、`agents`、`commands`、`skills`，有的話再加 `CLAUDE.md`、`settings.json`、`hooks`、`plugins`、`output-styles`、`rules`）；登入資料和額度各自一份。
+- **多帳號**：設定 → 帳號登入，可以從網頁加另一個 Claude 帳號。預設跟第一個帳號共用記憶、規則、技能（`projects`、`agents`、`commands`、`skills`，有的話再加 `CLAUDE.md`、`settings.json`、`hooks`、`plugins`、`output-styles`、`rules`）；登入資料和額度各自一份。Codex 和 Gemini（Antigravity 的 `agy`）也能加第二、第三個帳號：設定 → 帳號登入 →「加一個帳號」，選 Codex 或 Gemini、取個名字，再按新那一列的**登入**。每個帳號在資料夾（`~/.bridgecli/accounts/<id>`）裡有自己的一份，登入、用量、對話清單各自分開，開新對話和換家都選得到。Codex 帳號用自己的 `CODEX_HOME`，登入走 `codex login --device-auth`（手機也能登）。Gemini 帳號開 `agy` 時把 `HOME` 換成帳號資料夾、登入權杖存成那裡的檔案（`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`），所以不會動到你第一個 Gemini 存在 macOS 鑰匙圈的登入；帳號資料夾會連回家目錄其他東西，`~/...` 路徑照樣能用。原本第一個 Codex／Gemini 帳號完全不變。
 - **排程**：指定時間跑一次、每天或每週，可選權限模式。
 - **語音輸入**：可選手機內建語音辨識（Web Speech API），或電腦上的語音模型（選用，見下面）。
 - **推播通知**：對話做完、在問你、或在等你允許時跳通知。
@@ -391,6 +402,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **終端機開的也看得到**：在一般終端機用 `bridgecli-run` 開的對話，手機也看得到。
 - **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。
 - **Claude in Chrome**：裝了 Claude in Chrome 擴充，手機開的對話自動帶 `--chrome`。
+- **右上角選單設定自動壓縮**：在 Claude 對話右上角的小選單，可以開關自動壓縮、設定什麼時候壓縮（自動、200K、350K、500K、1M）。開關改的是這個帳號的 Claude Code 設定檔，用同一份設定檔的對話（包括電腦上開的）都會一起改；選單上會寫清楚影響哪些帳號，改之前會先備份設定檔（留最近 20 份）。壓縮時機是送 `/autocompact` 給對話，改的是目前這個模型；對話正在跑時，要等它閒下來才會改。關掉自動壓縮後，對話滿了會停住，要自己按壓縮。
 - **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
 - **做到一半換家，同一個畫面接著聊**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後開一個新對話，把到目前為止的內容帶過去。新的那段接在同一個畫面的分隔線下面，清單上兩段算同一列。
 - **對話右上角的兩層選單**：第一層三列：換家、模型、思考深度（Claude 的 `/effort`），右邊寫目前是什麼；點一列再開第二層選。
@@ -533,6 +545,14 @@ node bin/bridgecli-service.mjs install --print   # 只印出要寫的檔，不�
 
 裝了 Claude in Chrome 擴充，手機開的 Claude 對話會自動帶 `--chrome`，可以用你的瀏覽器。不要的話設 `"claude": { "chrome": false }`（`true` 是一律帶）。
 
+#### 共用 Chrome（Playwright 擴充）
+
+設定檔寫 `"browser": { "shared": { "enabled": true, "profile": "Default" } }`，並在那個 Chrome 使用者設定檔（人員）裝 [Playwright MCP Bridge](https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm) 擴充，每個帳號（Claude、Codex、Gemini）都會接上同一個 `shared-chrome` 瀏覽器工具。不要的帳號可以在 設定 → 帳號登入 → 共用 Chrome 個別關掉。
+
+預設每次 AI 連 Chrome，Chrome 都會跳「允許」。不想一直按，就在同一個地方（Mac App 視窗裡的網頁設定也有）打開 **「讓 AI 用 Chrome 不再每次問」**：BridgeCLI 會自己從這台電腦 Chrome 的本機儲存讀出擴充的連線碼（你不用複製任何東西），存成只有你讀得到的檔（`~/.bridgecli/playwright-token`，或設定檔的 `browser.shared.tokenFile`），再用 `PLAYWRIGHT_MCP_EXTENSION_TOKEN` 寫進每個帳號的工具設定檔（Claude 的 `~/.claude.json`、Codex 的 `config.toml`、Gemini 的 `mcp_config.json`）。每分鐘會再對一次，在擴充裡重新產生連線碼也會自動跟上；關掉會刪掉這個檔，下一次檢查（一分鐘內）也會把那些設定檔裡的連線碼拿掉；Codex、Gemini 設定檔之前留下的 `.bak-BridgeCLI` 備份裡可能還有，介意的話自己刪掉。BridgeCLI 不會把連線碼顯示在畫面上或寫進它的紀錄。已經開著的對話要重開才吃得到。Chrome 裡如果還沒有連線碼，先讓任一個 AI 用一次 Chrome、按一次「允許」，再打開這個開關。
+
+代價：打開的期間，這台電腦上用你帳號跑的程式，都能不經詢問操作這個 Chrome，包括已經登入的網站；BridgeCLI 開的每個 AI 對話（包括排程、全自動的）和打得開你 BridgeCLI 網頁的人也一樣。只在自己的電腦打開，也可以另外開一個只登入想讓 AI 用的網站的 Chrome 使用者設定檔。
+
 #### 從主視窗交接
 
 把一件事從主要的 Claude Code 視窗（Claude 桌面 App 或終端機裡）拿出來，交給別的 Claude 帳號、Codex 或 Gemini 在 BridgeCLI 裡做，做完結論回到主視窗。第一次用先照下面裝好。
@@ -576,13 +596,15 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
 - 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
 
-### Mac App（v0.3.1 Beta）
+### Mac App（v0.4.0 Beta）
 
 Mac App 有這幾樣：
 
 - **一個原生視窗**，開的是同一個網頁；
 - **背景小幫手**，讓伺服器一直開著；
 - **macOS 系統通知**：對話做完、在等你、出錯時跳通知，點了直接打開那個對話；
+- **動態島（瀏海膠囊）**：貼在瀏海兩側，顯示最急的一個對話；選單列圖示旁也有等你數。滑過去會展開，權限詢問讀得完整時，**能從瀏海直接按「允許／拒絕」**（讀不完整只給「打開對話」；送鍵前會再比對一次畫面）、打字回覆、停止在跑的對話，**會真的送鍵給 CLI**；不想要可以在設定頁「動態島」關掉；沒有瀏海的螢幕，要勾「外接螢幕也顯示」才會出現在上方中間；
+- **設定頁「供應商」**：看 Claude（每個帳號）、Codex、Gemini 有沒有裝、有沒有登入；沒裝給安裝說明，沒登入按「登入」會打開終端機跑登入指令；
 - **權限授權一次**（完整磁碟取用，見下面），它開的 CLI 也一起拿到。
 
 **要先裝好網頁版**（上面的步驟），確認 `node server.mjs` 能跑；App 用的是同一個資料夾裡的 `server.mjs`。

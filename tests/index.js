@@ -4,7 +4,7 @@
 // 12/14：server-model、server-setup、page-model、page-setup 放進這裡同一個程序會跑完不結束，所以不列；全部要跑用：node --test --test-concurrency=1 tests/*.test.mjs（92 項）
 'use strict';
 (async () => {
-  for (const f of ['server-file', 'server-guard', 'server-stt', 'server-stt-engine', 'server-account', 'server-public', 'server-switch', 'server-ticket', 'server-desktop', 'server-queue', 'page']) {
+  for (const f of ['server-file', 'server-guard', 'server-stt', 'server-stt-engine', 'server-account', 'server-public', 'server-switch', 'server-ticket', 'server-desktop', 'server-queue', 'server-compact', 'server-noask', 'server-multiacct', 'page']) {
     await import(`./${f}.test.mjs`);
   }
 })();

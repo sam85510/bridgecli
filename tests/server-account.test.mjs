@@ -39,7 +39,7 @@ after(async () => {
 test('設定頁看得到「加帳號」，寫的是主帳名字', async () => {
   const r = await I.get('/api/clis');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.json.add, { main: '測試帳' });
+  assert.deepEqual(r.json.add, { main: '測試帳', kinds: [{ kind: 'claude', label: 'Claude' }] }); // Codex、Gemini 在這份測試是關的，不列
 });
 
 test('加一個共用記憶的帳號：資料夾、連結、設定檔都對', async () => {

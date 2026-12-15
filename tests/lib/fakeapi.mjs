@@ -76,10 +76,15 @@ export async function startFakeApi(state = defaultState()) {
         if (body?.on) { const p = { url, host: new URL(url).host, title: body.title || '', at: Date.now() }; if (k && body.scope === 'chat') lp.chats[k].push(p); else lp.all.push(p); }
         return json({ ok: true, pins: lpinsFor(state, k) });
       }
+      case '/api/compact': { // 自動壓縮：state.compact = { enabled, window, shared }；model 照頁面送來的
+        const c = state.compact || (state.compact = { enabled: true, window: 'auto', shared: ['Work'] });
+        if (req.method === 'POST') { if (state.compactErr) return json({ error: state.compactErr }, 400); c.enabled = !!body?.enabled; }
+        return json({ ok: true, ...c, model: (req.method === 'POST' ? body?.model : u.searchParams.get('model')) || '', windows: ['auto', '200k', '350k', '500k', '1m'] });
+      }
       case '/api/switch/preview': return json(state.switchPreview || { ok: true, notes: [], from: {}, to: {} });
       case '/api/unqueue': state.queue = state.queue.filter(q => q.id !== body?.id); return json({ ok: true });
       case '/api/clis': return json({ list: [], role: null });
-      case '/api/usage': return json({ usage: [] });
+      case '/api/usage': return json({ usage: state.usage || [] });
       case '/api/sections': return json({ sections: ['ws'] });
       case '/api/cmds': return json({ official: [], mine: [] });
       case '/api/stt': state.sttCount++; return json({ text: '段' + state.sttCount });

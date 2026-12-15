@@ -9,7 +9,7 @@ private final class RejectRedirect: NSObject, URLSessionTaskDelegate {
 }
 
 final class LocalFeed: NSObject, WKScriptMessageHandlerWithReply {
-    private let session: URLSession = {
+    let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.urlCache = nil
         config.httpShouldSetCookies = false
@@ -63,7 +63,7 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate {
     var isReady: Bool { ready }
 
     // 一般模式：跟 Chrome 開 http://127.0.0.1:3100/ 一樣，網頁自己打字、送出、上傳、語音，Cookie 存在 App 的持久資料區。
-    // 原生程式只另外 GET /api/list 算系統通知。
+    // 原生程式只另外 GET /api/list 算等你數、動態島和系統通知（動態島共用這個 session）。
     // 驗證模式（--verify-readonly）：照舊載入隔離的內建網頁，頁內禁止連網。
     init(verification: Bool) {
         feed = LocalFeed(verification:verification)

@@ -3,10 +3,11 @@ import Foundation
 enum Server {
     static let local = URL(string: "http://127.0.0.1:\(HostPlan.current.port)/")!
 
-    static func request(_ path: String) throws -> URLRequest {
-        guard let url = URL(string:path,relativeTo:local)?.absoluteURL,
-              sameOrigin(url,local), url.user == nil, url.password == nil, url.fragment == nil,
-              ["/api/list","/api/msgs","/api/pend/screen"].contains(url.path),
+    // 原生程式只准 GET 這幾條（清單、訊息、等允許畫面、CLI 畫面、供應商狀態）。base：離線測試指到假伺服器。
+    static func request(_ path: String, base: URL = local) throws -> URLRequest {
+        guard let url = URL(string:path,relativeTo:base)?.absoluteURL,
+              sameOrigin(url,base), url.user == nil, url.password == nil, url.fragment == nil,
+              ["/api/list","/api/msgs","/api/pend/screen","/api/clis","/api/screen"].contains(url.path),
               path.hasPrefix("/api/") else { throw URLError(.unsupportedURL) }
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:8)
         request.httpMethod = "GET"
@@ -30,6 +31,90 @@ enum Server {
         return a.scheme?.lowercased() == b.scheme?.lowercased() &&
                a.host?.lowercased() == b.host?.lowercased() && port(a) == port(b)
     }
+}
+
+// 一個螢幕的幾何資料。從 NSScreen 讀出來，排版規則只吃這份，離線測試才測得到。
+struct ScreenGeometry: Equatable {
+    var frame: CGRect
+    var visible: CGRect
+    var safeTop: CGFloat = 0
+    // auxiliaryTopLeftArea／auxiliaryTopRightArea：瀏海左右兩側還能用的選單列。只用寬高，不用它的座標。
+    var left: CGSize? = nil
+    var right: CGSize? = nil
+    var notched: Bool { safeTop > 0 || left != nil || right != nil }
+    // 選單列高度（有瀏海時就是瀏海高度）。選單列自動隱藏、或這個螢幕沒有選單列時，當 24。
+    var bar: CGFloat {
+        if notched { return max(safeTop, left?.height ?? 0, right?.height ?? 0) }
+        let h = frame.maxY - visible.maxY
+        return h >= 18 && h <= 60 ? h : 24
+    }
+    // 瀏海本身在全螢幕座標的位置。左右兩塊都有時用寬度推回去；只知道有瀏海時，假設 200 寬置中。
+    var notch: CGRect? {
+        guard notched else { return nil }
+        let x: CGFloat, w: CGFloat
+        if let left, let right, left.width + right.width < frame.width {
+            x = frame.minX + left.width
+            w = frame.width - left.width - right.width
+        } else {
+            w = min(200, frame.width)
+            x = frame.midX - w / 2
+        }
+        return CGRect(x: x, y: frame.maxY - bar, width: w, height: bar)
+    }
+    // 膠囊要貼著的位置：有瀏海＝瀏海本身；沒有＝螢幕最上方正中間一條寬 0 的線。
+    var anchor: CGRect { notch ?? CGRect(x: frame.midX, y: frame.maxY - bar, width: 0, height: bar) }
+}
+
+// 設定頁「動態島」三個開關。存 UserDefaults；每次都重讀，改了馬上生效、不用重開 App。
+struct IslandPrefs: Equatable {
+    static let showKey = "island.show"          // 在瀏海／螢幕上方顯示，預設開
+    static let idleKey = "island.idle"          // 沒有對話在等你時也顯示，預設關
+    static let externalKey = "island.external"  // 外接螢幕也顯示，預設關
+    var show = true
+    var idle = false
+    var external = false
+    init(show: Bool = true, idle: Bool = false, external: Bool = false) {
+        self.show = show; self.idle = idle; self.external = external
+    }
+    init(_ d: UserDefaults) {
+        show = d.object(forKey: Self.showKey) as? Bool ?? true
+        idle = d.object(forKey: Self.idleKey) as? Bool ?? false
+        external = d.object(forKey: Self.externalKey) as? Bool ?? false
+    }
+    func save(_ d: UserDefaults) {
+        d.set(show, forKey: Self.showKey)
+        d.set(idle, forKey: Self.idleKey)
+        d.set(external, forKey: Self.externalKey)
+    }
+}
+
+// 設定頁「動態島」那一區的字。沒有瀏海的電腦，第一項寫成「在螢幕上方顯示」。
+enum IslandText {
+    static func show(notched: Bool) -> String { notched ? "在瀏海顯示等你數" : "在螢幕上方顯示等你數" }
+    static let idle = "沒有對話在等你時也顯示"
+    static let external = "外接螢幕也顯示"
+    static let hint = "滑過膠囊會展開，可以直接按「允許／拒絕」、打字回覆或停止，會真的送鍵給 CLI。不想要就關掉第一項（系統通知照常跳）。改了馬上生效，不用重開 App。"
+}
+
+// 動態島：有瀏海就貼著瀏海左右兩側、選單列高度；寬度跟著內容走，不小於瀏海。
+// 沒有瀏海的螢幕看「外接螢幕也顯示」決定，出現時放在螢幕最上方中間、選單列那一條的高度。
+enum Island {
+    static let wing: CGFloat = 36       // 瀏海左右各至少多出來的寬度
+    // 哪幾個螢幕要放膠囊（螢幕索引）。沒事（沒有任何一件）且沒開「沒事也顯示」、或關掉「顯示」：一個都不放。
+    static func screens(_ all: [ScreenGeometry], prefs: IslandPrefs, active: Bool) -> [Int] {
+        guard prefs.show, active || prefs.idle else { return [] }
+        return all.indices.filter { all[$0].notched || prefs.external }
+    }
+    static func screens(_ all: [ScreenGeometry], prefs: IslandPrefs, count: Int) -> [Int] { screens(all, prefs: prefs, active: count > 0) }
+    // 膠囊外框：以瀏海（沒有就螢幕頂中間）為中心、頂端貼齊螢幕頂；寬不小於瀏海，不超出螢幕。
+    static func frame(on s: ScreenGeometry, size: CGSize) -> CGRect {
+        let a = s.anchor
+        let w = min(max(size.width, a.width), s.frame.width)
+        let x = min(max(a.midX - w / 2, s.frame.minX), s.frame.maxX - w)
+        return CGRect(x: x, y: s.frame.maxY - size.height, width: w, height: size.height)
+    }
+    // 選單列圖示旁的數字：0 不顯示。
+    static func menuTitle(_ count: Int) -> String { count > 0 ? " \(count)" : "" }
 }
 
 struct Avatar: Equatable {
@@ -72,9 +157,10 @@ private extension KeyedDecodingContainer {
 
 struct Inbox: Decodable {
     struct Conversation: Decodable {
-        let key, title, status, last: String
+        let key, title, status, last, err: String
         let mtime: Double
-        enum Keys: CodingKey { case key, title, status, last, mtime }
+        let canType: Bool
+        enum Keys: CodingKey { case key, title, status, last, mtime, err, canType }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: Keys.self)
             key = c.text(.key)
@@ -82,6 +168,8 @@ struct Inbox: Decodable {
             status = c.text(.status).lowercased()
             last = c.text(.last)
             mtime = c.number(.mtime)
+            err = c.text(.err)
+            canType = (try? c.decode(Bool.self, forKey: .canType)) ?? false
         }
     }
     struct Pending: Decodable {

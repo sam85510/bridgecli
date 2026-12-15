@@ -134,9 +134,36 @@ function addClaudeEntry(a) {
 }
 for (const a of CFG.claude.accounts) addClaudeEntry(a);
 const CODEX_HOME = localPath(CFG.codex.home || process.env.CODEX_HOME || '~/.codex');
-const CODEX = register('codex', { label: 'Codex', ...CFG.codex }, { CODEX_HOME });
-const GEMINI = register('gemini', { label: 'Gemini', ...CFG.gemini });
+const { accounts: _cxMore, ...CODEX_BASE } = CFG.codex, { accounts: _gmMore, ...GEMINI_BASE } = CFG.gemini;
+const CODEX = register('codex', { label: 'Codex', ...CODEX_BASE, codexHome: CODEX_HOME }, { CODEX_HOME });
+const GEMINI = register('gemini', { label: 'Gemini', ...GEMINI_BASE, ghome: null });
 const GBRAIN = localPath(GEMINI.brainDir);
+GEMINI.brain = GBRAIN;
+// 第二個以後的 Codex／Gemini 帳號（config codex.accounts、gemini.accounts：[{ id, label, home }]）。指令、參數照第一個帳號。
+// Codex：各帳號自己的 CODEX_HOME（登入、設定、對話都在裡面）。
+// Gemini（agy）：資料一律放 $HOME/.gemini、權杖預設放鑰匙圈（名稱固定，跟 HOME 無關）→ 換 HOME＋權杖改存檔案，才不會蓋掉第一個帳號的登入。
+const GEM_FILE_TOKEN = 'AGY_CLI_FORCE_FILE_TOKEN_STORAGE';
+function addCodexEntry(x) {
+  const home = localPath(x.home);
+  if (!home) throw new Error('Codex 帳號 ' + x.id + ' 沒寫 home');
+  return register('codex', { ...CODEX_BASE, deviceAuth: true, ...x, label: String(x.label || x.id), codexHome: home, extra: true }, { CODEX_HOME: home });
+}
+function addGeminiEntry(x) {
+  const home = localPath(x.home);
+  if (!home) throw new Error('Gemini 帳號 ' + x.id + ' 沒寫 home');
+  const e = register('gemini', { ...GEMINI_BASE, mcpConfigFile: undefined, settingsFile: undefined, loginFile: undefined, ...x,
+    label: String(x.label || x.id), ghome: home, extra: true }, { HOME: home, [GEM_FILE_TOKEN]: '1' });
+  e.brain = path.join(home, '.gemini', 'antigravity-cli', 'brain');
+  return e;
+}
+for (const x of Array.isArray(_cxMore) ? _cxMore : []) addCodexEntry(x);
+for (const x of Array.isArray(_gmMore) ? _gmMore : []) addGeminiEntry(x);
+const ofKind = k => Object.values(ACCOUNTS).filter(a => a.provider === k);
+const codexHomeOf = a => a?.codexHome || CODEX_HOME;
+const gemBase = a => a?.ghome || HOME; // Gemini 帳號的「家目錄」：第一個帳號＝真的家目錄
+const gemBrain = a => a?.brain || GBRAIN;
+const GEMINI_MCP_OF = a => a?.ghome ? path.join(a.ghome, '.gemini', 'config', 'mcp_config.json') : localPath(GEMINI.mcpConfigFile || '~/.gemini/config/mcp_config.json');
+const gemSettingsOf = a => a?.ghome ? path.join(a.ghome, '.gemini', 'antigravity-cli', 'settings.json') : localPath(GEMINI.settingsFile || '~/.gemini/antigravity-cli/settings.json');
 function available(a) {
   if (!a || a.enabled === false) return false;
   return a.provider === 'claude' ? !!a.cmd || usableDir(a.cfg) : !!a.cmd;
@@ -345,6 +372,11 @@ async function lastModel(file) {
 }
 // 思考深度（/effort）。Claude 存檔每則 assistant 頂層有 "effort":"high"（也有 perTurnEffort）；從最後往前找第一個
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// 自動壓縮設定（Claude）
+// 壓縮時機（窗口）：在對話裡打 /autocompact <值>，正在跑的對話馬上吃到；CLI 自己存進 settings.json 的 modelSettings.<模型>.autoCompactWindow（這個帳號、這個模型的所有對話）
+// 開／關：settings.json 頂層 autoCompactEnabled（CLI 只有 /config 能切、沒有指令），伺服器直接合併寫入；正在跑的對話也馬上吃到
+// 只能在開對話時單獨設（--autocompact、DISABLE_AUTO_COMPACT），開著的對話沒辦法只改自己 → 畫面寫清楚會套用到哪些帳號
+const COMPACT_WINDOWS = ['auto', '200k', '350k', '500k', '1m'];
 async function lastEffort(file) {
   let text = '';
   try { text = await cachedTail(file, 512 * 1024); } catch { return ''; }
@@ -571,11 +603,37 @@ async function psWithStart() {
     return m ? [{ pid: m[1], start: Date.parse(m[2]), cmd: m[3] }] : [];
   });
 }
+// 程序的環境變數（只讀得到自己開的程序）：多帳號時用 CODEX_HOME／HOME 分出是哪個帳號開的
+async function procEnv(pids, keys) {
+  const out = new Map();
+  if (!pids.length) return out;
+  const pick = (text, k) => (text.match(new RegExp('(?:^|[\\s\\0])' + k + '=(.*?)(?=\\s[A-Za-z_][A-Za-z0-9_]*=|\\0|$)')) || [])[1];
+  if (process.platform === 'linux') {
+    for (const pid of pids) { try { const t = await fsp.readFile(`/proc/${pid}/environ`, 'utf8'); out.set(+pid, Object.fromEntries(keys.map(k => [k, pick(t, k)]).filter(x => x[1] !== undefined))); } catch { } }
+    return out;
+  }
+  try {
+    const { stdout } = await run('ps', ['-E', '-ww', '-o', 'pid=,command=', '-p', pids.join(',')], { maxBuffer: 16e6, ...CENV });
+    for (const line of stdout.split('\n')) {
+      const m = line.match(/^\s*(\d+)\s(.*)$/);
+      if (m) out.set(+m[1], Object.fromEntries(keys.map(k => [k, pick(m[2], k)]).filter(x => x[1] !== undefined)));
+    }
+  } catch { }
+  return out;
+}
+const underDir = (f, dir) => !!dir && (f === dir || f.startsWith(dir + path.sep));
+// 這個程序是哪個帳號開的：環境變數指到哪個帳號的資料夾；讀不到就算第一個帳號
+function acctOfEnv(list, env, key, homeOf) {
+  const v = env?.[key];
+  if (v) for (const a of list) if (a.extra && path.resolve(v) === path.resolve(homeOf(a))) return a;
+  return list.find(a => !a.extra) || list[0];
+}
 async function codexEntries(panes, kids, ps = psWithStart) {
-  if (!available(CODEX) || !panes.length) return [];
+  const accts = ofKind('codex').filter(available);
+  if (!accts.length || !panes.length) return [];
   const tui = new Map(), daemons = [];
   for (const p of await ps()) {
-    if (!cliProcess(p.cmd, CODEX, 'codex')) continue;
+    if (!accts.some(a => cliProcess(p.cmd, a, 'codex'))) continue;
     if (/app-server/.test(p.cmd)) { daemons.push(p.pid); continue; }
     if (!/\sexec(\s|$)/.test(p.cmd)) tui.set(+p.pid, p.start);
   }
@@ -584,34 +642,41 @@ async function codexEntries(panes, kids, ps = psWithStart) {
     for (const d of descendants(kids, p.pid)) if (tui.has(d)) { procs.push({ pid: d, start: tui.get(d), t: p }); break; }
   }
   if (!procs.length) return [];
+  // 存檔在哪個帳號的 sessions 底下＝哪個帳號的對話
+  const roots = await Promise.all(accts.map(async a => {
+    const r = path.join(codexHomeOf(a), 'sessions');
+    return { a, root: r, real: await fsp.realpath(r).catch(() => '') };
+  }));
   let threads = [];
   if (daemons.length) {
     try {
       const { stdout: lo } = await run('lsof', ['-p', daemons.join(','), '-Fn'], { maxBuffer: 8e6, ...CENV });
       const files = [...new Set([...lo.matchAll(/^n(.*\/rollout-[^\n]*\.jsonl)$/gm)].map(m => unLsof(m[1])))];
-      const root = path.join(CODEX_HOME, 'sessions') + path.sep;
-      const realRoot = await fsp.realpath(path.join(CODEX_HOME, 'sessions')).catch(() => '');
       for (const f of files) {
-        if (!f.startsWith(root) && (!realRoot || !f.startsWith(realRoot + path.sep))) continue;
+        const own = roots.find(r => underDir(f, r.root) || underDir(f, r.real));
+        if (!own) continue;
         const m = await rolloutMeta(f);
-        if (m && m.originator === 'codex-tui') threads.push({ ...m, file: f });
+        if (m && m.originator === 'codex-tui') threads.push({ ...m, file: f, acct: own.a.id });
       }
     } catch { }
   }
-  for (const p of procs) p.cwd = await procCwd(p.pid);
+  const envs = accts.length > 1 ? await procEnv(procs.map(p => p.pid), ['CODEX_HOME']) : new Map();
+  for (const p of procs) { p.cwd = await procCwd(p.pid); p.a = acctOfEnv(accts, envs.get(p.pid), 'CODEX_HOME', codexHomeOf); }
   procs.sort((a, b) => a.start - b.start);
   const out = [];
   for (const [i, p] of procs.entries()) {
+    const mine = threads.filter(th => th.acct === p.a.id);
     const rid = resumedCodex.get(p.t.sess);
     if (rid) {
-      if (!rolloutPathCache.has(rid)) rolloutPathCache.set(rid, await findRollout(rid));
-      const f = rolloutPathCache.get(rid);
-      const later = threads.filter(th => th.cwd === p.cwd && th.ts >= p.start - 5000 && th.id !== rid).sort((a, b) => b.ts - a.ts)[0];
+      const ck = p.a.id + ':' + rid;
+      if (!rolloutPathCache.has(ck)) rolloutPathCache.set(ck, await findRollout(rid, p.a));
+      const f = rolloutPathCache.get(ck);
+      const later = mine.filter(th => th.cwd === p.cwd && th.ts >= p.start - 5000 && th.id !== rid).sort((a, b) => b.ts - a.ts)[0];
       if (later) { out.push({ ...p, thread: later }); continue; } // 重開後又開了新對話（/new）
       if (f) { out.push({ ...p, thread: { id: rid, file: f, cwd: p.cwd, ts: p.start } }); continue; }
     }
-    const next = procs.slice(i + 1).find(q => q.cwd === p.cwd);
-    const cand = threads.filter(th => th.cwd === p.cwd && th.ts >= p.start - 5000 && (!next || th.ts < next.start - 5000)).sort((a, b) => b.ts - a.ts)[0];
+    const next = procs.slice(i + 1).find(q => q.cwd === p.cwd && q.a === p.a);
+    const cand = mine.filter(th => th.cwd === p.cwd && th.ts >= p.start - 5000 && (!next || th.ts < next.start - 5000)).sort((a, b) => b.ts - a.ts)[0];
     out.push({ ...p, thread: cand || null });
   }
   return out;
@@ -628,7 +693,7 @@ async function codexList(panes, kids, ps) {
     // 存檔沒記到錯誤、畫面上有「■ …」：最後一句還是你講的（或還沒對話）時才用畫面那句
     if (!busy && (!lastTalk || lastTalk.r === 'me')) { const et = codexScreenErr(await capture(e.t, 40)); if (et) lastTalk = { r: 'ai', t: et, err: /額度/.test(et) ? 'quota' : 'error' }; }
     return {
-      [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${X}:${e.thread.id}` : `${X}:new-${e.pid}`, acct: X, kind: 'codex', acctLabel: CODEX.label,
+      [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${e.a.id}:${e.thread.id}` : `${e.a.id}:new-${e.pid}`, acct: e.a.id, kind: 'codex', acctLabel: e.a.label,
       title: firstLine(items) || 'Codex 新對話',
       section,
       status: WAIT_RE.test(scr) ? 'wait' : busy ? 'busy' : 'idle', canType: true, where: '終端機',
@@ -650,7 +715,7 @@ function gQuota(scr) {
   return `Gemini 額度用完了，這句沒送出去。約 ${h >= 24 ? Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小時' : h + ' 小時 ' + m[2] + ' 分'}後重置。`;
 } // Gemini 在想時最下面那行；Claude 的權限框是大寫 Esc，不會撞
 const resumedGemini = new Map(); // tmux 視窗名 -> 重開的對話編號
-const gTrans = id => path.join(GBRAIN, id, '.system_generated', 'logs', 'transcript.jsonl');
+const gTrans = (id, a) => path.join(gemBrain(a), id, '.system_generated', 'logs', 'transcript.jsonl');
 function gClean(c) {
   const m = String(c || '').match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/);
   if (m) return m[1].trim();
@@ -685,33 +750,38 @@ function parseGemini(text) {
   return items;
 }
 const geminiMessages = cachedItems('G', parseGemini);
-async function gBrains(since) {
-  const out = [];
-  for (const id of await fsp.readdir(GBRAIN).catch(() => [])) {
+// 一個 Gemini 帳號的對話資料夾（a 沒給＝第一個帳號）
+async function gBrains(since, a = GEMINI) {
+  const out = [], dir = gemBrain(a);
+  for (const id of await fsp.readdir(dir).catch(() => [])) {
     if (!sessionId.test(id)) continue;
-    let st; try { st = await fsp.stat(path.join(GBRAIN, id)); } catch { continue; }
+    let st; try { st = await fsp.stat(path.join(dir, id)); } catch { continue; }
     if (st.birthtimeMs < since) continue;
-    if (!fs.existsSync(gTrans(id))) continue;
-    out.push({ id, born: st.birthtimeMs, file: gTrans(id) });
+    if (!fs.existsSync(gTrans(id, a))) continue;
+    out.push({ id, born: st.birthtimeMs, file: gTrans(id, a), acct: a.id });
   }
   return out;
 }
 async function geminiEntries(panes, kids, ps = psWithStart) {
-  if (!available(GEMINI) || !panes.length) return [];
+  const accts = ofKind('gemini').filter(available);
+  if (!accts.length || !panes.length) return [];
   const agy = new Map();
-  for (const p of await ps()) if (cliProcess(p.cmd, GEMINI, 'agy')) agy.set(+p.pid, p.start);
+  for (const p of await ps()) if (accts.some(a => cliProcess(p.cmd, a, 'agy'))) agy.set(+p.pid, p.start);
   const procs = [];
   for (const p of panes) for (const d of descendants(kids, p.pid)) if (agy.has(d)) { procs.push({ pid: d, start: agy.get(d), t: p }); break; }
   if (!procs.length) return [];
   procs.sort((a, b) => a.start - b.start);
-  const brains = await gBrains(procs[0].start - 5000);
-  for (const p of procs) p.cwd = await procCwd(p.pid);
+  // 哪個帳號開的：看程序的 HOME（第二個以後的帳號 HOME 是自己的資料夾）
+  const envs = accts.length > 1 ? await procEnv(procs.map(p => p.pid), ['HOME']) : new Map();
+  for (const p of procs) { p.cwd = await procCwd(p.pid); p.a = acctOfEnv(accts, envs.get(p.pid), 'HOME', gemBase); }
+  const brains = new Map();
+  for (const a of new Set(procs.map(p => p.a))) brains.set(a, await gBrains(procs.find(p => p.a === a).start - 5000, a));
   return procs.map((p, i) => {
-    const next = procs[i + 1];
-    const cand = brains.filter(b => b.born >= p.start - 2000 && (!next || b.born < next.start - 2000)).sort((a, b) => b.born - a.born)[0];
+    const next = procs.slice(i + 1).find(q => q.a === p.a);
+    const cand = brains.get(p.a).filter(b => b.born >= p.start - 2000 && (!next || b.born < next.start - 2000)).sort((a, b) => b.born - a.born)[0];
     if (cand) return { ...p, thread: cand };
     const rid = resumedGemini.get(p.t.sess);
-    if (rid && fs.existsSync(gTrans(rid))) return { ...p, thread: { id: rid, file: gTrans(rid) } };
+    if (rid && fs.existsSync(gTrans(rid, p.a))) return { ...p, thread: { id: rid, file: gTrans(rid, p.a) } };
     return { ...p, thread: null };
   });
 }
@@ -725,7 +795,7 @@ async function geminiList(panes, kids, ps) {
     // 額度用完的字只在最後一句是使用者說的（或還沒對話）時才用得到，才多抓一次畫面
     const qt = !lastTalk || lastTalk.r === 'me' ? gQuota(await capture(e.t, 40)) : '';
     const row = {
-      [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${G}:${e.thread.id}` : `${G}:new-${e.pid}`, acct: G, kind: 'gemini', acctLabel: GEMINI.label,
+      [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${e.a.id}:${e.thread.id}` : `${e.a.id}:new-${e.pid}`, acct: e.a.id, kind: 'gemini', acctLabel: e.a.label,
       title: firstLine(items) || 'Gemini 新對話',
       section: sectionOf(e.cwd), canType: true, where: '終端機',
       mtime: e.thread ? (await fsp.stat(e.thread.file)).mtimeMs : e.start,
@@ -925,9 +995,9 @@ async function claudeResumeTargets(source, sid, cwd) {
   const preferred = CFG.history?.defaultResumeAccount || source;
   return ids.filter(Boolean).sort((a, b) => Number(b === preferred) - Number(a === preferred));
 }
-async function findRollout(id) {
+async function findRollout(id, a = CODEX) {
   if (!sessionId.test(id)) return null;
-  try { const { stdout } = await run('find', [path.join(CODEX_HOME, 'sessions'), '-name', `rollout-*${id}.jsonl`], { timeout: 5000 }); return stdout.split('\n')[0] || null; } catch { return null; }
+  try { const { stdout } = await run('find', [path.join(codexHomeOf(a), 'sessions'), '-name', `rollout-*${id}.jsonl`], { timeout: 5000 }); return stdout.split('\n')[0] || null; } catch { return null; }
 }
 // key -> {acct, j, tmux}
 // 送字進對話：Claude 忙的時候也直接送，它會在做事中途讀到；Codex、Gemini 照舊排隊
@@ -1018,16 +1088,17 @@ async function findSession(key) {
   const [acct, sid] = String(key).split(':');
   if (!available(ACCOUNTS[acct])) return null;
   if (sid?.startsWith('schedule-')) return findScheduledSession(key);
-  if (acct === X || acct === G) {
-    const gem = acct === G, flag = gem ? { gemini: true } : { codex: true };
+  const ac = ACCOUNTS[acct];
+  if (ac.provider === 'codex' || ac.provider === 'gemini') {
+    const gem = ac.provider === 'gemini', flag = gem ? { gemini: true } : { codex: true };
     const [panes, kids] = await Promise.all([tmuxPanes(), psChildren()]);
     // new-<pid>：存檔還沒出現時的代號；存檔出現後照 pid 還找得到（排隊中的字才不會因為代號換了就丟掉）
-    const e = (await (gem ? geminiEntries : codexEntries)(panes, kids)).find(e => (e.thread ? e.thread.id : 'new-' + e.pid) === sid || 'new-' + e.pid === sid);
+    const e = (await (gem ? geminiEntries : codexEntries)(panes, kids)).find(e => e.a === ac && ((e.thread ? e.thread.id : 'new-' + e.pid) === sid || 'new-' + e.pid === sid));
     if (e) return { acct, sid, ...flag, file: e.thread?.file || null, t: e.t, j: { status: 'live' } };
     // 已經關掉的：找存檔只讀
-    if (!gem) return { acct, sid, codex: true, file: await findRollout(sid), t: null, j: null };
+    if (!gem) return { acct, sid, codex: true, file: await findRollout(sid, ac), t: null, j: null };
     if (!sessionId.test(sid || '')) return null;
-    return { acct, sid, gemini: true, file: fs.existsSync(gTrans(sid)) ? gTrans(sid) : null, t: null, j: null };
+    return { acct, sid, gemini: true, file: fs.existsSync(gTrans(sid, ac)) ? gTrans(sid, ac) : null, t: null, j: null };
   }
   if (!ACCTS[acct] || !sessionId.test(sid || '')) return null;
   const hit = (await claudeSessionFiles(true, [acct])).filter(({ j }) => j.sessionId === sid).pop()?.j;
@@ -1102,8 +1173,9 @@ async function oldSessions(liveKeys) {
       resumeAccounts: await claudeResumeTargets(o.acct, o.sid, cwd) });
   }
   // Codex：7 天內在終端機聊過的
-  if (available(CODEX)) try {
-    const { stdout } = await run('find', [path.join(CODEX_HOME, 'sessions'), '-name', 'rollout-*.jsonl', '-mtime', '-7'], { timeout: 5000 });
+  // 多帳號：每個 Codex 帳號各找自己的 sessions，代號前綴＝那個帳號
+  for (const CX of ofKind('codex').filter(available)) try {
+    const { stdout } = await run('find', [path.join(codexHomeOf(CX), 'sessions'), '-name', 'rollout-*.jsonl', '-mtime', '-7'], { timeout: 5000 });
     const fsx = stdout.split('\n').filter(Boolean);
     const metas = [];
     for (const f of fsx) { const m = await rolloutMeta(f); if (m && m.originator === 'codex-tui') metas.push({ ...m, file: f, mtime: (await fsp.stat(f)).mtimeMs }); }
@@ -1113,20 +1185,20 @@ async function oldSessions(liveKeys) {
       const me = items.find(i => i.r === 'me'); if (!me) continue;
       const last = [...items].reverse().find(i => i.r === 'ai');
       const section = sectionOf(m.cwd);
-      rows.push({ key: `${X}:${m.id}`, kind: 'codex', entry: 'cli', title: me.t.replace(/\s+/g, ' ').slice(0, 40), cwd: m.cwd, section, mtime: m.mtime, resumeAccounts: canLaunch(CODEX) && usableDir(m.cwd) ? [X] : [], last: last ? last.t.replace(/\s+/g, ' ').slice(0, 60) : '', ...(last?.err && last === items[items.length - 1] ? { err: last.err } : {}) });
+      rows.push({ key: `${CX.id}:${m.id}`, acct: CX.id, acctLabel: CX.label, kind: 'codex', entry: 'cli', title: me.t.replace(/\s+/g, ' ').slice(0, 40), cwd: m.cwd, section, mtime: m.mtime, resumeAccounts: canLaunch(CX) && usableDir(m.cwd) ? [CX.id] : [], last: last ? last.t.replace(/\s+/g, ' ').slice(0, 60) : '', ...(last?.err && last === items[items.length - 1] ? { err: last.err } : {}) });
     }
   } catch { }
   // Gemini 存檔缺工作目錄，續接使用設定的工作目錄。
-  if (available(GEMINI)) try {
+  for (const GM of ofKind('gemini').filter(available)) try {
     const gs = [];
-    for (const g of await gBrains(0)) { const st = await fsp.stat(g.file).catch(() => null); if (st && st.mtimeMs >= cut) gs.push({ ...g, mtime: st.mtimeMs }); }
+    for (const g of await gBrains(0, GM)) { const st = await fsp.stat(g.file).catch(() => null); if (st && st.mtimeMs >= cut) gs.push({ ...g, mtime: st.mtimeMs }); }
     gs.sort((a, b) => b.mtime - a.mtime);
     for (const g of gs.slice(0, 20)) {
       const items = await geminiMessages(g.file, 300 * 1024).catch(() => []);
       const me = items.find(i => i.r === 'me'); if (!me || hasPrefix(me.t, CFG.history?.geminiSkipPrefixes) || (CFG.history?.geminiSkipContains || []).some(x => me.t.slice(0, 40).includes(x))) continue;
       const last = [...items].reverse().find(i => i.r === 'ai');
-      const cwd = localPath(GEMINI.resumeCwd) || defaultWorkspace()?.path;
-      rows.push({ key: `${G}:${g.id}`, kind: 'gemini', entry: 'cli', title: me.t.replace(/\s+/g, ' ').slice(0, 40), cwd, section: '', mtime: g.mtime, resumeAccounts: canLaunch(GEMINI) && usableDir(cwd) ? [G] : [], last: last ? last.t.replace(/\s+/g, ' ').slice(0, 60) : '' });
+      const cwd = localPath(GM.resumeCwd) || defaultWorkspace()?.path;
+      rows.push({ key: `${GM.id}:${g.id}`, acct: GM.id, acctLabel: GM.label, kind: 'gemini', entry: 'cli', title: me.t.replace(/\s+/g, ' ').slice(0, 40), cwd, section: '', mtime: g.mtime, resumeAccounts: canLaunch(GM) && usableDir(cwd) ? [GM.id] : [], last: last ? last.t.replace(/\s+/g, ' ').slice(0, 60) : '' });
     }
   } catch { }
   rows.sort((a, b) => b.mtime - a.mtime);
@@ -1298,6 +1370,8 @@ async function launchPane(a, name, cwd, args, options = {}) {
   if (!canLaunch(a)) throw new Error('這個帳號或 tmux 目前不能啟動');
   if (!usableDir(cwd)) throw new Error('讀不到這個工作目錄：' + (cwd || '尚未設定'));
   ensureComputerUse(a, cwd);
+  if (a.provider === 'gemini' && a.ghome) { fs.mkdirSync(a.ghome, { recursive: true, mode: 0o700 }); gemLinkHome(a.ghome); } // 真家目錄新加的項目補連過去
+  if (a.provider === 'codex' && a.extra) fs.mkdirSync(codexHomeOf(a), { recursive: true, mode: 0o700 });
   if (!options.argv && !options.login) args = withUnifyPerm(a, args);
   const argv = options.argv || [a.cmd, ...a.args, ...chromeArgs(a, args), ...args];
   const launchEnv = { ...inheritedIdentity(), ...a.env, ...options.env, BRIDGE_PORT: String(PORT), BRIDGE_CONFIG: CONFIG_FILE,
@@ -1411,16 +1485,16 @@ async function newTask(acct, section, text, opt = {}) {
         await sleep(1000);
         try { await run(TMUX, ['-S', t.sock, 'has-session', '-t', name]); } catch { throw new Error("can't find session"); }
         // Codex 一開就跳更新提示：自動按 Esc 跳過（不選 Update），不算在問人
-        if (acct === X && await skipCodexUpdate(t)) { pending.set(name, { state: '跳過 Codex 更新提示', at: Date.now() }); continue; }
+        if (a.provider === 'codex' && await skipCodexUpdate(t)) { pending.set(name, { state: '跳過 Codex 更新提示', at: Date.now() }); continue; }
         const scr0 = await capture(t, 30);
         // 在問人（信任資料夾、要不要允許…）：網頁卡片上直接看畫面、按選項；等人按的時間不算逾時（最多等 30 分鐘）
         const askNow = /trust|信任/i.test(scr0) || WAIT_RE.test(scr0.split('\n').slice(-16).join('\n'));
-        if (askNow && !(acct !== X && acct !== G && /Esc to close/i.test(scr0) && !/trust|信任/i.test(scr0))) {
+        if (askNow && !(a.provider === 'claude' && /Esc to close/i.test(scr0) && !/trust|信任/i.test(scr0))) {
           if (asking < 1800) asking++;
           pending.set(name, { state: /trust|信任/i.test(scr0) ? '在問要不要信任這個資料夾，按「看畫面」選' : '在問你一件事，按「看畫面」回答', ask: true, at: Date.now() });
           continue;
         }
-        if (acct === X || acct === G) {
+        if (a.provider !== 'claude') {
           if (i >= 3 && taskPromptReady(a, scr0)) {
             await sleep(800);
             if (text) await paste(t, text);
@@ -1582,8 +1656,44 @@ function checkWaking() {
 }
 function acctLoggedIn(a) {
   if (a.provider === 'claude') return !a.loginFile || jsonHas(a.loginFile, 'oauthAccount');
-  if (a.provider === 'codex') return fs.existsSync(path.join(CODEX_HOME, 'auth.json'));
-  return fs.existsSync(localPath(GEMINI.loginFile || '~/.gemini/oauth_creds.json'));
+  return otherLoggedIn(a);
+}
+// Codex、Gemini 有沒有登入：Codex 看自己 CODEX_HOME 的 auth.json；第一個 Gemini 看登入檔；
+// 第二個以後的 Gemini 權杖存在它自己的資料夾（檔名 agy 沒公開）→ 跑 agy usage 看（有快取，背景跑，不卡畫面）
+function otherLoggedIn(a) {
+  if (a.provider === 'codex') return fs.existsSync(path.join(codexHomeOf(a), 'auth.json'));
+  if (!a.ghome) return fs.existsSync(localPath(GEMINI.loginFile || '~/.gemini/oauth_creds.json'));
+  const c = GEM_USAGE.get(a.id);
+  if (!c?.at || Date.now() - c.at > (c.ok ? 5 * 60e3 : GEM_RECHECK())) agyUsage(a).catch(() => {});
+  return !!c?.ok;
+}
+// agy usage：「Gemini Models	Weekly Limit Remaining	77%	<重置時間>」；沒登入會說 Please sign in
+const GEM_USAGE = new Map(); // 帳號 id -> { at, ok, data }
+const GEM_RECHECK = () => (Number(CFG.gemini.loginCheckSeconds) || 30) * 1000; // 還沒登入的多久再看一次
+const GEM_RUNNING = new Map();
+function agyBin(a) {
+  return executable(a.agyCommand) || (path.basename(a.cmd || '') === 'agy' ? a.cmd : null) || executable('agy') || executable('~/.local/bin/agy');
+}
+function agyUsage(a, maxAge = 5 * 60e3) {
+  const c = GEM_USAGE.get(a.id);
+  if (c?.at && Date.now() - c.at < (c.ok ? maxAge : Math.min(maxAge, GEM_RECHECK()))) return Promise.resolve(c); // 還沒登入的 30 秒就再看一次（剛登好要快點變）
+  if (GEM_RUNNING.has(a.id)) return GEM_RUNNING.get(a.id);
+  const p = (async () => {
+    const bin = agyBin(a);
+    if (!bin) return { at: Date.now(), ok: false, data: null };
+    const env = { ...process.env, ...a.env };
+    for (const k of Object.keys(env)) if (env[k] === null) delete env[k];
+    let text = '';
+    try { const r = await run(bin, ['usage'], { env, cwd: gemBase(a), timeout: 20000, maxBuffer: 1e6 }); text = r.stdout + '\n' + r.stderr; }
+    catch (e) { text = String(e.stdout || '') + '\n' + String(e.stderr || ''); }
+    const m = text.match(/Weekly Limit Remaining\s+(\d+(?:\.\d+)?)%\s*(\S*)/i);
+    const v = m ? { at: Date.now(), ok: true, data: { limits: [{ kind: 'seven_day', percentUsed: 100 - Number(m[1]), resetsAt: m[2] && !isNaN(Date.parse(m[2])) ? new Date(m[2]).toISOString() : null }], at: new Date().toISOString() } }
+      : { at: Date.now(), ok: !/sign in|log ?in|not signed|unauthenticated/i.test(text) && !!GEM_USAGE.get(a.id)?.ok, data: null };
+    GEM_USAGE.set(a.id, v);
+    return v;
+  })().finally(() => GEM_RUNNING.delete(a.id));
+  GEM_RUNNING.set(a.id, p);
+  return p;
 }
 // 叫不醒的原因（空字串＝可以叫）
 async function sleepWhy(e) {
@@ -1863,9 +1973,9 @@ function jsonHas(file, key) {
 }
 function cliStatus() {
   return Object.values(ACCOUNTS).filter(available).map(a => {
-    const loggedIn = a.provider === 'claude' ? jsonHas(a.loginFile, 'oauthAccount')
-      : fs.existsSync(a.provider === 'codex' ? path.join(CODEX_HOME, 'auth.json') : localPath(GEMINI.loginFile || '~/.gemini/oauth_creds.json'));
-    return { id: a.id, label: a.label, kind: a.provider, installed: !!a.cmd, loggedIn, phoneOK: canLaunch(a) && a.provider !== 'codex', localOK: canLaunch(a) };
+    const loggedIn = a.provider === 'claude' ? jsonHas(a.loginFile, 'oauthAccount') : otherLoggedIn(a);
+    return { id: a.id, label: a.label, kind: a.provider, installed: !!a.cmd, loggedIn, phoneOK: canLaunch(a) && (a.provider !== 'codex' || !!a.deviceAuth), localOK: canLaunch(a),
+      ...(a.extra ? { extra: true, dir: tildify(a.codexHome || a.ghome) } : {}) };
   });
 }
 // ---------- 共用 Chrome（Playwright 擴充）----------
@@ -1874,10 +1984,106 @@ const PW_EXT_ID = 'mmlmfjhmonkocbjadbfplnigmagldckm';
 const CHROME_DATA = process.platform === 'darwin' ? path.join(HOME, 'Library/Application Support/Google/Chrome') : path.join(HOME, '.config/google-chrome');
 function sharedCfg() {
   const sc = { enabled: false, profile: 'Default', name: 'shared-chrome', token: '', tokenFile: '', off: [], replace: {}, ...(CFG.browser?.shared || {}) };
-  if (!sc.token && sc.tokenFile) sc.token = readOptional(localPath(sc.tokenFile)).trim();
+  sc.tokenPath = sc.tokenFile ? localPath(sc.tokenFile) : path.join(DATA, 'playwright-token');
+  sc.fixedToken = !!sc.token; // 設定檔直接寫死的不由按鈕管
+  if (!sc.token) sc.token = readOptional(sc.tokenPath).trim();
   return sc;
 }
-const chromeProfileName = dir => readJSON(path.join(CHROME_DATA, 'Local State')).profile?.info_cache?.[dir]?.name || dir;
+// ---------- 免確認通行碼：程式自己從 Chrome 讀 Playwright 擴充的通行碼（不用使用者去 manage 頁複製）----------
+// 擴充把通行碼放在自己的 localStorage「auth-token」；Chrome 存成 LevelDB（Local Storage/leveldb）。下面是只讀的極簡 LevelDB 讀法（含 snappy 解壓），只用 Node 內建。
+// 通行碼不印到畫面、紀錄、回應；存檔只有本人讀得到（0600）。
+function ldbVarint(b, o) { let r = 0, s = 0, c; do { c = b[o++]; r += (c & 0x7f) * 2 ** s; s += 7; } while (c & 0x80); return [r, o]; }
+function ldbSnappy(src) {
+  let [len, i] = ldbVarint(src, 0); const out = Buffer.alloc(len); let o = 0;
+  while (i < src.length) {
+    const t = src[i++], k = t & 3;
+    if (k === 0) {
+      let n = t >> 2;
+      if (n >= 60) { const w = n - 59; n = 0; for (let j = 0; j < w; j++) n |= src[i++] << (8 * j); }
+      n += 1; src.copy(out, o, i, i + n); i += n; o += n;
+    } else {
+      let n, off;
+      if (k === 1) { n = ((t >> 2) & 7) + 4; off = ((t >> 5) << 8) | src[i++]; }
+      else if (k === 2) { n = (t >> 2) + 1; off = src[i] | (src[i + 1] << 8); i += 2; }
+      else { n = (t >> 2) + 1; off = src.readUInt32LE(i); i += 4; }
+      for (let j = 0; j < n; j++, o++) out[o] = out[o - off];
+    }
+  }
+  return out;
+}
+function* ldbBlock(blk) {
+  const n = blk.readUInt32LE(blk.length - 4), end = blk.length - 4 - 4 * n;
+  let o = 0, key = Buffer.alloc(0);
+  while (o < end) {
+    let sh, ns, vl; [sh, o] = ldbVarint(blk, o); [ns, o] = ldbVarint(blk, o); [vl, o] = ldbVarint(blk, o);
+    key = Buffer.concat([key.subarray(0, sh), blk.subarray(o, o + ns)]); o += ns;
+    yield [key, blk.subarray(o, o + vl)]; o += vl;
+  }
+}
+function* ldbTable(buf) {
+  const rd = (off, size) => buf[off + size] === 1 ? ldbSnappy(buf.subarray(off, off + size)) : buf.subarray(off, off + size);
+  const foot = buf.subarray(buf.length - 48); let p = 0, x, io, is; [x, p] = ldbVarint(foot, p); [x, p] = ldbVarint(foot, p); [io, p] = ldbVarint(foot, p); [is, p] = ldbVarint(foot, p);
+  for (const [, h] of ldbBlock(rd(io, is))) {
+    let q = 0, bo, bs; [bo, q] = ldbVarint(h, q); [bs, q] = ldbVarint(h, q);
+    for (const [ik, v] of ldbBlock(rd(bo, bs))) {
+      const tr = ik.subarray(ik.length - 8);
+      yield { key: ik.subarray(0, ik.length - 8), seq: Number(tr.readBigUInt64LE() >> 8n), del: tr[0] === 0, val: v };
+    }
+  }
+}
+function* ldbLog(buf) {
+  let o = 0, parts = [];
+  while (o + 7 <= buf.length) {
+    const left = 32768 - (o % 32768);
+    if (left < 7) { o += left; continue; }
+    const len = buf.readUInt16LE(o + 4), type = buf[o + 6];
+    if (type === 0 && len === 0) { o += left; continue; }
+    const data = buf.subarray(o + 7, o + 7 + len); o += 7 + len;
+    if (type === 1 || type === 2) parts = [data]; else parts.push(data);
+    if (type !== 1 && type !== 4) continue;
+    const b = Buffer.concat(parts); parts = [];
+    if (b.length < 12) continue;
+    let seq = Number(b.readBigUInt64LE(0)), q = 12;
+    for (let c = 0, cnt = b.readUInt32LE(8); c < cnt && q < b.length; c++, seq++) {
+      const t = b[q++]; let kl, vl; [kl, q] = ldbVarint(b, q); const key = b.subarray(q, q + kl); q += kl;
+      if (t === 1) { [vl, q] = ldbVarint(b, q); yield { key, seq, del: false, val: b.subarray(q, q + vl) }; q += vl; }
+      else yield { key, seq, del: true, val: null };
+    }
+  }
+}
+function chromeExtStorage(profile, extId, name) {
+  const dir = path.join(CHROME_DATA, profile, 'Local Storage', 'leveldb');
+  const want = Buffer.from(`_chrome-extension://${extId}\u0000\u0001${name}`, 'latin1');
+  let best = null, files = [];
+  try { files = fs.readdirSync(dir); } catch { return null; }
+  for (const f of files) {
+    if (!/\.(ldb|log)$/.test(f)) continue;
+    try { const buf = fs.readFileSync(path.join(dir, f)); for (const e of (f.endsWith('.ldb') ? ldbTable(buf) : ldbLog(buf))) if (e.key.equals(want) && (!best || e.seq > best.seq)) best = e; }
+    catch { /* 寫到一半或壞檔：略過這份 */ }
+  }
+  if (!best || best.del || !best.val?.length) return null;
+  return best.val[0] === 1 ? best.val.subarray(1).toString('latin1') : best.val.subarray(1).toString('utf16le');
+}
+const pwChromeToken = () => { const t = chromeExtStorage(sharedCfg().profile, PW_EXT_ID, 'auth-token'); return /^[A-Za-z0-9_-]{20,200}$/.test(t || '') ? t : null; };
+// 打開＝讀通行碼存檔（0600）＋之後每分鐘對一次（使用者在擴充按「重新產生」也會跟上）；關掉＝刪檔。回傳不含通行碼本身。
+function setNoAsk(on) {
+  const sc = sharedCfg();
+  if (sc.fixedToken) return { ok: false, error: '設定檔裡直接寫了通行碼，請改設定檔' };
+  if (!on) { setPref('sharedChromeNoAsk', false); try { fs.unlinkSync(sc.tokenPath); } catch { } return { ok: true }; }
+  const t = pwChromeToken();
+  if (!t) return { ok: false, error: `Chrome「${chromeProfileName(sc.profile)}」裡還沒有通行碼。先讓任一個 AI 用一次 Chrome（在 Chrome 按一次「允許」），再按一次這顆。` };
+  fs.mkdirSync(path.dirname(sc.tokenPath), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(sc.tokenPath + '.tmp', t, { mode: 0o600 }); fs.renameSync(sc.tokenPath + '.tmp', sc.tokenPath); fs.chmodSync(sc.tokenPath, 0o600);
+  setPref('sharedChromeNoAsk', true);
+  return { ok: true };
+}
+function refreshNoAsk() {
+  const sc = sharedCfg();
+  if (sc.fixedToken || !prefs().sharedChromeNoAsk) return;
+  const t = pwChromeToken();
+  if (t && t !== sc.token) setNoAsk(true);
+}
+const chromeProfileName =dir => readJSON(path.join(CHROME_DATA, 'Local State')).profile?.info_cache?.[dir]?.name || dir;
 const sharedReady = () => fs.existsSync(path.join(CHROME_DATA, sharedCfg().profile, 'Extensions', PW_EXT_ID));
 function sharedOn(a) {
   const sc = sharedCfg();
@@ -1892,7 +2098,7 @@ function sharedServer(a) {
 }
 const claudeUserFile = a => a.loginFile;
 function claudeMcp(a) { return readJSON(claudeUserFile(a)).mcpServers || {}; }
-const GEMINI_MCP = () => localPath(GEMINI.mcpConfigFile || '~/.gemini/config/mcp_config.json');
+const GEMINI_MCP = a => GEMINI_MCP_OF(a); // 多帳號：每個 Gemini 帳號自己的工具設定檔
 function tomlSections(text) {
   const out = {};
   let cur = null;
@@ -1923,7 +2129,7 @@ function tomlServer(name, srv) {
   if (env.length) t += `\n[mcp_servers.${name}.env]\n` + env.map(([k, v]) => `${k} = ${tq(v)}`).join('\n') + '\n';
   return t;
 }
-function codexToml() { return readOptional(path.join(CODEX_HOME, 'config.toml')); }
+function codexToml(a) { const f = path.join(codexHomeOf(a), 'config.toml'); return fs.existsSync(f) ? readOptional(f) : ''; } // 新加的帳號還沒有設定檔：當空的，不洗紀錄
 // 每家現在接了哪些工具（照設定檔讀，不用開對話）
 function toolsOf(a) {
   const sc = sharedCfg(), list = [];
@@ -1932,9 +2138,9 @@ function toolsOf(a) {
     const wrapper = readOptional(a.cmd);
     if (a.args.includes('--chrome') || /--chrome\b/.test(wrapper) || chromeArgs(a, []).length) list.push('Claude in Chrome');
   } else if (a.provider === 'codex') {
-    for (const [n, v] of Object.entries(tomlSections(codexToml()))) if (v.enabled) list.push(n);
+    for (const [n, v] of Object.entries(tomlSections(codexToml(a)))) if (v.enabled) list.push(n);
   } else {
-    for (const n of Object.keys(readJSON(GEMINI_MCP()).mcpServers || {})) list.push(n);
+    for (const n of Object.keys(readJSON(GEMINI_MCP(a)).mcpServers || {})) list.push(n);
   }
   return [...new Set(list)].map(n => ({ name: n === sc.name ? '共用 Chrome' : n, shared: n === sc.name }));
 }
@@ -1949,7 +2155,7 @@ function permOf(a, live) {
     return { mode: live || MODE_ZH[base] || base, sandbox: s.sandbox?.enabled ? '終端機有沙盒' : SB_ALL, allow: (set.allow || []).length, deny: (set.deny || []).length };
   }
   if (a.provider === 'codex') {
-    const top = codexToml().split(/\n\s*\[/)[0];
+    const top = codexToml(a).split(/\n\s*\[/)[0];
     const bypass = /--dangerously-bypass|--yolo/.test(argv);
     const ap = flags.match(/(?:^|\s)(?:-a|--ask-for-approval)[ =]([\w-]+)/)?.[1] || top.match(/^\s*approval_policy\s*=\s*"([^"]+)"/m)?.[1] || 'on-request';
     const sb = flags.match(/(?:^|\s)(?:-s|--sandbox)[ =]([\w-]+)/)?.[1] || top.match(/^\s*sandbox_mode\s*=\s*"([^"]+)"/m)?.[1] || 'workspace-write';
@@ -1957,7 +2163,7 @@ function permOf(a, live) {
     const SB = { 'danger-full-access': SB_ALL, 'workspace-write': '只能改工作資料夾', 'read-only': '只能讀' };
     return { mode: bypass ? '全部自動（不問）' : AP[ap] || ap, sandbox: bypass ? SB_ALL : SB[sb] || sb };
   }
-  const set = readJSON(geminiSettingsFile());
+  const set = readJSON(geminiSettingsFile(a));
   const over = flags.match(/--settings[ =](\{[^}]*\})/)?.[1];
   let sandbox = !!set.enableTerminalSandbox;
   if (over) try { const o = JSON.parse(over); if ('enableTerminalSandbox' in o) sandbox = !!o.enableTerminalSandbox; } catch { }
@@ -1980,6 +2186,7 @@ async function syncSharedChrome0() {
   sharedBusy = true;
   const done = [];
   try {
+    try { refreshNoAsk(); } catch { }
     const sc = sharedCfg(), ready = sharedReady();
     for (const a of Object.values(ACCOUNTS).filter(available)) {
       const want = sharedOn(a) && ready, srv = sharedServer(a);
@@ -1995,14 +2202,14 @@ async function syncSharedChrome0() {
           if (cur) await run(bin, ['mcp', 'remove', '-s', 'user', sc.name], { env, timeout: 30000 }).catch(() => {});
           if (want) await run(bin, ['mcp', 'add-json', '-s', 'user', sc.name, JSON.stringify({ type: 'stdio', ...srv })], { env, timeout: 30000 });
         } else if (a.provider === 'codex') {
-          const file = path.join(CODEX_HOME, 'config.toml'), old = codexToml();
+          const file = path.join(codexHomeOf(a), 'config.toml'), old = codexToml(a);
           let text = tomlDrop(old, sc.name);
           if (want) { for (const n of sc.replace?.codex || []) text = tomlDrop(text, n); text = text.replace(/\s*$/, '\n') + tomlServer(sc.name, srv); }
           if (text.trim() === old.trim()) continue;
           await fsp.writeFile(file + '.bak-' + APP_NAME, old, { mode: 0o600 });
           await fsp.writeFile(file + '.tmp', text, { mode: 0o600 }); await fsp.rename(file + '.tmp', file);
         } else {
-          const file = GEMINI_MCP(), old = readJSON(file), j = { ...old, mcpServers: { ...(old.mcpServers || {}) } };
+          const file = GEMINI_MCP(a), old = readJSON(file), j = { ...old, mcpServers: { ...(old.mcpServers || {}) } };
           if (want) j.mcpServers[sc.name] = srv; else delete j.mcpServers[sc.name];
           if (JSON.stringify(j) === JSON.stringify(old)) continue;
           if (fs.existsSync(file)) await fsp.copyFile(file, file + '.bak-' + APP_NAME);
@@ -2024,7 +2231,7 @@ async function syncSharedChrome0() {
 // ・權限：開新對話／叫醒／換家（都走 launchPane）時，替別家帶上跟 base 一樣的權限旗標（已經自己帶權限旗標的不動，例如排程指定的模式）。
 const UNIFY = () => ({ tools: false, perm: false, base: null, skip: [], ...(CFG.unify || {}) });
 const UNIFY_F = path.join(DATA, 'unify.json');
-function geminiSettingsFile() { return localPath(GEMINI.settingsFile || '~/.gemini/antigravity-cli/settings.json'); }
+function geminiSettingsFile(a) { return gemSettingsOf(a); }
 function unifyBase() {
   const id = UNIFY().base || Object.keys(ACCTS)[0], a = ACCOUNTS[id];
   return a && available(a) && a.provider === 'claude' ? a : null;
@@ -2063,7 +2270,7 @@ function unifyPermArgs(a, args = []) {
   const out = [];
   if (!has('--dangerously-skip-permissions', '--mode')) out.push(...(GEM_PERM[mode] || []));
   // 終端機沙盒：只關這一次對話（--settings 不存檔），不改 Gemini 自己的設定檔
-  if (mode !== 'plan' && !has('--settings', '--sandbox') && readJSON(geminiSettingsFile()).enableTerminalSandbox) out.push('--settings', JSON.stringify({ enableTerminalSandbox: false }));
+  if (mode !== 'plan' && !has('--settings', '--sandbox') && readJSON(geminiSettingsFile(a)).enableTerminalSandbox) out.push('--settings', JSON.stringify({ enableTerminalSandbox: false }));
   return out;
 }
 function withUnifyPerm(a, args) {
@@ -2078,8 +2285,8 @@ const SECRET_RE = /token|secret|api[-_]?key|auth|passw|bearer|cookie|credential/
 // 每個帳號現在有的工具（含停用的，避免 Codex 同名表格重複）：名字＋指令／網址
 function toolSigs(a) {
   if (a.provider === 'claude') return Object.entries(claudeMcp(a)).map(([n, v]) => ({ name: n, cmd: v.command || v.url || '' }));
-  if (a.provider === 'codex') return Object.entries(tomlSections(codexToml())).map(([n, v]) => ({ name: n, cmd: v.command || v.url || '' }));
-  return Object.entries(readJSON(GEMINI_MCP()).mcpServers || {}).map(([n, v]) => ({ name: n, cmd: v.command || v.serverUrl || v.url || '' }));
+  if (a.provider === 'codex') return Object.entries(tomlSections(codexToml(a))).map(([n, v]) => ({ name: n, cmd: v.command || v.url || '' }));
+  return Object.entries(readJSON(GEMINI_MCP(a)).mcpServers || {}).map(([n, v]) => ({ name: n, cmd: v.command || v.serverUrl || v.url || '' }));
 }
 const sameTool = (h, n, spec) => canonTool(h.name) === canonTool(n) || (!!h.cmd && h.cmd === (spec.command || spec.url));
 // 拿掉權杖：標頭、環境變數、參數裡像密碼的值都不搬（環境變數的值是檔案路徑的照搬，例：OAuth 用戶端設定檔）
@@ -2131,13 +2338,13 @@ async function writeTools(a, add) {
     return { file, bak };
   }
   if (a.provider === 'codex') {
-    const file = path.join(CODEX_HOME, 'config.toml'), bak = await bakFile(file);
-    const text = codexToml().replace(/\s*$/, '\n') + add.map(([n, , c]) => tomlTool(n, c)).join('');
+    const file = path.join(codexHomeOf(a), 'config.toml'), bak = await bakFile(file);
+    const text = codexToml(a).replace(/\s*$/, '\n') + add.map(([n, , c]) => tomlTool(n, c)).join('');
     await fsp.mkdir(path.dirname(file), { recursive: true });
     await fsp.writeFile(file + '.tmp', text, { mode: 0o600 }); await fsp.rename(file + '.tmp', file);
     return { file, bak };
   }
-  const file = GEMINI_MCP(), bak = await bakFile(file), old = readJSON(file), j = { ...old, mcpServers: { ...(old.mcpServers || {}) } };
+  const file = GEMINI_MCP(a), bak = await bakFile(file), old = readJSON(file), j = { ...old, mcpServers: { ...(old.mcpServers || {}) } };
   for (const [n, , c] of add) j.mcpServers[n] = c.url ? { serverUrl: c.url, ...(Object.keys(c.headers).length ? { headers: c.headers } : {}) }
     : { command: c.command, args: c.args, ...(Object.keys(c.env).length ? { env: c.env } : {}) };
   await fsp.mkdir(path.dirname(file), { recursive: true });
@@ -2389,11 +2596,14 @@ async function chainSegs(key) {
 const loginPanes = new Map();
 async function loginStart(id, local) {
   const a = ACCOUNTS[id];
-  if (!canLaunch(a) || (a.provider === 'codex' && !local)) throw new Error('這個帳號目前無法從網頁登入');
+  if (!canLaunch(a) || (a.provider === 'codex' && !local && !a.deviceAuth)) throw new Error('這個帳號目前無法從網頁登入');
   const name = `${LOGIN_PREFIX}${id}-${crypto.randomBytes(6).toString('hex')}`;
   const command = a.loginCommand ? executable(a.loginCommand) : a.cmd;
   if (!command) throw new Error('找不到登入指令');
-  const loginArgs = a.loginArgs || (a.provider === 'codex' ? [...a.args, 'login'] : a.args);
+  // 多帳號：Codex 第二個以後用 --device-auth（畫面給網址＋代碼，手機也登得了）；Gemini 跑 agy login（帶自己的 HOME、權杖存檔案）
+  const loginArgs = a.loginArgs || (a.provider === 'codex' ? [...a.args, 'login', ...(a.deviceAuth ? ['--device-auth'] : [])]
+    : a.provider === 'gemini' && a.extra ? [...a.args, 'login'] : a.args);
+  if (a.provider === 'gemini') GEM_USAGE.delete(a.id); // 登完要重看
   const { t } = await launchPane(a, name, defaultWorkspace()?.path,
     [], { argv: [command, ...loginArgs], login: true,
       env: { ...(a.provider === 'gemini' ? { NO_BROWSER: 'true' } : {}), ...a.loginEnv } });
@@ -2464,6 +2674,70 @@ function addClaudeAccount(b) {
   oldCache.at = 0;
   return { id, label, dir: tildify(dir), shared: share ? main.label : null, linked };
 }
+// ---------- 多帳號：Codex、Gemini 也能加第二、第三個帳號 ----------
+// 每個帳號一個資料夾（accountsDir，預設 ~/.bridgecli/accounts/<id>/）：各自登入、各自用量、各自對話。指令照第一個帳號。
+const ACCOUNTS_DIR = () => localPath(CFG.accountsDir || '~/.bridgecli/accounts');
+const ADD_KINDS = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
+function canAddKind(kind) {
+  if (kind === 'claude') return canAddAccount();
+  const main = kind === 'codex' ? CODEX : kind === 'gemini' ? GEMINI : null;
+  return !!(main && TMUX && main.enabled !== false && main.cmd && CFG[kind]?.allowAddAccount !== false);
+}
+const addKinds = () => Object.keys(ADD_KINDS).filter(canAddKind).map(kind => ({ kind, label: ADD_KINDS[kind] }));
+// Gemini 帳號資料夾當 agy 的家目錄：真家目錄最上層每一項（.gemini 除外）都連過去，對話裡 ~/Downloads… 照樣通。
+// 真家目錄後來新加的項目，開對話前補連（已經有的不動，不會蓋掉帳號自己的檔）
+function gemLinkHome(dir) {
+  const own = path.resolve(dir), made = [];
+  let names = [];
+  try { names = fs.readdirSync(HOME); } catch { return made; }
+  for (const n of names) {
+    if (n === '.gemini') continue;
+    const src = path.join(HOME, n);
+    if (own === src || own.startsWith(src + path.sep)) continue; // 帳號資料夾本身在這一項底下：不連，免得繞圈
+    const dst = path.join(own, n);
+    try { fs.lstatSync(dst); continue; } catch { }
+    try { fs.symlinkSync(src, dst); made.push(n); } catch { }
+  }
+  return made;
+}
+function addOtherAccount(b, kind) {
+  if (!canAddKind(kind)) throw new Error('這台沒辦法從網頁加 ' + (ADD_KINDS[kind] || kind) + ' 帳號（還沒裝，或設定關掉了）');
+  const label = String(b.label || '').replace(/[\u0000-\u001f\u007f<>"'`]/g, '').trim().slice(0, 20);
+  if (!label) throw new Error('請幫新帳號取個名字');
+  if (Object.values(ACCOUNTS).some(a => a.label === label)) throw new Error('已經有叫「' + label + '」的帳號');
+  if (!accessible(path.dirname(CONFIG_FILE), fs.constants.W_OK) || (fs.existsSync(CONFIG_FILE) && !accessible(CONFIG_FILE, fs.constants.W_OK)))
+    throw new Error('設定檔不能寫：' + CONFIG_FILE);
+  const parent = ACCOUNTS_DIR();
+  fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+  const taken = p => { try { fs.lstatSync(p); return true; } catch { return false; } };
+  let n = 2;
+  while (ACCOUNTS[kind + n] || taken(path.join(parent, kind + n))) n++;
+  const id = kind + n, dir = path.join(parent, id);
+  fs.mkdirSync(dir, { mode: 0o700 });
+  let linked = [];
+  try {
+    if (kind === 'gemini') linked = gemLinkHome(dir);
+    let raw = {};
+    if (fs.existsSync(CONFIG_FILE)) raw = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+    const entry = { id, label, home: tildify(dir) };
+    const list = Array.isArray(raw[kind]?.accounts) ? raw[kind].accounts : [];
+    raw[kind] = { ...(raw[kind] || {}), accounts: [...list, entry] };
+    if (fs.existsSync(CONFIG_FILE)) fs.copyFileSync(CONFIG_FILE, CONFIG_FILE + '.bak-加帳號前');
+    writeJSONAtomic(CONFIG_FILE, raw, { indent: 2, newline: '\n', mode: 0o600 });
+    CFG[kind].accounts = [...(Array.isArray(CFG[kind].accounts) ? CFG[kind].accounts : []), entry];
+    (kind === 'codex' ? addCodexEntry : addGeminiEntry)(entry);
+  } catch (e) {
+    fs.rmSync(dir, { recursive: true, force: true }); // 只刪剛開的資料夾；裡面的連結刪掉不會動到真家目錄
+    throw e;
+  }
+  oldCache.at = 0; usageCache.at = 0;
+  return { id, label, kind, dir: tildify(dir), linked: linked.length };
+}
+function addAccount(b) {
+  const kind = b.kind || 'claude';
+  if (!Object.hasOwn(ADD_KINDS, kind)) throw new Error('不知道要加哪一家');
+  return kind === 'claude' ? addClaudeAccount(b) : addOtherAccount(b, kind);
+}
 
 // ---------- HTTP ----------
 function send(res, code, obj, headers = {}) {
@@ -2476,10 +2750,49 @@ async function body(req) {
   for await (const c of req) { s += c; if (s.length > 200_000) throw new Error('太長'); }
   return s ? JSON.parse(s) : {};
 }
+// ---------- 自動壓縮設定（Claude） ----------
+// 讀寫的是這個帳號的 settings.json（照符號連結找到真的那份）；好幾個帳號連到同一份時，回傳共用的帳號名稱給畫面寫清楚
+function compactAcct(key) {
+  const acct = String(key || '').split(':')[0], a = ACCOUNTS[acct];
+  if (!available(a)) throw new Error('找不到這個對話的帳號');
+  if (a.provider !== 'claude') throw new Error('這家沒有自動壓縮設定');
+  return a;
+}
+const realFile = f => { try { return fs.realpathSync(f); } catch { return path.resolve(f); } };
+function compactInfo(b) {
+  const a = compactAcct(b.key), file = realFile(path.join(a.cfg, 'settings.json')), s = readJSON(file);
+  const model = String(b.model || '').replace(/\[.*$/, '').trim();
+  const w = (model && s.modelSettings?.[model]?.autoCompactWindow) ?? s.autoCompactWindow ?? 'auto';
+  const shared = Object.values(ACCOUNTS).filter(x => available(x) && x.provider === 'claude' && x.cfg && realFile(path.join(x.cfg, 'settings.json')) === file).map(x => x.label || x.id);
+  return { ok: true, enabled: s.autoCompactEnabled !== false, window: w === 'auto' || !Number(w) ? 'auto' : Number(w), model, shared, windows: COMPACT_WINDOWS };
+}
+// 開／關：合併寫入（只動 autoCompactEnabled 一個欄位，其他照原樣）；寫之前留一份備份在 dataDir/settings-backup（最多留 20 份）
+const compactSet = b => withCfgLock(async () => {
+  if (typeof b.enabled !== 'boolean') throw new Error('要說開還是關');
+  const a = compactAcct(b.key), file = realFile(path.join(a.cfg, 'settings.json'));
+  let raw = '';
+  try { raw = fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  let s = {};
+  if (raw.trim()) { try { s = JSON.parse(raw); } catch { throw new Error('設定檔讀不懂，沒有改：' + file); } }
+  if ((s.autoCompactEnabled !== false) === b.enabled) return compactInfo(b);
+  if (raw) {
+    const bk = path.join(DATA, 'settings-backup');
+    fs.mkdirSync(bk, { recursive: true });
+    fs.writeFileSync(path.join(bk, `settings-${stamp()}-${crypto.randomBytes(2).toString('hex')}.json`), raw, { mode: 0o600 });
+    const old = fs.readdirSync(bk).filter(f => /^settings-.*\.json$/.test(f)).sort();
+    for (const f of old.slice(0, Math.max(0, old.length - 20))) { try { fs.unlinkSync(path.join(bk, f)); } catch { } }
+  }
+  if (b.enabled) delete s.autoCompactEnabled; else s.autoCompactEnabled = false; // 開＝拿掉這個欄位（回到預設開）
+  let mode; try { mode = fs.statSync(file).mode & 0o777; } catch { }
+  writeJSONAtomic(file, s, { indent: 2, newline: raw.endsWith('\n') ? '\n' : '', mode });
+  if (mode !== undefined) try { fs.chmodSync(file, mode); } catch { }
+  return compactInfo(b);
+});
 const b_key = u => u.searchParams.get('key');
 const pendT = new Map();
 const KEYS = { '1': '1', '2': '2', '3': '3', esc: 'Escape', enter: 'Enter', up: 'Up', down: 'Down', tab: 'Tab', btab: 'BTab' };
-const CMDS = new Set(['/model opus', '/model sonnet', '/model haiku', '/model', '/compact', '/clear', '/usage', '/status', '/context', ...EFFORTS.map(e => '/effort ' + e)]); // 加 /effort 五級
+const CMDS = new Set(['/model opus', '/model sonnet', '/model haiku', '/model', '/compact', '/clear', '/usage', '/status', '/context', ...EFFORTS.map(e => '/effort ' + e),
+  ...COMPACT_WINDOWS.map(w => '/autocompact ' + w)]); // 加 /effort 五級、/autocompact（壓縮時機）
 // 現在的權限模式：讀終端機最下面那行
 function modeOf(scr) {
   const m = scr.match(/(bypass permissions|accept edits|plan mode|auto mode|auto-accept edits|manual mode)\s+on/i);
@@ -2499,8 +2812,11 @@ function autoUsageSources() {
   if (available(CODEX)) out.push({ label: CODEX.label || 'Codex', codex: true });
   return out;
 }
-function codexUsage() {
-  const root = path.join(CODEX_HOME, 'sessions');
+// 第二個以後的 Codex／Gemini 帳號：設定檔有沒有寫用量來源都自己算（Codex 讀自己的紀錄、Gemini 跑 agy usage）
+const extraUsageSources = () => Object.values(ACCOUNTS).filter(a => a.extra && available(a) && a.provider !== 'claude')
+  .map(a => a.provider === 'codex' ? { label: a.label, codex: a.id } : { label: a.label, agy: a.id });
+function codexUsage(a = CODEX) {
+  const root = path.join(codexHomeOf(a), 'sessions');
   const files = [];
   const walk = (dir, depth) => {
     let names; try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
@@ -2526,14 +2842,15 @@ function codexUsage() {
   }
   return null;
 }
-const usageSources = () => (CFG.usage.sources.length ? CFG.usage.sources : autoUsageSources()).filter(source => source.codex ||
+const usageSources = () => [...(CFG.usage.sources.length ? CFG.usage.sources : autoUsageSources()), ...(CFG.usage.extra === false ? [] : extraUsageSources())].filter(source => source.codex || source.agy ||
   (source.file ? accessible(localPath(source.file)) : !!executable(source.argv?.[0])) &&
   (source.requires || []).every(file => accessible(localPath(file))));
 async function usage() {
   if (Date.now() - usageCache.at < 60e3 && usageCache.data) return usageCache.data;
   const rows = await Promise.all(usageSources().map(async source => {
     try {
-      if (source.codex) return [source.label, codexUsage()];
+      if (source.codex) return [source.label, codexUsage(ACCOUNTS[source.codex] || CODEX)];
+      if (source.agy) return [source.label, ACCOUNTS[source.agy] ? (await agyUsage(ACCOUNTS[source.agy])).data : null];
       let raw;
       if (source.file) raw = await fsp.readFile(localPath(source.file), 'utf8');
       else {
@@ -3191,7 +3508,7 @@ async function scheduledReply(r, s) {
   const sid = s?.sid || r.sid;
   const file = s?.file || r.file || (ACCTS[r.acct] && sid ? await transcriptPath(r.acct, sid, s?.j?.cwd || r.cwd) : null);
   if (!file) return '';
-  const read = readerFor(r.acct === X, r.acct === G);
+  const read = readerFor(ACCOUNTS[r.acct]?.provider === 'codex', ACCOUNTS[r.acct]?.provider === 'gemini');
   const items = await read(file, 900 * 1024);
   return Array.from(items.findLast(x => x.r === 'ai')?.t.trim() || '').slice(0, 300).join('');
 }
@@ -3713,8 +4030,7 @@ async function setupReport() {
     TMUX ? '有裝。手機開的對話靠它在電腦上跑。' : '沒裝。手機開不了新對話。Mac 在終端機打 brew install tmux 就能裝。', { cmd: TMUX ? null : 'brew install tmux' });
   // 2 AI 帳號
   const clis = Object.values(ACCOUNTS).filter(a => a.enabled !== false).map(a => {
-    const loggedIn = a.provider === 'claude' ? jsonHas(a.loginFile, 'oauthAccount')
-      : fs.existsSync(a.provider === 'codex' ? path.join(CODEX_HOME, 'auth.json') : localPath(GEMINI.loginFile || '~/.gemini/oauth_creds.json'));
+    const loggedIn = a.provider === 'claude' ? jsonHas(a.loginFile, 'oauthAccount') : otherLoggedIn(a);
     return { id: a.id, label: a.label, kind: a.provider, command: a.command, installed: !!a.cmd, loggedIn: !!a.cmd && loggedIn };
   });
   for (const c of clis) {
@@ -3938,8 +4254,11 @@ http.createServer(async (req, res) => {
       const kind = ['claude', 'codex', 'gemini'].includes(u.searchParams.get('kind')) ? u.searchParams.get('kind') : 'claude';
       return send(res, 200, { official: OFFICIAL_CMDS[kind], mine: kind === 'claude' ? await myCmds(u.searchParams.get('acct') || defaultClaude() || Object.keys(ACCTS)[0]) : [] });
     }
-    if (u.pathname === '/api/clis') return send(res, 200, { list: await cliStatus(), role: { installed: roleInstalled(), asked: prefs().roleAsk || '' }, add: canAddAccount() ? { main: mainClaude().label } : null });
-    if (u.pathname === '/api/clis/add' && req.method === 'POST') { try { return send(res, 200, addClaudeAccount(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (u.pathname === '/api/clis') {
+      const kinds = addKinds();
+      // 第二個以後的 Gemini：登入狀態要跑 agy usage 才知道，這裡等它（有快取；剛按完登入的會重看）
+      await Promise.all(ofKind('gemini').filter(a => a.extra && available(a)).map(a => agyUsage(a).catch(() => {}))); return send(res, 200, { list: await cliStatus(), role: { installed: roleInstalled(), asked: prefs().roleAsk || '' }, add: kinds.length ? { main: canAddAccount() ? mainClaude().label : '', kinds } : null }); }
+    if (u.pathname === '/api/clis/add' && req.method === 'POST') { try { return send(res, 200, addAccount(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (u.pathname === '/api/self' && req.method === 'POST') { try { return send(res, 200, await selfEdit(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (u.pathname === '/api/updates') {
       if (req.method === 'POST') {
@@ -3984,6 +4303,7 @@ http.createServer(async (req, res) => {
           const t = loginT(name);
           await tm(t, ['kill-session', '-t', t.sessionId]).catch(() => {});
           loginPanes.delete(name);
+          for (const id of GEM_USAGE.keys()) if (String(name).startsWith(LOGIN_PREFIX + id + '-')) GEM_USAGE.delete(id); // 登完重看登入狀態
           return send(res, 200, { ok: true });
         }
       } catch (e) { return send(res, 400, { error: e.message }); }
@@ -4084,10 +4404,11 @@ http.createServer(async (req, res) => {
       const targets = row.kind === 'claude' ? await claudeResumeTargets(source, sid, row.cwd) : row.resumeAccounts;
       const acct = b.acct || targets[0];
       if (!targets.includes(acct)) return send(res, 400, { error: '這個帳號無法續接這份對話' });
-      const args = source === G ? ['--conversation=' + sid] : source === X ? ['resume', sid] : ['-r', sid];
+      const kind = row.kind; // 看是哪一家（多帳號時代號前綴不只 X、G）
+      const args = kind === 'gemini' ? ['--conversation=' + sid] : kind === 'codex' ? ['resume', sid] : ['-r', sid];
       const result = await newTask(acct, '', '', { cwd: row.cwd, args, label: '重開對話' });
-      if (source === G) resumedGemini.set(result.name, sid);
-      if (source === X) resumedCodex.set(result.name, sid);
+      if (kind === 'gemini') resumedGemini.set(result.name, sid);
+      if (kind === 'codex') resumedCodex.set(result.name, sid);
       return send(res, 200, result);
     }
     if (u.pathname === '/api/links') {
@@ -4208,12 +4529,18 @@ http.createServer(async (req, res) => {
       const r = await push.sendToAll({ title: APP_NAME, body: '通知打開了，之後做完或要你決定會跳這種通知', key: 'test', url: '/' });
       return send(res, 200, { results: r.map(x => x.status) });
     }
+    if (u.pathname === '/api/compact') { // 自動壓縮：GET 看現在的設定，POST 開／關
+      const key = req.method === 'POST' ? null : u.searchParams.get('key');
+      const b = req.method === 'POST' ? await body(req) : { key, model: u.searchParams.get('model') };
+      try { return send(res, 200, req.method === 'POST' ? await compactSet(b) : compactInfo(b)); } catch (e) { return send(res, 400, { error: e.message }); }
+    }
     if (u.pathname === '/api/cmd' && req.method === 'POST') {
       const b = await body(req);
       const s = await findSession(b.key);
       if (!s?.t || !CMDS.has(b.cmd)) return send(res, 400, { error: '不能送這個指令' });
       if (b.cmd.startsWith('/model ') && (!CFG.ui.quickModelChoices || s.codex || s.gemini)) return send(res, 400, { error: '請使用 CLI 的模型選單' });
       if (b.cmd.startsWith('/effort ') && (s.codex || s.gemini)) return send(res, 400, { error: '這家沒有 /effort，請用 CLI 的模型選單' });
+      if (b.cmd.startsWith('/autocompact ') && (s.codex || s.gemini)) return send(res, 400, { error: '這家沒有自動壓縮設定' });
       touchSchedule(b.key);
       await paste(s.t, b.cmd);
       return send(res, 200, { ok: true });
@@ -4377,10 +4704,11 @@ http.createServer(async (req, res) => {
         const b = await body(req), a = ACCOUNTS[String(b.id || '')];
         if (b.id && !a) return send(res, 400, { error: '找不到這個帳號' });
         if (a) { const off = new Set(prefs().sharedChromeOff || []); if (b.on) off.delete(a.id); else off.add(a.id); setPref('sharedChromeOff', [...off]); }
+        if (typeof b.noAsk === 'boolean') { const r = setNoAsk(b.noAsk); if (!r.ok) return send(res, 400, { error: r.error }); }
         await syncSharedChrome();
       }
       const sc = sharedCfg();
-      return send(res, 200, { enabled: !!sc.enabled, profile: chromeProfileName(sc.profile), ready: sharedReady(), token: !!sc.token,
+      return send(res, 200, { enabled: !!sc.enabled, profile: chromeProfileName(sc.profile), ready: sharedReady(), token: !!sc.token, noAsk: !!sc.token, fixedToken: sc.fixedToken,
         list: Object.values(ACCOUNTS).filter(available).map(a => ({ id: a.id, label: a.label, kind: a.provider, on: sharedOn(a), tools: toolsOf(a).map(t => t.name) })) });
     }
     if (u.pathname === '/api/spawn' && req.method === 'POST') {
