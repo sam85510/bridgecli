@@ -22,7 +22,18 @@ export function defaultState() {
     calls: [], // 每個 API 要求記一筆 { path, method, at, body }
     onSend: null, // (body, state) => 回應物件
     sttCount: 0,
+    pins: {}, // 對話 key → 釘選的訊息
+    notes: [], pending: [], // 通知欄：伺服器記的事件、開新對話的狀態
+    links: [], lpins: { all: [], chats: {} }, // 對話裡的網址、釘選的網頁
+    switchPreview: null, // 換家預覽（沒設就回「權限和工具都一樣」）
+    // 對話延續：每個對話自己的訊息（沒設就用 items）、前一段是誰、/api/chain 回的前面幾段、收進接續那列的、換家時要做什麼
+    itemsBy: {}, prevOf: {}, chains: {}, folded: [], onSwitch: null,
   };
+}
+
+function lpinsFor(state, k) {
+  const lp = state.lpins || { all: [], chats: {} };
+  return [...lp.all.map(p => ({ ...p, scope: 'all' })), ...((k && lp.chats[k]) || []).map(p => ({ ...p, scope: 'chat' }))].sort((a, b) => b.at - a.at);
 }
 
 export async function startFakeApi(state = defaultState()) {
@@ -36,15 +47,36 @@ export async function startFakeApi(state = defaultState()) {
     state.calls.push({ path: u.pathname, method: req.method, at: Date.now(), body, size: raw.length });
     const d = state.delay[u.pathname]; if (d) await sleep(d);
     const json = (obj, code = 200) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
-    if (u.pathname === '/' || u.pathname === '/index.html') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(html); }
+    if (u.pathname === '/' || u.pathname === '/index.html') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(state.html || html); } // state.html：測試模擬「頁面檔換新版」
     if (u.pathname === '/manifest.json') return json({ name: '測試交接' });
     if (!u.pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }
     switch (u.pathname) {
       case '/api/caps': return json(state.caps);
-      case '/api/list': return json({ list: state.list, pending: [], now: Date.now(), order: ['ws'] });
-      case '/api/msgs': return json({ items: state.items, files: [], handoffTargets: [], queue: state.queue, alive: true, canType: true, wait: false, status: state.status, mode: '', title: '' });
+      case '/api/old': return json(state.old || { list: [], sleep: [] }); // 舊對話清單（含重開機前開著的）
+      case '/api/list': return json({ list: state.list, folded: state.folded || [], pending: state.pending || [], notes: state.notes || [], lpins: (state.lpins?.all || []).map(p => ({ ...p, scope: 'all' })), now: Date.now(), order: ['ws'] });
+      case '/api/chain': return json({ segs: (state.chains || {})[u.searchParams.get('key')] || [] });
+      case '/api/switch': return json(state.onSwitch ? state.onSwitch(body, state) : { name: 'sw-1' });
+      case '/api/msgs': return json({ prev: (state.prevOf || {})[u.searchParams.get('key')] || '', items: (state.itemsBy || {})[u.searchParams.get('key')] || state.items, files: [], handoffTargets: [], queue: state.queue, pins: state.pins[u.searchParams.get('key')] || [], alive: true, canType: true, wait: false, status: state.status, mode: '', title: '', model: state.model, modelName: state.modelName, effort: state.effort });
       case '/api/screen': return json({ text: 'ready\n> ' });
       case '/api/send': return json(state.onSend ? state.onSend(body, state) : { ok: true });
+      case '/api/msgpins': {
+        const k = body?.key, l = (state.pins[k] || []).filter(p => p.id !== body.id);
+        if (body?.on) l.push({ id: body.id, r: body.r, t: body.t, ts: body.ts, at: Date.now() });
+        state.pins[k] = l;
+        return json({ ok: true, pins: l });
+      }
+      case '/api/links': {
+        const k = u.searchParams.get('key') || '';
+        return json({ links: state.links || [], pins: lpinsFor(state, k) });
+      }
+      case '/api/linkpins': {
+        if (req.method !== 'POST') return json({ pins: lpinsFor(state, u.searchParams.get('key') || '') });
+        const lp = state.lpins, url = body?.url, k = body?.key || '';
+        lp.all = lp.all.filter(p => p.url !== url); if (k) lp.chats[k] = (lp.chats[k] || []).filter(p => p.url !== url);
+        if (body?.on) { const p = { url, host: new URL(url).host, title: body.title || '', at: Date.now() }; if (k && body.scope === 'chat') lp.chats[k].push(p); else lp.all.push(p); }
+        return json({ ok: true, pins: lpinsFor(state, k) });
+      }
+      case '/api/switch/preview': return json(state.switchPreview || { ok: true, notes: [], from: {}, to: {} });
       case '/api/unqueue': state.queue = state.queue.filter(q => q.id !== body?.id); return json({ ok: true });
       case '/api/clis': return json({ list: [], role: null });
       case '/api/usage': return json({ usage: [] });

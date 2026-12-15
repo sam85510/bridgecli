@@ -1,0 +1,33 @@
+#!/usr/bin/env node
+// 假的 tailscale：測試用，絕不碰真的 Tailscale。
+// FAKE_TS_MODE：down（沒開）、nologin（沒登入）、ok（已登入）
+// FAKE_TS_STATE：serve 設定存這個 JSON 檔；FAKE_TS_LOG：每次被叫的參數記一行
+// FAKE_TS_NEEDENABLE=1：serve 時印「要開 HTTPS」的連結、不設定
+import fs from 'node:fs';
+const args = process.argv.slice(2), mode = process.env.FAKE_TS_MODE || 'ok', stateF = process.env.FAKE_TS_STATE;
+if (process.env.FAKE_TS_LOG) fs.appendFileSync(process.env.FAKE_TS_LOG, JSON.stringify(args) + '\n');
+const state = () => { try { return JSON.parse(fs.readFileSync(stateF, 'utf8')); } catch { return {}; } };
+const HOST = 'test-mac.tailtest.ts.net';
+if (mode === 'down') { process.stderr.write('failed to connect to local Tailscale daemon for /localapi/v0/status; not running?\n'); process.exit(1); }
+if (args[0] === 'status' && args.includes('--json')) {
+  const running = mode === 'ok';
+  process.stdout.write(JSON.stringify({ Version: '1.0.0-fake', BackendState: running ? 'Running' : 'NeedsLogin',
+    Self: running ? { DNSName: HOST + '.', HostName: 'test-mac', UserID: 7, Online: true } : { DNSName: '', UserID: 0 },
+    User: running ? { 7: { LoginName: 'tester@example.com' } } : {} }, null, 2));
+  process.exit(0);
+}
+if (args[0] === 'serve' && args[1] === 'status') {
+  if (mode !== 'ok') { process.stderr.write('not logged in\n'); process.exit(1); }
+  process.stdout.write(JSON.stringify(state(), null, 2)); process.exit(0);
+}
+if (args[0] === 'serve' && args.includes('--bg')) {
+  if (mode !== 'ok') { process.stderr.write('not logged in\n'); process.exit(1); }
+  if (process.env.FAKE_TS_NEEDENABLE === '1') { process.stdout.write('Serve is not enabled on your tailnet.\nTo enable, visit:\n\n         https://login.tailscale.com/f/serve?node=fake123\n'); process.exit(1); }
+  const https = (args.find(a => a.startsWith('--https=')) || '--https=443').split('=')[1], target = args[args.length - 1];
+  const s = state(); s.TCP = { ...(s.TCP || {}), [https]: { HTTPS: true } };
+  s.Web = { ...(s.Web || {}), [HOST + ':' + https]: { Handlers: { '/': { Proxy: target.replace('localhost', '127.0.0.1') } } } };
+  fs.writeFileSync(stateF, JSON.stringify(s));
+  process.stdout.write(`Available within your tailnet:\n\nhttps://${HOST}${https === '443' ? '' : ':' + https}/\n|-- proxy ${target}\n\nServe started and running in the background.\n`);
+  process.exit(0);
+}
+process.stderr.write('fake tailscale: unknown ' + args.join(' ') + '\n'); process.exit(2);

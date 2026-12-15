@@ -1,5 +1,5 @@
-# 交接網頁的語音輸入（Whisper 版，用 mlx-whisper，Apple 晶片）：手機錄好的一段聲音 → 繁體文字。
-# 模型只載一次常駐；交接網頁閒置一段時間會把這支關掉，省記憶體。
+# BridgeCLI 的語音輸入（Whisper 版，用 mlx-whisper，Apple 晶片）：手機錄好的一段聲音 → 繁體文字。
+# 模型只載一次常駐；BridgeCLI 閒置一段時間會把這支關掉，省記憶體。
 # 用法（由 server.mjs 啟動）：python worker_whisper.py <模型名稱> <語言>
 # stdin 每行一個 {"id": "...", "path": "錄音檔"}；stdout 每行回 {"id": "...", "text": "..."} 或 {"id": "...", "error": "..."}
 # 12/7 實測同一段 4 分鐘口播：whisper-large-v3-turbo 13 秒、錯字最少；Nemotron 25 秒、錯字最多。

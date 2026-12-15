@@ -207,7 +207,8 @@ function vapidAuthorization(endpoint, { signingKey, vapidPublicKey }) {
   const claims = Buffer.from(JSON.stringify({
     aud: new URL(endpoint).origin,
     exp: Math.floor(Date.now() / 1000) + 12 * 60 * 60,
-    sub: 'mailto:bridge@localhost',
+    // 蘋果（iPhone）不收 localhost 結尾的聯絡信箱，會回 403 BadJwtToken，通知整個不會到
+    sub: process.env.BRIDGE_PUSH_SUBJECT || 'mailto:bridgecli@users.noreply.github.com',
   })).toString('base64url');
   const message = header + '.' + claims;
   // ES256 要求固定長度的 r || s。

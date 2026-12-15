@@ -45,7 +45,7 @@ test('正常檔可讀、內容對、支援 Range', async () => {
   assert.equal(rr.status, 206);
   assert.equal(rr.buf.length, 3);
 });
-test('網頁檔加沙盒標頭（碰不到交接程式）', async () => {
+test('網頁檔加沙盒標頭（碰不到BridgeCLI ）', async () => {
   const r = await I.get(q(F.html));
   assert.equal(r.status, 200);
   assert.match(r.headers['content-security-policy'] || '', /sandbox/);

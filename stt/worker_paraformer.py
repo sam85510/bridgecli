@@ -1,5 +1,5 @@
-# 交接網頁的語音輸入（Paraformer 版，FunASR 中文模型＋自動標點）：手機錄好的一段聲音 → 繁體文字。
-# 模型只載一次常駐；交接網頁閒置一段時間會把這支關掉，省記憶體。
+# BridgeCLI 的語音輸入（Paraformer 版，FunASR 中文模型＋自動標點）：手機錄好的一段聲音 → 繁體文字。
+# 模型只載一次常駐；BridgeCLI 閒置一段時間會把這支關掉，省記憶體。
 # 用法（由 server.mjs 啟動）：python worker_paraformer.py <模型名稱> <語言>
 # stdin 每行一個 {"id": "...", "path": "錄音檔"}；stdout 每行回 {"id": "...", "text": "..."} 或 {"id": "...", "error": "..."}
 # Whisper 會在沒人講話時編字，先不用；12/9 試 Paraformer 一天。

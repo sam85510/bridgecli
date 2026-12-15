@@ -126,24 +126,31 @@ export async function startInstance(opts = {}) {
     BRIDGE_TEST: '1', BRIDGE_PORT: String(port), BRIDGE_CONFIG: files.config, BRIDGE_TMUX: host,
     FAKE_STT_CTRL: files.sttCtrl, FAKE_STT_LOG: files.sttLog,
   });
+  if (opts.env) Object.assign(env, typeof opts.env === 'function' ? opts.env({ dirs, host }) : opts.env); // 例：假 tailscale 放 PATH 前面
   if (opts.fakePs) { env.PATH = FAKE + path.delimiter + env.PATH; env.FAKE_PS_MAP = files.psMap; }
-  const child = spawn(process.execPath, [path.join(BRIDGE, 'server.mjs')], { cwd: run, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  let out = '';
-  child.stdout.on('data', d => { out += d; });
-  child.stderr.on('data', d => { out += d; });
-  const exited = new Promise(r => child.on('exit', (code, sig) => r({ code, sig })));
-  const started = Date.now();
-  while (!out.includes(`127.0.0.1:${port}`)) {
-    if (child.exitCode !== null) { cleanupDirs(); throw new Error('測試實例沒開起來：\n' + out); }
-    if (Date.now() - started > 15000) { child.kill('SIGKILL'); cleanupDirs(); throw new Error('測試實例 15 秒沒開起來：\n' + out); }
-    await sleep(50);
+  let child, out = '', exited;
+  // 開伺服器程序（拆出來，restart() 用同一份設定、同一個 dataDir 再開一次＝模擬重開機）
+  async function boot() {
+    child = spawn(process.execPath, [path.join(BRIDGE, 'server.mjs')], { cwd: run, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const mark = out.length;
+    child.stdout.on('data', d => { out += d; });
+    child.stderr.on('data', d => { out += d; });
+    exited = new Promise(r => child.on('exit', (code, sig) => r({ code, sig })));
+    const started = Date.now();
+    while (!out.slice(mark).includes(`127.0.0.1:${port}`)) {
+      if (child.exitCode !== null) { cleanupDirs(); throw new Error('測試實例沒開起來：\n' + out); }
+      if (Date.now() - started > 15000) { child.kill('SIGKILL'); cleanupDirs(); throw new Error('測試實例 15 秒沒開起來：\n' + out); }
+      await sleep(50);
+    }
   }
+  await boot();
   function cleanupDirs() {
     for (const d of [run, tmp]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch { } }
   }
   const extraKill = new Set();
   const inst = {
-    port, host, dirs, files, password, config, env, child, exited,
+    port, host, dirs, files, password, config, env,
+    get child() { return child; }, get exited() { return exited; },
     token: crypto.createHash('sha256').update('bridgecli:' + password).digest('hex'),
     log: () => out,
     alive: () => child.exitCode === null && child.signalCode === null,
@@ -152,6 +159,13 @@ export async function startInstance(opts = {}) {
     post: (p, body, o = {}) => req(port, 'POST', p, { ...o, body }),
     tmux: (...args) => execFileSync(tmuxBin(), ['-L', host, ...args], { env, timeout: 5000 }).toString(),
     track: pid => extraKill.add(pid),
+    // 模擬重開機：伺服器直接被殺（不走正常關閉）、測試 tmux 整個關掉（裡面的對話全停），再用同一份設定和資料夾開回來
+    async reboot() {
+      if (inst.alive()) { child.kill('SIGKILL'); await Promise.race([exited, sleep(3000)]); }
+      try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
+      await sleep(500);
+      await boot();
+    },
     async stop() {
       if (inst.alive()) { child.kill('SIGTERM'); await Promise.race([exited, sleep(3000)]); if (inst.alive()) child.kill('SIGKILL'); }
       try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }

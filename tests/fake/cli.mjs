@@ -10,12 +10,16 @@ const note = obj => { if (E.FAKE_CLI_LOG) try { fs.appendFileSync(E.FAKE_CLI_LOG
 note({ ev: 'start', pid: process.pid, argv: process.argv.slice(2) });
 // FAKE_TRUST=1：先跳「要不要信任這個資料夾」，按 1 才算開好（才寫登記檔）
 let trusted = !E.FAKE_TRUST;
+// 伺服器用「-r <對話編號>」接回時（重開機後叫醒），沒有 FAKE_SID 就照 -r 那個編號登記在 CLAUDE_CONFIG_DIR/sessions
+const ri = process.argv.indexOf('-r');
+const SID = E.FAKE_SID || (ri >= 0 ? process.argv[ri + 1] : '');
+const SDIR = E.FAKE_SESSION_DIR || (ri >= 0 && E.CLAUDE_CONFIG_DIR ? path.join(E.CLAUDE_CONFIG_DIR, 'sessions') : '');
 function register() {
-  if (!(E.FAKE_SESSION_DIR && E.FAKE_SID)) return;
-  fs.mkdirSync(E.FAKE_SESSION_DIR, { recursive: true });
-  fs.writeFileSync(path.join(E.FAKE_SESSION_DIR, process.pid + '.json'), JSON.stringify({
-    pid: process.pid, sessionId: E.FAKE_SID, cwd: process.cwd(), status: 'idle', kind: 'interactive',
-    name: '測試排隊', startedAt: Date.now(), updatedAt: Date.now(),
+  if (!(SDIR && SID)) return;
+  fs.mkdirSync(SDIR, { recursive: true });
+  fs.writeFileSync(path.join(SDIR, process.pid + '.json'), JSON.stringify({
+    pid: process.pid, sessionId: SID, cwd: process.cwd(), status: 'idle', kind: 'interactive',
+    name: E.FAKE_NAME || '測試排隊', startedAt: Date.now(), updatedAt: Date.now(),
   }));
 }
 if (trusted) register();
@@ -42,6 +46,7 @@ process.stdin.on('data', d => {
   while ((i = buf.indexOf('\n')) >= 0) {
     const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
     note({ ev: 'line', text: line });
+    if (line === '/exit' || line === '/quit') process.exit(0); // 跟真的一樣：/exit 就離開
     draw(true);
   }
 });

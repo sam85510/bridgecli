@@ -7,3 +7,4 @@ push/data/
 *.bak-*
 tests/_run-*
 .DS_Store
+mac/build/

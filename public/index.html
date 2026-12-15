@@ -12,7 +12,8 @@
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
-<meta name="bridge-note" content="開新對話時如果在問你（例如要不要信任資料夾），上方卡片按「看畫面」就能直接選">
+<!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
+<meta name="bridge-note" content="換家同視窗接著聊，右上角選單變小">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <style>
 :root{
@@ -94,6 +95,18 @@ button{font:inherit;color:inherit;cursor:pointer}
 .c-wait{background:var(--hot-soft);color:var(--hot);font-weight:600}
 .c-idle{background:var(--bg);color:var(--muted)}
 .c-closing{background:var(--bg);color:var(--muted);font-weight:600}
+.c-sleep{background:var(--bg);color:var(--muted);font-weight:600;border:1px dashed var(--line)}
+.item.slp .t b{color:var(--muted)}
+.item.slp .av{opacity:.55}
+.sleepbar{display:flex;align-items:center;gap:10px;justify-content:space-between;border-top:1px solid var(--line);padding:10px 16px;font-size:15px;color:var(--muted);background:var(--phone)}
+.sleepbar:not([hidden]){animation:up .22s ease}
+.sleepbar.bad{color:var(--warn)}
+.sleepbar button{border:1px solid var(--accent);color:var(--accent);background:var(--card);border-radius:10px;padding:6px 16px;font-size:15px;min-height:40px;flex:none}
+.sleepbar button:disabled{opacity:.5}
+.oldgrp{padding:8px 12px;font-size:13px;font-weight:600;color:var(--muted);background:var(--bg);border-bottom:1px solid var(--line)}
+.olditem.slp b::before{content:"睡著";display:inline-block;margin-right:6px;padding:0 6px;border:1px dashed var(--line);border-radius:6px;font-size:12px;font-weight:600;color:var(--muted);vertical-align:1px}
+.olditem .why{color:var(--warn)}
+@media(prefers-reduced-motion:reduce){.sleepbar:not([hidden]){animation:none}}
 .chip.c-closing::before{animation:stPulse 1s ease-in-out infinite}
 .item.closing{opacity:.55}
 .item.leaving{animation:itemLeave .38s ease forwards;pointer-events:none;overflow:hidden}
@@ -171,13 +184,37 @@ button{font:inherit;color:inherit;cursor:pointer}
 #csub .ctx::before{content:'・';color:var(--muted)}
 .seg{flex:0 0 auto}
 .seg button{white-space:nowrap}
+/* 右上角模型按鈕：顯示這個對話現在用的模型，點了往下展開選單 */
+.mdl{position:relative;flex:0 0 auto}
+#mdlBtn{display:inline-flex;align-items:center;gap:2px;min-height:44px;max-width:120px;padding:0 6px 0 10px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s}
+#mdlBtn #mdlName{overflow:hidden;text-overflow:ellipsis}
+#mdlBtn .glyph{width:16px;height:16px;flex:none;color:var(--muted);transition:transform .2s ease}
+#mdlBtn[aria-expanded="true"]{border-color:var(--accent)}
+#mdlBtn[aria-expanded="true"] .glyph{transform:rotate(180deg)}
+#mdlBtn:disabled{cursor:default}#mdlBtn:disabled .glyph{display:none}
+.mdlmenu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;min-width:200px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 24px var(--panel-shadow);transform-origin:top right;animation:mdlIn .18s ease}
+.mdlmenu.closing{animation:mdlOut .14s ease forwards}
+@keyframes mdlIn{from{opacity:0;transform:translateY(-6px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes mdlOut{to{opacity:0;transform:translateY(-6px) scale(.96)}}
+.mdlmenu button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 10px;border:0;border-radius:8px;background:transparent;color:var(--fg);font-size:16px;text-align:left;cursor:pointer}
+.mdlmenu button:hover,.mdlmenu button:focus-visible{background:var(--bg)}
+.mdlmenu button small{margin-left:auto;font-size:12px;color:var(--muted)}
+.mdlmenu button .glyph{width:18px;height:18px;flex:none;color:var(--accent);visibility:hidden}
+.mdlmenu button.on .glyph{visibility:visible}
+.mdlmenu button.on{font-weight:600}
+.mdlmenu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+.mdlmenu .mdlerr{padding:4px 10px;font-size:13px;color:var(--hot)}
+.mdlmenu .mdlerr:empty{display:none}
+@media (max-width:599px){#mdlBtn{font-size:13px;max-width:92px;padding:0 4px 0 8px}}
+@media (prefers-reduced-motion:reduce){.mdlmenu,.mdlmenu.closing{animation:none}#mdlBtn .glyph{transition:none}}
 .seg button.dis{opacity:.4}
 #msgs{padding:16px max(16px,calc((100% - 720px) / 2)) 24px;display:flex;flex-direction:column;gap:12px}
 .bub{min-width:0;font-size:16px;line-height:1.6;overflow-wrap:anywhere}
 .me{align-self:flex-end;max-width:88%;padding:8px 12px;border-radius:12px;background:var(--me);color:var(--me-fg);white-space:pre-wrap}
-.ai{align-self:stretch;display:grid;gap:8px}
+.ai{align-self:stretch;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.ai>*{min-width:0} /* 長網址的程式碼區塊會撐破泡泡 → grid 子元素不准被內容撐寬 */
 .ai p,.ai pre{margin:0}
-.ai pre{background:var(--bg);border-radius:8px;padding:8px;overflow-x:auto;font-family:var(--mono);font-size:12px;white-space:pre}
+.ai pre{background:var(--bg);border-radius:8px;padding:8px;overflow-x:auto;font-family:var(--mono);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere} /* 手機上換行好讀；複製鈕照樣複製原文 */
 .ai code{font-family:var(--mono);font-size:14px;background:var(--bg);border-radius:8px;padding:0 4px}
 .ai a{color:var(--accent);word-break:break-all}
 .ai .h{font-weight:600}
@@ -190,6 +227,20 @@ button{font:inherit;color:inherit;cursor:pointer}
 .fold::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);opacity:.6;flex:0 0 6px}
 .fold span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .typing{align-self:flex-start;font-size:13px;color:var(--accent)}
+/* 12/15 對話延續：換過家的，上面接著原本那段（淡一點），中間一條分隔 */
+.chainseg{display:flex;flex-direction:column;gap:12px}
+.chainseg > :not(.seghead){opacity:.62}
+.chainseg.enter{animation:fadein .25s ease}
+.chainseg .seghead{align-self:center;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);padding:2px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+.chainseg .seghead button{font:inherit;font-size:13px;color:var(--accent);background:none;border:0;padding:4px 2px;cursor:pointer}
+.swline{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;color:var(--accent);margin:6px 0}
+.swline.enter{animation:fadein .25s ease}
+.swline::before,.swline::after{content:"";flex:1;height:1px;background:var(--accent);opacity:.45}
+.swline span{white-space:nowrap}
+.swwait{align-self:center;font-size:14px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.swwait.bad{color:var(--hot)}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.chainseg.enter,.swline.enter{animation:none}}
 .typing.long{color:#d9822b;font-weight:600}
 #screen{margin:0;background:var(--term-bg);color:var(--term-fg);font-family:var(--mono);font-size:11.5px;line-height:1.45;padding:12px;white-space:pre-wrap;word-break:break-all}
 .waitbox{margin:0 max(12px,calc((100% - 720px) / 2)) 8px;max-height:45dvh;overflow:auto;background:var(--bg);border-radius:12px;padding:12px;font-size:14px;display:grid;gap:8px;animation:up .2s ease}
@@ -397,8 +448,9 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .btip{margin:10px 16px 0;padding:10px 12px;border-radius:12px;background:var(--bg);border:1px solid var(--line);color:var(--fg);font-size:14px;display:flex;gap:8px;align-items:flex-start}
 .btip>div{flex:1}
 .btip .row{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}.btip .row button{border:1px solid var(--accent);color:var(--accent);background:var(--card);border-radius:10px;min-height:40px;padding:0 14px;font-size:15px}
-.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));z-index:60;background:var(--toast-bg);color:var(--toast-fg);font-size:14px;padding:8px 16px;border-radius:12px;max-width:86vw;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;transform:translate(-50%,8px)}
+.toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));z-index:60;background:var(--toast-bg);color:var(--toast-fg);font-size:14px;line-height:1.45;padding:8px 16px;border-radius:12px;max-width:min(86vw,420px);width:max-content;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;transform:translate(-50%,8px)}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.toast .tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden} /* 最多兩行（夾在內層，外框留白不會露出第三行） */
 .composer .icon{background:none;color:var(--accent);border:0;border-radius:8px;padding:0;min-width:44px;min-height:44px;margin-bottom:4px;font-weight:400}
 .composer .stop{min-width:40px;min-height:40px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--hot)}
 .cmdrow button{min-height:44px}
@@ -432,7 +484,6 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .gbody.opening .item:nth-child(2){animation-delay:.03s}.gbody.opening .item:nth-child(3){animation-delay:.06s}.gbody.opening .item:nth-child(n+4){animation-delay:.09s}
 #items.swap{animation:fadeIn .2s ease}
 #msgs:not([hidden]),#screen:not([hidden]){animation:fadeIn .2s ease}
-#pend .updbar{gap:12px}#pend .updbar>span{min-width:0;flex:1}#pend .updbar small{display:block;margin-top:4px;font-size:14px;opacity:.8;overflow-wrap:anywhere}#pend .updbar button{flex-shrink:0}
 #acctAdd:not([hidden]),#oldBox:not([hidden]),#tkBox:not([hidden]),#newBox:not([hidden]),#scheduleBox:not([hidden]),#scheduleForm:not([hidden]),#loginRun:not([hidden]),#loginList,#roleAskBox:not([hidden]),.sheet .err:not(:empty){animation:up .22s ease}
 .slstar.pop{animation:pop .3s ease}
 .grp .caret{transition:transform .22s ease}
@@ -743,11 +794,12 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .item.fresh{animation:fresh 1.2s ease}
 @keyframes fresh{0%{background:var(--accent-soft)}100%{background:transparent}}
 /* 有新版本提醒 */
+#pend .updbar{gap:12px}#pend .updbar>span{min-width:0;flex:1}#pend .updbar small{display:block;margin-top:4px;font-size:14px;opacity:.8;overflow-wrap:anywhere}#pend .updbar button{flex-shrink:0}
 #updbar{position:fixed;left:50%;transform:translate(-50%,0);bottom:calc(16px + env(safe-area-inset-bottom));z-index:97;display:flex;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:999px;background:var(--toast-bg);color:var(--toast-fg);font-size:15px;box-shadow:0 6px 24px var(--panel-shadow);transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .3s}
 #updbar[hidden]{display:flex!important;transform:translate(-50%,160%);opacity:0;pointer-events:none}
 #updbar span,#updbar button{white-space:nowrap}
 body.dropping #chat::after{content:'放開就加成附件';position:fixed;inset:12px;z-index:90;display:flex;align-items:center;justify-content:center;border:2px dashed var(--primary);border-radius:16px;background:color-mix(in srgb,var(--bg) 82%,transparent);color:var(--primary);font-size:20px;font-weight:700;pointer-events:none;animation:up .15s ease}
-#updbar span{overflow:hidden;text-overflow:ellipsis;max-width:min(64vw,520px)}
+#updbar span{max-width:min(64vw,520px)}
 #updbar button{border:0;border-radius:999px;background:var(--primary);color:var(--primary-fg);font-weight:600;min-height:36px;padding:0 14px}
 @media (prefers-reduced-motion:reduce){.sheet,.sheet.show{transition:none}.hb:active,.go:active,.tg:active,.item:active,.toolpill .icon:active,#sendBtn:active{transform:none}#msgs,#screen,.item.fresh{animation:none}}
 
@@ -823,6 +875,299 @@ html.kbon .sheet .go{position:static;box-shadow:none}
 .cblk .crun-out{margin-top:4px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-all;max-height:240px;overflow:auto}
 .cblk .crun-out.bad{color:var(--warn)}
 .cblk .cbtn[data-crun]{color:var(--accent,var(--primary));border-color:currentColor}
+/* 第一次打開的引導設定 */
+#setupWiz{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:var(--scrim);opacity:0;visibility:hidden;transition:opacity .22s ease,visibility 0s linear .22s}
+#setupWiz.show{opacity:1;visibility:visible;transition-delay:0s}
+#setupWiz .wz{width:100%;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);transform:translateY(16px);transition:transform .25s ease;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#setupWiz.show .wz{transform:none}
+@media (min-width:700px){#setupWiz .wz{width:min(640px,calc(100vw - 48px));height:min(760px,calc(100dvh - 48px));border-radius:20px;box-shadow:0 20px 60px var(--panel-shadow);overflow:hidden}}
+.wz-head{display:flex;align-items:center;gap:8px;padding:12px 16px 4px}
+.wz-head h2{flex:1;margin:0;font-size:20px;font-weight:600}
+.wz-head button{border:0;background:none;color:var(--accent);font-size:16px;min-height:44px;padding:0 8px;font-weight:600}
+.wz-dots{display:flex;gap:6px;padding:4px 16px 12px;overflow-x:auto;scrollbar-width:none}
+.wz-dots::-webkit-scrollbar{display:none}
+.wz-where{display:none;padding:0 16px 8px;font-size:16px;color:var(--muted)}
+}
+.wz-dots button{flex:1 0 auto;border:0;border-radius:999px;padding:6px 10px;min-height:36px;font-size:14px;background:var(--seg-track);color:var(--muted);display:flex;align-items:center;gap:6px;transition:background .2s,color .2s}
+.wz-dots button.on{background:var(--card);color:var(--fg);font-weight:600;box-shadow:var(--seg-shadow)}
+.wz-dots i{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}
+.wz-dots i.ok{background:var(--ok)}.wz-dots i.todo{background:var(--hot)}.wz-dots i.warn{background:var(--warn)}
+.wz-body{flex:1;min-height:0;position:relative;overflow:hidden}
+.wz-step{position:absolute;inset:0;overflow:auto;padding:0 16px 16px;display:flex;flex-direction:column;gap:12px}
+.wz-step.in-r{animation:wzR .26s ease both}.wz-step.in-l{animation:wzL .26s ease both}
+@keyframes wzR{from{opacity:0;transform:translateX(28px)}to{opacity:1;transform:none}}
+@keyframes wzL{from{opacity:0;transform:translateX(-28px)}to{opacity:1;transform:none}}
+.wz-card{background:var(--card);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.wz-card h3{margin:0;font-size:20px;font-weight:600}
+.wz-card .wz-lead{margin:0;color:var(--muted);font-size:16px}
+.wz-sum{display:inline-flex;align-self:flex-start;align-items:center;gap:6px;border-radius:999px;padding:4px 12px;font-size:15px;font-weight:600}
+.wz-sum.ok{background:var(--ok-soft);color:var(--ok)}.wz-sum.todo{background:var(--hot-soft);color:var(--hot)}.wz-sum.warn{background:var(--warn-soft);color:var(--warn)}
+.wz-it{display:grid;grid-template-columns:28px 1fr;gap:2px 10px;padding:12px 0;border-top:1px solid var(--line)}
+.wz-it:first-of-type{border-top:0}
+.wz-ic{grid-row:span 3;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:15px;font-weight:700}
+.wz-ic.ok{background:var(--ok-soft);color:var(--ok)}.wz-ic.todo{background:var(--hot-soft);color:var(--hot)}.wz-ic.warn{background:var(--warn-soft);color:var(--warn)}
+.wz-it b{font-size:16px;font-weight:600}
+.wz-it .wz-tag{font-size:13px;font-weight:600;margin-left:6px}
+.wz-it .wz-tag.ok{color:var(--ok)}.wz-it .wz-tag.todo{color:var(--hot)}.wz-it .wz-tag.warn{color:var(--warn)}
+.wz-it p{margin:0;font-size:16px;color:var(--muted);overflow-wrap:anywhere}
+.wz-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.wz-acts button,.wz-acts a{border:1px solid var(--accent);color:var(--accent);background:var(--card);border-radius:10px;min-height:40px;padding:0 14px;font-size:15px;display:inline-flex;align-items:center;text-decoration:none;font-weight:600}
+.wz-acts .pri{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+.wz-confirm{background:var(--bg);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;animation:up .2s ease;grid-column:2}
+.wz-confirm code{font-family:var(--mono);font-size:13px;background:var(--card);border-radius:8px;padding:6px 8px;overflow-wrap:anywhere}
+.wz-msg{grid-column:2;font-size:15px;border-radius:10px;padding:8px 10px;animation:up .2s ease}
+.wz-msg.bad{background:var(--hot-soft);color:var(--hot)}.wz-msg.good{background:var(--ok-soft);color:var(--ok)}
+.wz-qr{align-self:center;width:220px;height:220px;background:#fff;border-radius:16px;padding:10px;display:grid;place-items:center}
+.wz-qr svg,.wz-qr img{width:100%;height:100%;display:block}
+.wz-url{align-self:center;font-family:var(--mono);font-size:16px;text-align:center;overflow-wrap:anywhere}
+.wz-foot{display:flex;gap:8px;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--bg)}
+.wz-foot button{flex:1;min-height:48px;border-radius:999px;font-size:16px;font-weight:600;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+.wz-foot .pri{background:var(--primary);color:var(--primary-fg);border-color:var(--primary)}
+.wz-foot button:disabled{opacity:.4}
+.wz-foot .wz-re.spin::before{content:"";display:inline-block;width:14px;height:14px;margin-right:6px;vertical-align:-2px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--accent);animation:spin .8s linear infinite}
+@media (max-width:699px){
+  .wz-dots{gap:4px;padding-bottom:4px}
+  #setupWiz .wz-dots button{flex:1 1 0;min-width:0;min-height:28px;padding:0;border:0;-webkit-appearance:none;appearance:none;background:transparent;box-shadow:none;justify-content:center;align-items:center}
+  .wz-dots button span{display:none}
+  #setupWiz .wz-dots i{display:block;flex:1 1 auto;width:auto;height:6px;border-radius:3px;opacity:.45;transition:opacity .2s,height .2s}
+  #setupWiz .wz-dots button.on i{opacity:1;height:8px}
+  .wz-dots i:not(.ok):not(.todo):not(.warn){background:var(--muted)}
+  .wz-where{display:block}
+}/* ↑ 上面引導那段 @media 原本少了收尾括號，補在這裡（內容沒動） */
+
+/* 釘選訊息 */
+#chat{position:relative}
+#chat>.bar{position:relative;z-index:6} /* 訊息泡泡現在有定位（放圖釘），頂列要蓋在上面，模型選單才不會被泡泡擋住 */
+#msgs .bub.me,#msgs .bub.ai{position:relative}
+.pinb{position:absolute;top:-12px;right:-8px;z-index:2;display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--card);color:var(--muted);cursor:pointer;opacity:0;transform:scale(.85);transition:opacity .15s,transform .15s,color .15s;box-shadow:0 1px 4px var(--panel-shadow)}
+.pinb .glyph{width:16px;height:16px}
+.bub.me .pinb{right:auto;left:-14px}
+@media (hover:hover){#msgs .bub:hover .pinb,.pinb:focus-visible{opacity:1;transform:none}.pinb:hover{color:var(--accent)}}
+#msgs .bub.pinned .pinb{opacity:1;transform:none;color:var(--accent);border-color:var(--accent)}
+#msgs .bub.pinned .pinb .glyph{fill:currentColor}
+#msgs .bub.flash{animation:pinFlash 1.8s ease}
+#msgs .bub.ai.flash{box-shadow:0 0 0 3px var(--accent)}
+#msgs .bub.me.flash{box-shadow:0 0 0 3px var(--accent)}
+@keyframes pinFlash{0%,60%{background:var(--accent-soft)}}
+#pinBtn{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;min-height:44px;min-width:44px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--accent);font-size:14px;font-weight:700;cursor:pointer;animation:fadeIn .2s ease}
+#pinBtn .glyph{width:18px;height:18px;fill:currentColor}
+#pinBtn[aria-expanded="true"]{border-color:var(--accent);background:var(--accent-soft)}
+#pinPanel{position:absolute;left:0;right:0;z-index:55;padding:0 max(12px,calc((100% - 760px) / 2));pointer-events:none}
+#pinPanel>div{pointer-events:auto;display:flex;flex-direction:column;max-height:min(60vh,440px);background:var(--card);color:var(--fg);border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;box-shadow:0 12px 28px var(--panel-shadow);overflow:hidden;animation:pinDown .22s ease both}
+#pinPanel.closing>div{animation:pinUp .16s ease forwards}
+@keyframes pinDown{from{clip-path:inset(0 0 100% 0);opacity:.4}to{clip-path:inset(0 0 0 0);opacity:1}}
+@keyframes pinUp{from{clip-path:inset(0 0 0 0);opacity:1}to{clip-path:inset(0 0 100% 0);opacity:.4}}
+.pinhead{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-bottom:1px solid var(--line);font-size:15px;font-weight:700}
+.pinhead span{flex:1}
+.pinhead button{min-height:40px;padding:0 12px;border:0;border-radius:10px;background:none;color:var(--accent);font-size:15px;cursor:pointer}
+#pinList{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.pinrow{display:flex;align-items:stretch;border-bottom:1px solid var(--line)}
+.pinrow:last-child{border-bottom:0}
+.pinrow .pgo{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:10px 8px 10px 16px;border:0;background:none;color:var(--fg);text-align:left;font-size:16px;cursor:pointer}
+.pinrow .pgo:hover{background:var(--bg)}
+.pinrow .pgo small{font-size:12px;color:var(--muted)}
+.pinrow .pgo span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5;overflow-wrap:anywhere}
+.pinrow .pun{flex:none;width:48px;border:0;background:none;color:var(--muted);cursor:pointer}
+.pinrow .pun:hover{color:var(--hot)}
+#msgPop{position:fixed;z-index:70;min-width:180px;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 24px var(--panel-shadow);animation:mdlIn .16s ease}
+#msgPop button{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:6px 10px;border:0;border-radius:8px;background:none;color:var(--fg);font-size:16px;text-align:left}
+#msgPop button .glyph{width:18px;height:18px;color:var(--accent)}
+@media (max-width:599px){#pinBtn{padding:0 6px;min-width:40px}}
+@media (prefers-reduced-motion:reduce){#pinPanel>div,#pinPanel.closing>div,#msgs .bub.flash,#msgPop{animation:none}}
+/* 通知欄（電腦 ≥1100 右側；窄的時候清單頁上方「通知」鈕開面板） */
+#notes,#notesBtn{display:none}
+@media (max-width:1099px){#notesBtn{display:grid;position:relative}}
+.nbadge{position:absolute;top:2px;right:0;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:var(--hot);color:#fff;font-size:11px;font-weight:700;line-height:18px;text-align:center;pointer-events:none}
+.nbadge:empty{display:none}
+@media (min-width:1100px){
+  #app{grid-template-columns:var(--lw,360px) minmax(0,1fr) var(--nw,320px);transition:grid-template-columns .25s ease}
+  #app.nfold{--nw:60px}
+  body.resizing #app{transition:none}
+  #notes{display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden;border-left:1px solid var(--line);background:var(--phone)}
+  #notes .nbar{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;min-height:61px;border-bottom:1px solid var(--line)}
+  #notes .nbar h2{flex:1;margin:0;font-size:18px;font-weight:700;white-space:nowrap;overflow:hidden;transition:opacity .2s}
+  #notesFold{position:relative}
+  #notesFold .glyph{transition:transform .25s ease}
+  #notesBody{flex:1;min-height:0;overflow:auto;padding:4px 0 16px;transition:opacity .2s}
+  #app.nfold #notes .nbar h2,#app.nfold #notesBody{opacity:0;pointer-events:none}
+  #app.nfold #notes .nbar{padding-inline:8px}
+}
+.ngrp{display:flex;align-items:baseline;gap:6px;padding:14px 16px 4px;font-size:14px;font-weight:700;color:var(--fg)}
+.ngrp small{font-size:12px;font-weight:400;color:var(--muted)}
+.ngrp em{margin-left:auto;font-style:normal;font-size:12px;color:var(--muted)}
+.nempty{padding:4px 16px 8px;font-size:14px;color:var(--muted)}
+.nrow{display:flex;align-items:flex-start;gap:10px;width:100%;padding:10px 16px;border:0;background:none;color:var(--fg);text-align:left;cursor:pointer;transition:opacity .25s,background .15s}
+.nrow:hover{background:var(--bg)}
+.nrow .ndot{flex:none;width:10px;height:10px;margin-top:7px;border-radius:50%;background:var(--accent)}
+.nrow .ndot.k-wait{background:var(--warn)}
+.nrow .ndot.k-err{background:var(--hot)}
+.nrow .nt{flex:1;min-width:0;display:flex;flex-direction:column}
+.nrow .nt b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nrow .nt span{font-size:14px;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.nrow .nago{flex:none;font-size:12px;color:var(--muted);margin-top:3px}
+.nrow.read{opacity:.45}
+.nrow.read .ndot{background:var(--line)}
+#notesSheet{gap:0}
+#notesSheetBody{margin:0 -16px}
+@media (prefers-reduced-motion:reduce){#app{transition:none!important}}
+/* 右側通知欄、通知鈕藏起來；換家、模型、思考深度放指令區最上面（右上角小選單 8:00 放回，兩邊都能換） */
+#notes,#notesBtn{display:none!important}
+@media (min-width:1100px){#app{grid-template-columns:var(--lw,360px) minmax(0,1fr)}}
+#cmdSheet .swTop{font-weight:700;border-color:var(--accent);color:var(--accent)}
+#effRow button{flex:1 1 0;min-width:0}
+/* 右上角選單升級（換家／模型／思考深度）＋網頁連結收集、釘選 */
+#mdlEff{color:var(--muted);font-weight:500;white-space:nowrap}
+#mdlBtn{max-width:220px}
+.mdlmenu{min-width:264px;max-width:calc(100vw - 16px);max-height:calc(var(--vvh,100dvh) - 96px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.mdlmenu .mdlsec{display:flex;align-items:baseline;gap:6px;padding:10px 10px 4px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+.mdlmenu .mdlsec:first-child{padding-top:4px}
+.mdlmenu .mdlsec small{font-weight:400;font-size:12px;margin-left:auto}
+.mdlmenu button .ml{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mdlmenu button small{margin-left:0}
+.mdlmenu button .glyph{margin-left:2px}
+.mdlmenu .mav{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:700;background:var(--accent-soft);color:var(--accent)}
+.mdlmenu .mav.codex{background:color-mix(in srgb,var(--av-codex) 18%,transparent);color:var(--av-codex)}
+.mdlmenu .mav.gemini{background:color-mix(in srgb,var(--av-gemini) 18%,transparent);color:var(--av-gemini)}
+.mdlmenu button:disabled{opacity:.5;cursor:default}
+@media (max-width:599px){#chat>.bar{gap:4px;padding-right:8px}#mdlBtn{max-width:116px;padding:0 3px 0 8px}#mdlBtn .glyph{width:13px;height:13px}#mdlName .mver{display:none}}
+.lnk{position:relative;flex:0 0 auto}
+#lnkBtn{display:inline-flex;align-items:center;gap:3px;min-height:44px;min-width:44px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);font-size:14px;font-weight:600;cursor:pointer;animation:fadeIn .2s ease;transition:background .15s,border-color .15s}
+#lnkBtn .glyph{width:18px;height:18px;color:var(--accent)}
+#lnkBtn[aria-expanded="true"]{border-color:var(--accent);background:var(--accent-soft)}
+#lnkN:empty{display:none}
+.lnkmenu{position:absolute;right:0;top:calc(100% + 6px);z-index:60;width:360px;max-width:calc(100vw - 16px);max-height:calc(var(--vvh,100dvh) - 96px);overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:4px 6px 6px;border:1px solid var(--line);border-radius:12px;background:var(--card);box-shadow:0 8px 24px var(--panel-shadow);transform-origin:top right;animation:mdlIn .18s ease}
+.lnkmenu.closing{animation:mdlOut .14s ease forwards}
+.lnkmenu .mdlsec{display:flex;align-items:baseline;gap:6px;padding:10px 8px 4px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--muted)}
+.lnkmenu .mdlsec:first-child{padding-top:6px}
+.lnkmenu .mdlsec small{font-weight:400;font-size:12px;margin-left:auto}
+.lnkmenu .lempty{padding:2px 8px 10px;font-size:14px;color:var(--muted)}
+.wlrow{display:flex;align-items:center;min-height:52px}
+.wlrow .lgo{flex:1;min-width:0;display:flex;align-items:center;gap:10px;padding:7px 4px 7px 8px;color:var(--fg);text-decoration:none;border-radius:8px}
+.wlrow .lgo:hover,.wlrow .lgo:focus-visible{background:var(--bg)}
+.lav{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:hsl(var(--h,160) 45% 91%);color:hsl(var(--h,160) 55% 28%)}
+:root[data-theme="dark"] .lav{background:hsl(var(--h,160) 28% 22%);color:hsl(var(--h,160) 65% 80%)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .lav{background:hsl(var(--h,160) 28% 22%);color:hsl(var(--h,160) 65% 80%)}}
+.wlrow .lt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+.wlrow .lt b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wlrow .lt span{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wlrow .lscope{flex:none;min-height:28px;padding:0 8px;margin-right:2px;border:1px solid var(--line);border-radius:999px;background:none;color:var(--muted);font-size:12px;cursor:pointer;white-space:nowrap}
+.wlrow .lscope:hover{color:var(--fg);border-color:var(--muted)}
+.wlrow .lpin{flex:none;width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color .15s,transform .15s}
+.wlrow .lpin .glyph{width:18px;height:18px}
+.wlrow .lpin:hover{color:var(--fg)}
+.wlrow .lpin.on{color:var(--accent)}
+.wlrow .lpin.on .glyph{fill:currentColor}
+.wlrow .lpin:active{transform:scale(.88)}
+.lnkmenu hr{border:0;border-top:1px solid var(--line);margin:4px 2px}
+#notesBody .wlrow .lgo,#notesSheetBody .wlrow .lgo{padding-left:16px}
+#swAsk{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:16px;background:var(--scrim);animation:fadeIn .16s ease}
+#swAsk[hidden]{display:none}
+#swAsk .swa{width:min(360px,100%);max-height:calc(var(--vvh,100dvh) - 32px);overflow:auto;padding:18px 18px 14px;border-radius:16px;background:var(--card);color:var(--fg);box-shadow:0 16px 40px var(--panel-shadow);animation:mdlIn .18s ease}
+#swAsk h3{margin:0 0 6px;font-size:18px}
+#swAsk p{margin:0 0 8px;font-size:15px;line-height:1.55}
+#swAsk .swn{margin:0 0 8px;padding-left:18px;font-size:13px;color:var(--muted)}
+#swAsk .swn:empty{display:none}
+#swAsk .swn li.bad{color:var(--hot)}
+#swAsk textarea{width:100%;box-sizing:border-box;min-height:56px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;font-size:16px;resize:vertical}
+#swAsk .swab{display:flex;gap:8px;margin-top:10px}
+#swAsk .swab button{flex:1;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--fg);font-size:16px;cursor:pointer}
+#swAsk .swab button.pri{border-color:transparent;background:var(--primary);color:var(--primary-fg);font-weight:600}
+#swAsk .swab button:disabled{opacity:.5}
+@media (max-width:599px){#lnkBtn{min-width:40px;padding:0 5px;gap:1px}.lnkmenu{width:calc(100vw - 16px)}}
+@media (prefers-reduced-motion:reduce){#lnkBtn,#swAsk,#swAsk .swa,.lnkmenu,.lnkmenu.closing{animation:none}}
+/* 右上角模型鈕、連結鈕縮小，標題多留字 */
+#chat>.bar{gap:6px}
+#mdlBtn{min-height:32px;max-width:190px;gap:1px;padding:0 4px 0 9px;border-radius:9px;font-size:13px;font-weight:600;line-height:1}
+#mdlBtn .glyph{width:13px;height:13px}
+#mdlEff .dot{margin:0 3px;color:var(--muted)}
+#lnkBtn{min-height:32px;min-width:32px;gap:2px;padding:0 6px;border-radius:9px;font-size:12px;font-weight:600}
+#lnkBtn .glyph{width:15px;height:15px}
+.mdl,.lnk{align-self:center}
+/* 看起來小，手指按的範圍上下各多 7px（還是約 44px 高） */
+/* 圖釘鈕跟著一樣小，三顆並排高度一致 */
+#pinBtn{min-height:32px;min-width:32px;gap:2px;padding:0 6px;border-radius:9px;font-size:12px;align-self:center}
+#pinBtn .glyph{width:15px;height:15px}
+@media (max-width:599px){#pinBtn{min-height:30px;min-width:30px;padding:0 4px;font-size:11px}#pinBtn .glyph{width:14px;height:14px}}
+#mdlBtn,#lnkBtn,#pinBtn{position:relative}
+#mdlBtn::after,#lnkBtn::after,#pinBtn::after{content:'';position:absolute;inset:-7px -2px}
+@media (max-width:599px){
+  #chat>.bar{gap:4px}
+  #mdlBtn{max-width:88px;min-height:30px;padding:0 2px 0 7px;font-size:12px}
+  #mdlBtn .glyph{width:12px;height:12px}
+  #mdlName .mver{display:none}
+  #mdlEff .dot{margin:0 1px}
+  #lnkBtn{min-height:30px;min-width:30px;padding:0 4px;font-size:11px}
+  #lnkBtn .glyph{width:14px;height:14px}
+}
+#swAsk.closing{animation:fadeOut .14s ease forwards}
+#swAsk.closing .swa{animation:mdlOut .14s ease forwards}
+@keyframes fadeOut{to{opacity:0}}
+@media (prefers-reduced-motion:reduce){#swAsk.closing,#swAsk.closing .swa{animation:none}}
+/* 三個下拉面板改緊湊
+   列高 34（整列可點、列與列之間沒空隙）、字 14、說明小字 12、頭像 20、面板寬貼內容；手機 390 三段全展開不用捲 */
+.mdlmenu{min-width:0;width:max-content;max-width:min(260px,calc(100vw - 16px));padding:4px;border-radius:10px;box-shadow:0 6px 18px var(--panel-shadow)}
+.mdlmenu button{min-height:34px;gap:8px;padding:0 10px;border-radius:6px;font-size:14px;line-height:1.2}
+.mdlmenu button.on{font-weight:500}
+.mdlmenu button small,.mdlmenu .mdlsec small{font-size:12px;font-weight:400;color:var(--muted);white-space:nowrap}
+.mdlmenu button .ml{min-width:56px}
+.mdlmenu button .glyph{width:14px;height:14px;margin-left:0}
+.mdlmenu .mdlsec{padding:6px 10px 2px;font-size:12px;font-weight:500;letter-spacing:0}
+.mdlmenu .mdlsec:first-child{padding-top:4px}
+.mdlmenu .mdlsec small{padding-right:22px}
+.mdlmenu hr,.lnkmenu hr{margin:4px 6px}
+.mdlmenu .mav{width:20px;height:20px;font-size:10px;font-weight:600}
+.mdlmenu .mdlerr{padding:2px 10px 4px}
+.lnkmenu{width:300px;padding:4px;border-radius:10px;box-shadow:0 6px 18px var(--panel-shadow)}
+.lnkmenu .mdlsec{padding:6px 8px 2px;font-weight:500;letter-spacing:0}
+.lnkmenu .mdlsec:first-child{padding-top:4px}
+.lnkmenu .lempty{padding:2px 8px 6px;font-size:13px}
+.lnkmenu .wlrow{min-height:40px}
+.lnkmenu .wlrow .lgo{gap:8px;padding:4px 4px 4px 8px;border-radius:6px}
+.lnkmenu .lav{width:20px;height:20px;font-size:10px;font-weight:600}
+.lnkmenu .wlrow .lt{gap:0}
+.lnkmenu .wlrow .lt b{font-size:14px;font-weight:500;line-height:1.3}
+.lnkmenu .wlrow .lt span{font-size:12px;line-height:1.3}
+.lnkmenu .wlrow .lpin{width:34px;height:34px;border-radius:6px}
+.lnkmenu .wlrow .lpin .glyph{width:15px;height:15px}
+.lnkmenu .wlrow .lscope{min-height:24px;font-size:11px}
+#swAsk .swa{width:min(320px,100%);padding:14px 14px 12px;border-radius:12px}
+#swAsk h3{margin:0 0 4px;font-size:16px}
+#swAsk p{margin:0 0 8px;font-size:14px;line-height:1.5}
+#swAsk textarea{min-height:40px;padding:6px 10px;border-radius:8px;font-size:16px}
+#swAsk .swab{margin-top:8px}
+#swAsk textarea{display:block;height:48px}
+#swAsk .err:empty{display:none}
+#swAsk .swab button{min-height:40px;border-radius:10px;font-size:15px}
+.swline{font-size:13px;font-weight:500}
+.swline.enter{animation:fadein .18s ease}
+.swwait{font-size:13px}
+#updbar{transition:transform .2s cubic-bezier(.32,.72,0,1),opacity .2s}
+@media (max-width:599px){.lnkmenu{width:min(300px,calc(100vw - 16px))}}
+@media (prefers-reduced-motion:reduce){#updbar{transition:none}.swline.enter{animation:none}}
+/* 兩層選單：第一層三列（換家／模型／思考深度＋目前值 ›）；手機同面板往左滑進第二層，電腦往左側邊展開 */
+.mdlmenu .mdlroot{min-width:200px}
+.mdlmenu .mdlgo .ml{flex:none;min-width:0}
+.mdlmenu .mdlgo small{margin-left:auto;padding-left:12px;max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.mdlmenu .mdlgo .glyph,.mdlmenu .mdlback .glyph{visibility:visible;width:14px;height:14px;color:var(--muted)}
+.mdlmenu .mdlgo.open{background:var(--bg)}
+.mdlmenu .mdlback{gap:4px;padding-left:6px;font-weight:500;color:var(--fg)}
+.mdlmenu .mdlback small{margin-left:auto;padding-left:12px}
+.mdlmenu .mdlsub>.mdlback{border-bottom:1px solid var(--line);border-radius:6px 6px 0 0;margin-bottom:2px}
+.mdlmenu.insub .mdlroot{display:none}
+.mdlmenu{overflow-x:hidden} /* 第二層滑進來時不閃出橫向捲軸 */
+.mdlmenu .mdlsub.enter{animation:mdlSubIn .17s ease}
+.mdlmenu .mdlroot.back{animation:mdlSubBack .17s ease}
+@keyframes mdlSubIn{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes mdlSubBack{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}
+@media (min-width:600px){
+  .mdlmenu{overflow:visible;max-height:none}
+  .mdlmenu.insub .mdlroot{display:block}
+  .mdlmenu .mdlsub{position:absolute;right:calc(100% + 4px);top:0;width:max-content;min-width:200px;max-width:260px;max-height:calc(var(--vvh,100dvh) - 120px);overflow:auto;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--card);box-shadow:0 6px 18px var(--panel-shadow)}
+  .mdlmenu .mdlsub>.mdlback{display:none}
+  .mdlmenu .mdlsub.enter{animation:mdlFly .16s ease}
+  @keyframes mdlFly{from{opacity:0;transform:translateX(6px)}to{opacity:1;transform:none}}
+}
+@media (prefers-reduced-motion:reduce){.mdlmenu .mdlsub.enter,.mdlmenu .mdlroot.back{animation:none}}
 </style>
 </head>
 <body>
@@ -833,12 +1178,15 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <symbol id="bridge-icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="bridge-icon-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
   <symbol id="bridge-icon-clip" viewBox="0 0 24 24"><path d="m19 11-8.8 8.8a4.2 4.2 0 0 1-5.9-5.9l9.6-9.6a3 3 0 0 1 4.2 4.2l-9.3 9.3a1.5 1.5 0 0 1-2.1-2.1l8.1-8.1"/></symbol>
+  <symbol id="bridge-icon-inbox" viewBox="0 0 24 24"><path d="M3 13h5l1.5 3h5l1.5-3h5M5.5 5h13L21 13v6H3v-6Z"/></symbol>
   <symbol id="bridge-icon-pin" viewBox="0 0 24 24"><path d="M12 17v5m-7-5h14v-2l-3-3V5h2V3H6v2h2v7l-3 3Z"/></symbol>
   <symbol id="bridge-icon-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4m-4 4v2"/></symbol>
   <symbol id="bridge-icon-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
   <symbol id="bridge-icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="bridge-icon-back" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="bridge-icon-next" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="bridge-icon-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+  <symbol id="bridge-icon-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="bridge-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
   <symbol id="bridge-icon-slash" viewBox="0 0 24 24"><path d="m7 19 10-14"/></symbol>
   <symbol id="bridge-icon-send" viewBox="0 0 24 24"><path d="M12 19V5m-6 6 6-6 6 6"/></symbol>
@@ -856,6 +1204,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
       <div class="bar-row">
         <h1 class="brand"><img src="/icons/icon-180.png" alt="" width="32" height="32">BridgeCLI</h1>
         <button class="hb" id="artifactBtn" aria-label="頁面" aria-haspopup="dialog" aria-controls="artifactPanel" hidden><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-pages"/></svg></span></button>
+        <button class="hb" id="notesBtn" aria-label="通知" aria-haspopup="dialog" aria-controls="notesSheet"><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-inbox"/></svg></span><span class="nbadge" id="notesBtnN"></span></button>
         <button class="hb" id="viewBtn" aria-label="設定"><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-settings"/></svg></span></button>
         <button class="hb" id="bell" aria-label="通知" hidden><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-bell-off"/></svg></span></button>
         <button class="hb add" id="plus" aria-label="新增" disabled><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-plus"/></svg></span></button>
@@ -882,8 +1231,12 @@ html.kbon .sheet .go{position:static;box-shadow:none}
     <header class="bar">
       <button class="back" id="back" aria-label="回清單"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-back"/></svg></button>
       <span class="cav" id="cav" aria-hidden="true"></span><div class="tt"><b id="ctitle"></b><span id="csub"></span></div>
+      <button type="button" id="pinBtn" aria-haspopup="true" aria-expanded="false" aria-controls="pinPanel" title="釘選的訊息" hidden><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-pin"/></svg><span id="pinN"></span></button>
+      <div class="lnk" id="lnk" hidden><button type="button" id="lnkBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="lnkMenu" title="這個對話的網頁"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-link"/></svg><span id="lnkN"></span></button><div class="lnkmenu" id="lnkMenu" role="menu" hidden></div></div>
+      <div class="mdl" id="mdl"><button type="button" id="mdlBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="mdlMenu" title="換家、換模型、思考深度"><span id="mdlName">模型</span><span id="mdlEff"></span><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-down"/></svg></button><div class="mdlmenu" id="mdlMenu" role="menu" hidden></div></div>
       <div class="seg" id="seg"><button class="on" data-v="clean" aria-label="對話" title="對話"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-chat"/></svg><span class="segt">對話</span></button><button data-v="term" aria-label="CLI" title="CLI"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-term"/></svg><span class="segt">CLI</span></button></div>
     </header>
+    <div id="pinPanel" hidden><div><div class="pinhead"><span id="pinHead">釘選</span><button type="button" id="pinClose">收起</button></div><div id="pinList"></div></div></div>
     <div id="msgs" class="scroll"></div>
     <pre id="screen" class="scroll" hidden></pre>
     <div id="tty" hidden><button id="ttyDown" type="button" hidden>↓ 回到最新</button></div>
@@ -893,6 +1246,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
       <div class="row opts" id="waitOpts"></div>
       <div class="row"><button data-k="esc">取消</button><button data-act="term">看 CLI</button></div>
     </div>
+    <div class="sleepbar" id="sleepBar" role="status" hidden><span id="sleepMsg">重開機前開著，打字會自動叫醒</span><button type="button" id="wakeBtn">叫醒</button></div>
     <div class="chips" id="chips" hidden></div>
     <footer class="composer" id="composer">
       <div class="toolpill">
@@ -911,6 +1265,10 @@ html.kbon .sheet .go{position:static;box-shadow:none}
     </footer>
     <div class="ro" id="ro" hidden></div>
   </section>
+  <aside id="notes" aria-label="通知">
+    <header class="nbar"><button class="hb" id="notesFold" aria-label="收起通知欄" aria-expanded="true" aria-controls="notesBody"><span class="ico"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-inbox"/></svg></span><span class="nbadge" id="notesFoldN"></span></button><h2>通知</h2></header>
+    <div id="notesBody" class="scroll"></div>
+  </aside>
 </div>
 
 <div class="mask" id="mask"></div>
@@ -930,6 +1288,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="oldbox" id="oldBox" hidden>
     <div class="hint">7 天內關掉的對話，點一個重開。</div>
     <input id="oldQ" placeholder="搜尋對話標題">
+    <div class="tgs seg" id="oldF" role="group" aria-label="篩選舊對話"><button type="button" class="tg" data-of="cli">BridgeCLI 開的</button><button type="button" class="tg" data-of="all">全部</button></div>
     <div class="oldlist" id="oldList"><div class="empty">讀取中…</div></div>
     <div class="field" id="oldWho">接手的帳號
       <div class="tgs" id="oldTgs"></div>
@@ -988,6 +1347,13 @@ html.kbon .sheet .go{position:static;box-shadow:none}
     <button data-act="spawn" class="spawnBtn go">開子視窗…</button>
     <div class="sub">開一個新對話做旁邊的事，前因後果自動帶過去；做完結論自動回到這裡。</div>
   </div>
+  <div class="field" id="modelField">換家・模型
+    <div class="cmdrow"><button data-act="switch" class="swTop">換家<small>交給別家（Codex、Gemini）或別的帳號接著做</small></button></div>
+    <div class="cmdrow" id="modelRowX"><button data-cmd="/model" data-term="1">/model<small>打開模型選單</small></button></div>
+    <div class="cmdrow seg" id="modelRow"><button data-cmd="/model opus" aria-pressed="false">Opus<small>最聰明</small></button><button data-cmd="/model sonnet" aria-pressed="false">Sonnet<small>平常用</small></button><button data-cmd="/model haiku" aria-pressed="false">Haiku<small>最快最省</small></button></div>
+    <div class="cmdrow seg" id="effRow"><button data-cmd="/effort low">低</button><button data-cmd="/effort medium">中</button><button data-cmd="/effort high">高</button><button data-cmd="/effort xhigh">很高</button><button data-cmd="/effort max">最高</button></div>
+    <div class="sub" id="effSub">思考深度：越高想得越久、用量越多</div>
+  </div>
   <div class="field" id="modeField">權限模式（做事前先問你嗎）
     <div class="cmdrow" id="modeRow"><button data-mode="每次都問">Manual<small>每次都問（預設）</small></button><button data-mode="改檔不問">Accept edits<small>改檔不問</small></button><button data-mode="只規劃不動手">Plan<small>只規劃不動手</small></button><button data-mode="全部自動（不問）">Bypass permissions<small>全部自動，什麼都不問</small></button></div>
     <div class="sub" id="modeMsg" role="status"></div>
@@ -995,10 +1361,6 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="field" id="modeFieldX" hidden>權限模式（做事前先問你嗎）
     <div class="cmdrow"><button data-key="btab">換下一種</button></div>
     <div class="sub">現在：<b id="modeNowX">讀取中</b></div>
-  </div>
-  <div class="field" id="modelField">模型
-    <div class="cmdrow" id="modelRowX"><button data-cmd="/model" data-term="1">/model<small>打開模型選單</small></button></div>
-    <div class="cmdrow seg" id="modelRow"><button data-cmd="/model opus" aria-pressed="false">Opus<small>最聰明</small></button><button data-cmd="/model sonnet" aria-pressed="false">Sonnet<small>平常用</small></button><button data-cmd="/model haiku" aria-pressed="false">Haiku<small>最快最省</small></button></div>
   </div>
   <div class="field">對話整理
     <div class="cmdrow"><button data-cmd="/compact" data-confirm="把前面的對話整理成摘要：之後回得比較快、省額度，但早先的細節會變模糊。要整理嗎？">/compact<small>整理成摘要，變快、省額度</small></button></div>
@@ -1008,7 +1370,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
     <div class="sub">按了會切到 CLI 顯示結果。</div>
   </div>
   <div class="field">這個對話
-    <div class="cmdrow"><button data-act="pin" id="pinBtn">置頂</button><button data-act="rename">改名</button><button data-act="move">移到分區</button><button data-act="switch">換家<small>交給別家或別的帳號接著做</small></button><button data-act="todesk" hidden>送回電腦<small>在電腦桌面 App 接著聊</small></button></div>
+    <div class="cmdrow"><button data-act="pin" id="pinBtn">置頂</button><button data-act="rename">改名</button><button data-act="move">移到分區</button><button data-act="todesk" hidden>送回電腦<small>在電腦桌面 App 接著聊</small></button></div>
   </div>
   <div class="field danger">小心使用
     <div class="cmdrow"><button data-cmd="/clear" data-confirm="清空後，它會忘記這段對話的所有內容，找不回來。確定要清空嗎？">/clear<small>清空重來</small></button><button data-act="close">收起對話<small>可從「新增 → 舊對話」重開</small></button></div>
@@ -1016,6 +1378,10 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="err" id="cmdErr"></div>
 </div>
 
+<div class="sheet" id="notesSheet" role="dialog" aria-label="通知">
+  <div class="vhead"><h2>通知</h2><button class="x done" data-close="1">完成</button></div>
+  <div id="notesSheetBody"></div>
+</div>
 <div class="sheet" id="viewSheet" role="dialog" aria-label="設定">
   <div class="vhead"><h2>設定</h2><button class="done" data-close="1">完成</button></div>
   <div class="grpt">顯示方式</div>
@@ -1058,6 +1424,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <button class="vreset" id="hkReset">快速鍵回到預設</button>
   <div class="grpt">其他設定</div>
   <div class="vrow"><button data-open="secSheet">分區管理</button><button data-open="loginSheet">帳號登入</button></div>
+  <div class="vrow"><button id="wizOpen">設定引導</button></div>
   <div class="vrow" id="roleMenu" hidden><button data-open="roleSheet">角色機（選裝）</button></div>
   <label class="inrow"><span>自動檢查更新<small>到 GitHub 看 BridgeCLI 和角色機有沒有新版</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="optUpd"></span></label>
 </div>
@@ -1086,7 +1453,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="vhead"><button class="bk" data-back="1">‹ 設定</button><h2>分區管理</h2><button class="x done" data-close="1">完成</button></div>
   <div class="hint">新增、改名、排順序。這裡改的只影響網頁，不會動到桌面 App；桌面 App 有的分區會自動出現在這裡。</div>
   <div class="seclist" id="secList"></div>
-  <div class="secadd"><input id="secNew" placeholder="新分區名稱，例如：客戶案" maxlength="24"><button id="secAddBtn">新增</button></div>
+  <div class="secadd"><input id="secNew" placeholder="新分區名稱，例如：工作" maxlength="24"><button id="secAddBtn">新增</button></div>
   <div class="err" id="secErr"></div>
 </div>
 
@@ -1169,6 +1536,27 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <label class="field">換過去時交代（可不填）<textarea id="swNote" rows="2" placeholder="例：接著把第三段改完"></textarea></label>
   <div class="err" id="swErr"></div>
   <button class="go" id="goSwitch">換過去</button>
+</div>
+
+<div id="swAsk" role="alertdialog" aria-modal="true" aria-labelledby="swAskT" hidden>
+  <div class="swa">
+    <h3 id="swAskT">換家</h3>
+    <p id="swAskP"></p>
+    <ul class="swn" id="swAskN"></ul>
+    <textarea id="swAskNote" rows="2" placeholder="換過去時交代（可不填）"></textarea>
+    <div class="err" id="swAskErr"></div>
+    <div class="swab"><button type="button" id="swAskNo">取消</button><button type="button" id="swAskGo" class="pri">換過去</button></div>
+  </div>
+</div>
+
+<div id="setupWiz" role="dialog" aria-modal="true" aria-label="設定引導">
+  <div class="wz">
+    <div class="wz-head"><h2>設定引導</h2><button type="button" id="wzLater">稍後再說</button></div>
+    <div class="wz-dots" id="wzDots"></div>
+    <div class="wz-where" id="wzWhere"></div>
+    <div class="wz-body" id="wzBody"></div>
+    <div class="wz-foot"><button type="button" id="wzPrev">上一步</button><button type="button" id="wzRe" class="wz-re">重新檢查</button><button type="button" id="wzNext" class="pri">下一步</button></div>
+  </div>
 </div>
 
 <div id="login" hidden>
@@ -1283,6 +1671,7 @@ async function loadCaps() {
   })();
   try { await capsRequest; } finally { capsRequest = null; }
 }
+let FOLDED = [], CHAIN = { key: '', segs: null }, SWJOB = null; // 12/15 對話延續：收進接續那列的前段、前面幾段、換家中
 let ORDER = [], FOLD = {}, LIST = [], FILTER = 'all', CUR = null, VIEW = 'clean', lastSig = '', msgTimer = null;
 const PDEF = { sum: '1', meta: '0', group: 'section', gorder: 'desk', sort: 'status', size: 'm', theme: 'auto' };
 // 外觀：自動＝跟手機設定走；亮、暗＝固定
@@ -1308,7 +1697,7 @@ async function api(p, body, ms = 12000) {
   try { r = await fetch(p, { signal: ctl.signal, headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); }
   catch (e) { setOffline(true, navigator.onLine ? '手機有開 Tailscale 嗎？電腦有開著嗎？連上後會自動恢復。' : '手機沒有網路。連上後會自動恢復。'); throw new Error('連不到電腦'); }
   finally { clearTimeout(to); }
-  if (r.status === 502 || r.status === 503 || r.status === 504) { setOffline(true, '電腦連得到，但 BridgeCLI 尚未開啟。'); throw new Error('交接程式沒在跑'); }
+  if (r.status === 502 || r.status === 503 || r.status === 504) { setOffline(true, '電腦連得到，但 BridgeCLI 尚未開啟。'); throw new Error('BridgeCLI 沒在跑'); }
   // 網路斷一半時回應只收到一截、讀不成資料：當成連不到，等連回來自動恢復（以前會把清單弄壞、整頁卡死要重新整理）
   const j = await r.json().catch(() => null);
   if (!j && r.ok) { setOffline(true, '連線不穩，資料沒收完整。連上後會自動恢復。'); throw new Error('連線不穩'); }
@@ -1319,7 +1708,7 @@ async function api(p, body, ms = 12000) {
 }
 $('#pend').addEventListener('click', e => { const pb = e.target.closest('[data-pend]'); if (pb) { pendOpen(pb.dataset.pend); return; } if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } const us = e.target.closest('[data-updseen]'); if (us) updSeen(us.dataset.updseen); });
 // 檢查更新：伺服器每 12 小時到 GitHub 看一次；這裡 30 分鐘問一次結果
-let UPDS = [];
+var UPDS = [];
 async function updLoad(post) {
   try { const j = await api('/api/updates', post); UPDS = Array.isArray(j.list) ? j.list : []; $('#optUpd').checked = !!j.on; renderPending(LASTPEND || []); } catch { }
 }
@@ -1334,7 +1723,7 @@ function showLogin(canUsePassword) {
 }
 $('#pwShow').onchange = e => { $('#pw').type = e.target.checked ? 'text' : 'password'; };
 $('#offline').onclick = () => $('#offline').classList.toggle('more');
-let toastT; function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2600); }
+let toastT; function toast(t, ms = 2600) { const el = $('#toast'); el.innerHTML = '<span class="tl"></span>'; el.firstChild.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms); } // 最多兩行、會換行
 $('#loginForm').onsubmit = async e => {
   e.preventDefault();
   try { await api('/api/login', { pw: $('#pw').value }); $('#login').hidden = true; capsReady = false; refresh(); }
@@ -1488,7 +1877,7 @@ function ago(ms) {
   if (m < 1) return '剛剛'; if (m < 60) return m + ' 分'; const h = Math.round(m / 60);
   if (h < 24) return h + ' 小時'; return Math.round(h / 24) + ' 天';
 }
-const ST = { wait: ['c-wait', '等你按'], ask: ['c-ask', '等你回'], busy: ['c-busy', '在做'], new: ['c-new', '有新回覆'], idle: ['c-idle', '閒著'], closing: ['c-closing', '關閉中…'] };
+const ST = { wait: ['c-wait', '等你按'], ask: ['c-ask', '等你回'], busy: ['c-busy', '在做'], new: ['c-new', '有新回覆'], idle: ['c-idle', '閒著'], closing: ['c-closing', '關閉中…'], sleep: ['c-sleep', '睡著'] };
 const needsMe = x => x.status === 'wait' || x.status === 'ask';
 // 有新回覆：它做完了、你還沒點進去看。第一次看到的對話先記下來，不全部亮
 let SEEN = {}; try { SEEN = JSON.parse(localStorage.getItem('bseen') || '{}'); } catch {}
@@ -1541,7 +1930,7 @@ function renderList(force) {
     b.setAttribute('aria-pressed', String(f === FILTER));
     b.innerHTML = `${FN[f]}<span class="n">${cnt[f]}</span>`;
   });
-  const order = { wait: 0, ask: 1, busy: 2, idle: 3, closing: 3 };
+  const order = { wait: 0, ask: 1, busy: 2, idle: 3, closing: 3, sleep: 3 };
   const cmp = PREF.sort === 'recent' ? (a, b) => b.mtime - a.mtime
     : PREF.sort === 'name' ? (a, b) => a.title.localeCompare(b.title, 'zh-Hant')
     : (a, b) => (order[a.status] - order[b.status]) || (b.mtime - a.mtime);
@@ -1642,7 +2031,7 @@ function rowsHtml(l) {
     const ring = cr === null ? '' : ` ring ${ctxLv(cr)}" style="--p:${cr.toFixed(1)}" title="記憶 ${Math.round(cc.used / 10000)} 萬，已用 ${Math.floor(cr)}%`;
     const marks = (x.pinned ? `<span title="置頂">${icon('pin')}</span>` : '') + (x.canType ? '' : `<span title="在電腦 App 裡，手機只能看">${icon('lock')}</span>`);
     const fresh = PREVM[x.key] && x.mtime > PREVM[x.key] ? ' fresh' : ''; PREVM[x.key] = x.mtime;
-    return `<div class="item${selected ? ' sel' : ''}${fresh}${x.canType ? '' : ' rdo'}${x.status === 'closing' ? ' closing' : ''}" data-key="${esc(x.key)}"${selected ? ' aria-current="true"' : ''}>
+    return `<div class="item${selected ? ' sel' : ''}${fresh}${x.canType ? '' : ' rdo'}${x.status === 'closing' ? ' closing' : ''}${x.status === 'sleep' ? ' slp' : ''}" data-key="${esc(x.key)}"${selected ? ' aria-current="true"' : ''}>
       <div class="av ${esc(x.kind)}${ring}"><span>${esc(avt)}</span></div>
       <div class="t"><b>${esc(x.title)}</b>${detail ? `<div class="item-detail">${detail}</div>` : ''}${meta}</div>
       <div class="r"><span class="time">${marks ? `<span class="marks">${marks}</span>` : ''}${ago(x.mtime)}</span></div>
@@ -1661,7 +2050,8 @@ let NEWJOB = null, NBTIMER = null, NBHIDE = null; // 開新對話狀態列
 function renderPending(p) {
   LASTPEND = p;
   newbarTick(p);
-  const parts = p.filter(x => x.state !== '好了' && !(NEWJOB && x.name === NEWJOB.name)).map(x => { const bad = x.ask || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
+  swTick(p);
+  const parts = p.filter(x => x.state !== '好了' && !(NEWJOB && x.name === NEWJOB.name) && !(SWJOB && x.name === SWJOB.name)).map(x => { const bad = x.ask || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
   if (NEEDLOGIN) parts.push('<div class="pend bad needlogin">還沒有登入任何 AI 帳號<button data-needlogin="1">去登入</button></div>');
   for (const x of UPDS) parts.push(`<div class="pend needlogin updbar"><span>${esc(x.label)} 有新版<small>${esc(x.how)}</small></span><button data-updseen="${esc(x.id)}">${x.git ? '知道了' : '更新好了'}</button></div>`);
   if (CAPS.role && !NEEDLOGIN && ROLE && !ROLE.installed && !ROLE.asked) parts.push('<div class="pend needlogin rolebar">要裝角色機嗎？視窗會有 emoji 名稱、自動分區<button data-role="1">看看</button></div>');
@@ -1678,7 +2068,7 @@ function renderPending(p) {
 }
 async function refresh() {
   try {
-    if (!capsReady) { await loadCaps(); checkLogin(); }
+    if (!capsReady) { await loadCaps(); checkLogin(); setupMaybe(); }
     const j = await api('/api/list');
     if (!Array.isArray(j.list)) throw new Error('清單資料不完整');
     // 關掉的對話從清單消失時播一下動畫、跳一句，讓你知道發生什麼事
@@ -1689,9 +2079,9 @@ async function refresh() {
       toast(gone.length > 1 ? `已關掉 ${gone.length} 個對話` : `已關掉：${(gone[0].title || '').slice(0, 20)}`);
       await new Promise(r => setTimeout(r, 400));
     }
-    LIST = j.list; ORDER = j.order || []; applyPinLocal(); renderList(); renderPending(j.pending || []);
+    LIST = j.list; FOLDED = Array.isArray(j.folded) ? j.folded : []; ORDER = j.order || []; applyPinLocal(); renderList(); renderPending(j.pending || []); NOTESRV = Array.isArray(j.notes) ? j.notes : []; if (Array.isArray(j.lpins)) LPALL = j.lpins; renderNotes();
     if (CUR) {
-      const x = LIST.find(i => i.key === CUR.key);
+      const x = LIST.find(i => i.key === CUR.key) || FOLDED.find(i => i.key === CUR.key);
       if (x) { CUR = { ...x, handoffTargets: CUR.handoffTargets }; head(); }
       else if (CUR.scheduled) closeChat();
     }
@@ -1701,6 +2091,25 @@ async function refresh() {
   if (OPEN_HASH && LIST.some(x => x.key === OPEN_HASH)) { const k = OPEN_HASH; OPEN_HASH = ''; history.replaceState(null, '', '/'); openChat(k); }
 }
 
+// 睡著的對話（重開機前開著）：上面一條說明＋叫醒鈕；CLI 分頁先不能點
+const WAKELOCAL = new Map(); // 剛按叫醒／剛送出的 20 秒內，清單晚到的舊資料不把「叫醒中」蓋回去
+function sleepPaint() {
+  const zz = CUR && CUR.status === 'sleep', w = CUR && Date.now() - (WAKELOCAL.get(CUR.key) || 0) < 20000;
+  const sl = { ...((CUR && CUR.sleep) || {}), ...(w ? { waking: true, why: '' } : {}) };
+  $('#sleepBar').hidden = !zz;
+  if (zz) $('#seg button[data-v="term"]').classList.add('dis');
+  if (!zz) return;
+  $('#sleepBar').classList.toggle('bad', !!sl.why && !sl.waking);
+  $('#sleepMsg').textContent = sl.waking ? '叫醒中，好了會把你打的字送進去…' : sl.why ? '叫不醒：' + sl.why : '重開機前開著，打字會自動叫醒';
+  $('#wakeBtn').disabled = !!sl.waking;
+  $('#wakeBtn').textContent = sl.why && !sl.waking ? '再試一次' : '叫醒';
+}
+$('#wakeBtn').onclick = async () => {
+  if (!CUR || CUR.status !== 'sleep') return;
+  const k = CUR.key; $('#wakeBtn').disabled = true;
+  try { await api('/api/wake', { key: k }); WAKELOCAL.set(k, Date.now()); if (CUR && CUR.key === k) { CUR.sleep = { ...(CUR.sleep || {}), waking: true, why: '' }; sleepPaint(); } toast('叫醒中，約 10 秒'); refresh(); }
+  catch (e) { toast('叫不醒：' + e.message); WAKELOCAL.delete(k); if (CUR && CUR.key === k) { CUR.sleep = { ...(CUR.sleep || {}), why: e.message }; sleepPaint(); } }
+};
 function head() {
   $('#ctitle').textContent = CUR.title;
   { const c = $('#cav'), lb = String(CUR.acctLabel || ''); c.className = 'cav ' + (CUR.kind || ''); c.textContent = lb === '主帳' ? '主' : /^帳./.test(lb) ? lb.slice(1, 3) : Array.from(lb).slice(0, 2).join(''); }
@@ -1721,20 +2130,43 @@ function head() {
       : '可以在這裡看紀錄。')
     : '這個對話目前只能看紀錄。';
   $('#chips').hidden = !CUR.canType || !ATT.length;
-  $('#slashBtn').hidden = !CUR.canType; if (!CUR.canType) slashOff();
+  $('#slashBtn').hidden = !CUR.canType || CUR.status === 'sleep'; if (!CUR.canType) slashOff();
+  sleepPaint();
+  paintModel(); paintPinBtn(); paintLnk();
 }
-function openChat(key) {
-  const x = LIST.find(i => i.key === key); if (!x) return;
+// 每個對話各自一個訊息框：切走時記住打到一半的字和附檔，切回來放回去（存這台裝置）
+let DRAFTS = {}; try { DRAFTS = JSON.parse(localStorage.getItem('bdrafts') || '{}') || {}; } catch {}
+function draftSave() {
+  if (!CUR) return;
+  const v = input.value;
+  if (v.trim() || ATT.length) DRAFTS[CUR.key] = { t: v, a: ATT.slice() }; else delete DRAFTS[CUR.key];
+  try { localStorage.setItem('bdrafts', JSON.stringify(DRAFTS, (k, v) => k === 'url' && /^blob:/.test(v) ? '' : v)); } catch {}
+}
+function draftLoad(key) {
+  const d = DRAFTS[key] || {};
+  input.value = d.t || ''; ATT = (d.a || []).slice();
+  input.style.height = 'auto'; if (input.value) input.style.height = input.scrollHeight + 2 + 'px';
+  renderChips(); updateSend();
+}
+function openChat(key, opt = {}) {
+  const x = LIST.find(i => i.key === key) || FOLDED.find(i => i.key === key); if (!x) return;
+  if (CUR && CUR.key !== key) { try { micStop(true); } catch {} draftSave(); }
+  if (SWJOB?.done && SWJOB.from !== key) SWJOB = null;
   slashOff();
   if (STTOK() && micOn()) sttWarm();
+  const same = CUR && CUR.key === key;
   CUR = x; lastSig = ''; LASTMODE = ''; VIEW = 'clean'; setView();
+  if (!same) { MODEL = { id: '', name: '' }; EFFORT = ''; LINKS = []; LPINS = []; LNKKEY = ''; mdlClose(true); lnkClose(true); pinClose(true); msgPopOff(); }
+  notesReadKey(key);
+  if (!same) draftLoad(key);
   $('#msgs').innerHTML = '<div class="empty">讀取中…</div>';
+  if (!same) chainLoad(x);
   app.classList.add('chatting'); head(); renderList();
-  try { history.pushState({ chat: key }, ''); } catch {}
+  try { opt.replace ? history.replaceState({ chat: key }, '') : history.pushState({ chat: key }, ''); } catch {}
   loadMsgs(true);
   clearInterval(msgTimer); msgTimer = setInterval(() => loadMsgs(false), 2500);
 }
-function closeChat() { slashOff(); app.classList.remove('chatting'); ttyClose(); CUR = null; clearInterval(msgTimer); renderList(); }
+function closeChat() { mdlClose(true); lnkClose(true); swAskClose(); pinClose(true); msgPopOff(); draftSave(); slashOff(); app.classList.remove('chatting'); ttyClose(); CUR = null; clearInterval(msgTimer); renderList(); }
 $('#back').onclick = () => history.state && history.state.chat ? history.back() : closeChat();
 window.onpopstate = () => { if (!$('#mediaView').hidden) return mediaClose(true); if (CUR) closeChat(); };
 // 點圖片、影片：疊在頁面上看，右上角叉叉、點旁邊黑色、按返回、Esc 都能關
@@ -1803,9 +2235,13 @@ async function loadMsgs(first) {
     if (j.wait && $('#wait').hidden) loadWaitOpts(key);
     $('#wait').hidden = !j.wait || VIEW === 'term';
     LASTMODE = j.mode || '';
+    if (Array.isArray(j.pins)) pinsSet(key, j.pins);
+    if ((j.model || '') !== MODEL.id || (j.modelName || '') !== MODEL.name || (j.effort || '') !== EFFORT) { MODEL = { id: j.model || '', name: j.modelName || '' }; EFFORT = j.effort || ''; paintModel(); }
+    loadLinks(false);
     if ($('#cmdSheet').classList.contains('show')) paintMode();
     $('#stopBtn').hidden = !(j.status === 'busy' && j.canType); $('#attBtn').hidden = !$('#stopBtn').hidden;
-    const sig = j.items.length + ':' + (j.items.at(-1)?.ts || '') + ':' + (j.items.at(-1)?.n || '') + ':' + j.status + ':' + (j.queue || []).map(q => q.id).join(',') + ':' + (j.files || []).length;
+    if (j.prev && CHAIN.key === key && !CHAIN.segs && !CHAIN.busy) chainLoad({ ...CUR, prev: j.prev }); // 換家剛接好，清單還沒帶 prev
+    const sig = j.items.length + ':' + (j.items.at(-1)?.ts || '') + ':' + (j.items.at(-1)?.n || '') + ':' + j.status + ':' + (j.queue || []).map(q => q.id).join(',') + ':' + (j.files || []).length + ':' + (CHAIN.key === key && CHAIN.segs ? CHAIN.segs.length : '') + ':' + swSig(key);
     // 排隊的訊息送進去後會從排隊消失，但紀錄要一下才寫進去；中間這段也記住，不讓它不見
     const qNow = (j.queue || []).map(q => q.id), qPrev = QSEEN[key] || [];
     qPrev.forEach(q => { if (!qNow.includes(q.id) && !UNQ.has(q.id) && !q.text.startsWith('/')) (SENT[key] ||= []).push({ text: q.text, at: Date.now() }); });
@@ -1813,16 +2249,20 @@ async function loadMsgs(first) {
     const sent = sentLeft(key, j.items);
     if (sig + ':' + sent.length + ':' + sent.some(x => x.slow) === lastSig) return; lastSig = sig + ':' + sent.length + ':' + sent.some(x => x.slow);
     const box = $('#msgs'), atEnd = first || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-    box.innerHTML = j.items.map(m => m.r === 'me' ? `<div class="bub me">${esc(m.t)}</div>`
-      : m.r === 'ai' ? `<div class="bub ai">${md(m.t)}</div>`
+    MSGMAP = new Map();
+    const chainH = chainHtml(key);
+    box.innerHTML = chainH + j.items.map(m => m.sw ? `<div class="fold swfold"><span>已把前面的對話交給 ${esc(CUR.acctLabel || '這家')}，它從這裡接著做</span></div>`
+      : m.r === 'me' ? `<div class="bub me${pinCls(m)}" data-mid="${msgId(m)}">${esc(m.t)}${PINB}</div>`
+      : m.r === 'ai' ? `<div class="bub ai${pinCls(m)}" data-mid="${msgId(m)}">${md(m.t)}${PINB}</div>`
       : `<div class="fold"><span>它做了 ${m.n} 件事：${esc(m.d)}</span></div>`).join('')
       + (j.queue || []).map(q => `<div class="bub me queued"><span>${esc(q.text)}</span><button data-unq="${esc(q.id)}" aria-label="收回">${icon('close')}</button></div>`).join('')
       + sent.map(x => `<div class="bub me sent">${esc(x.text)}</div>`).join('')
       + (sent.length ? `<div class="sentnote">${sent.some(x => x.slow) ? '送出了，紀錄裡還沒出現；可按上面 CLI 看看' : '已送出，等它收到…'}</div>` : '')
       + ((j.queue || []).length ? '<div class="qnote">它還在忙，做完會自動送出；按叉號收回</div>' : '')
       + (j.status === 'busy' ? busyLine(j.items) : '')
-      + (!j.alive ? '<div class="fold"><span>這個對話已經關了</span></div>' : '');
-    if (!j.items.length && !sent.length) box.innerHTML = '<div class="empty">還沒有對話內容</div>';
+      + (!j.alive ? '<div class="fold"><span>這個對話已經關了</span></div>' : '')
+      + swWaitHtml(key);
+    if (!j.items.length && !sent.length && !chainH) box.innerHTML = '<div class="empty">還沒有對話內容</div>' + swWaitHtml(key);
     if ((j.files || []).length) {
       const open = box.dataset.filesOpen === '1';
       box.insertAdjacentHTML('beforeend', `<details class="files"${open ? ' open' : ''}><summary>改了 ${j.files.length} 個檔</summary><ul>${j.files.map(f => { const n = esc(f.split('/').slice(-2).join('/')); return /\.(png|jpe?g|gif|webp|heic|svg|mp4|mov|m4v|webm|mp3|m4a|wav|pdf|html?|txt|md|srt|csv|json)$/i.test(f) ? `<li><a href="${esc(fileUrl(f))}" target="_blank" rel="noopener">${n}</a></li>` : `<li>${n}</li>`; }).join('')}</ul></details>`);
@@ -1967,9 +2407,20 @@ const HK_ACT = [
   ['next', '下一個對話', '⌥↓', () => hkMove(1)],
   ['back', '回清單', '⌘[', () => { if (CUR) $('#back').click(); }],
   ['set', '設定', '⌘,', () => $('#viewBtn').click()],
+  ['close', '收起這個對話', '⌘⇧A', () => closeCur()],
 ];
+// 收起目前這個對話（選單的「收起」和快速鍵共用）
+async function closeCur() {
+  if (!CUR) return;
+      if (!confirm('收起這個對話？它會停下來，之後可以從「新增 → 舊對話」重開。')) return;
+      const k = CUR.key;
+      await api('/api/close', { key: k }); cmdSheet(false); closeChat();
+      const x = LIST.find(i => i.key === k); if (x) { x.status = 'closing'; LISTH = ''; renderList(true); }
+      toast('正在關，清單上會標「關閉中」');
+      [2500, 5000, 8000, 12000].forEach(ms => setTimeout(refresh, ms));
+}
 let HK = {}; try { HK = JSON.parse(localStorage.getItem('bhotkeys') || '{}'); } catch {}
-// 修飾鍵統一排成 ⌃⌥⇧⌘，預設寫「⌘⇧D」跟按下去記成「⇧⌘D」才對得上
+// 修飾鍵統一排成 ⌃⌥⇧⌘，預設寫「⌘⇧A」跟按下去記成「⇧⌘A」才對得上
 const hkNorm = c => { const m = String(c || '').match(/^[⌃⌥⇧⌘]*/)[0]; return [...'⌃⌥⇧⌘'].filter(x => m.includes(x)).join('') + String(c || '').slice(m.length); };
 const hkOf = id => hkNorm(id in HK ? HK[id] : HK_ACT.find(a => a[0] === id)[2]);
 const HK_CODE = { Slash: '/', Period: '.', Comma: ',', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Backquote: '`', Minus: '-', Equal: '=', Backslash: '\\', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Enter: '⏎', Space: 'Space', Backspace: '⌫' };
@@ -2013,7 +2464,7 @@ function updateSend() { sendBtn.disabled = sending || (!input.value.trim() && !A
 input.addEventListener('input', () => {
   input.style.height = 'auto';
   input.style.height = input.scrollHeight + 2 + 'px';
-  updateSend();
+  updateSend(); draftSave();
 });
 async function sendMsg() {
   if (sendBtn.disabled || !CUR) return;
@@ -2022,14 +2473,18 @@ async function sendMsg() {
   if (ATT.length) text = (text || '請看這些檔案') + '\n\n附檔：\n' + ATT.map(a => a.path).join('\n');
   sending = true;
   updateSend();
+  const sentKey = CUR.key;
   try {
-    const r = await api('/api/send', { key: CUR.key, text });
+    const r = await api('/api/send', { key: sentKey, text });
+    delete DRAFTS[sentKey]; try { localStorage.setItem('bdrafts', JSON.stringify(DRAFTS)); } catch {}
+    if (!CUR || CUR.key !== sentKey) return; // 送的途中切到別的對話：不動別人的框
     // 框清空到重新讀完紀錄之間有一段空白，
     // 改成清空的同一瞬間就把泡泡畫上去
     const box = $('#msgs'); box.querySelector('.empty')?.remove();
     box.insertAdjacentHTML('beforeend', `<div class="bub me ${r.queued ? 'queued' : 'sent'}">${esc(text)}</div>`); box.scrollTop = box.scrollHeight;
     input.value = ''; input.style.height = 'auto';
     ATT = []; renderChips();
+    if (r.woke || r.waking) { WAKELOCAL.set(sentKey, Date.now()); if (CUR.sleep) { CUR.sleep.waking = true; sleepPaint(); } refresh(); }
     if (r.queued) { lastSig = ''; loadMsgs(false); return; }
     // 紀錄還沒寫進去前，重畫會把剛送的蓋掉；改成記住，紀錄出現了才拿掉
     if (!text.startsWith('/')) (SENT[CUR.key] ||= []).push({ text, at: Date.now() });
@@ -2080,7 +2535,7 @@ function renderChips() {
   // 照片、影片顯示縮圖，其他顯示副檔名
   const th = a => a.url && /^image\//.test(a.type) ? `<img class="th" src="${a.url}" alt="">` : a.url && /^video\//.test(a.type) ? `<video class="th" src="${a.url}#t=0.1" muted playsinline preload="metadata"></video>` : `<b class="th">${esc((a.name.split('.').pop() || '檔').slice(0, 4).toUpperCase())}</b>`;
   $('#chips').innerHTML = ATT.map((a, i) => `<span>${th(a)}<i>${esc(mid(a.name))}</i><button data-rm="${i}" aria-label="拿掉">${icon('close')}</button></span>`).join('');
-  updateSend();
+  updateSend(); draftSave();
 }
 $('#chips').onclick = e => { const b = e.target.closest('[data-rm]'); if (b) { const [a] = ATT.splice(+b.dataset.rm, 1); if (a?.url) URL.revokeObjectURL(a.url); renderChips(); } };
 $('#attBtn').onclick = () => $('#attIn').click();
@@ -2495,7 +2950,7 @@ $('#secSel').onchange = () => { try { localStorage.setItem('bsec', $('#secSel').
 $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) sheet(false); });
 $('#cmdSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) { e.stopPropagation(); cmdSheet(false); } }, true);
 $('#spawnSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) spawnSheet(false); if (e.target.closest('[data-back]')) { spawnSheet(false); $('#cmdBtn').click(); } });
-$('#mask').onclick = () => { sheet(false); cmdSheet(false); spawnSheet(false); viewSheet(false); ['secSheet', 'moveSheet', 'loginSheet', 'slashSheet', 'roleSheet'].forEach(id => sh(id, false)); };
+$('#mask').onclick = () => { sheet(false); cmdSheet(false); spawnSheet(false); viewSheet(false); ['secSheet', 'moveSheet', 'loginSheet', 'slashSheet', 'roleSheet', 'notesSheet'].forEach(id => sh(id, false)); };
 function slashOff() { if ($('#slashSheet').classList.contains('show')) sh('slashSheet', false); }
 function sh(id, show) { $('#' + id).classList.toggle('show', show); $('#mask').classList.toggle('show', show); if (id === 'loginSheet' && !show) loginStop(); }
 // 分區管理（網頁自己的，不用桌面 App 也能分）
@@ -2712,7 +3167,8 @@ $('#viewSheet').onclick = e => {
   PREF[t.dataset.p] = b.dataset.v; try { localStorage.setItem('bview', JSON.stringify(PREF)); } catch {}
   applyTheme(); paintView(); renderList();
 };
-let OLD = [], OLDSEL = null, OLDWHO = '';
+let OLD = [], OLDSLEEP = [], OLDSEL = null, OLDWHO = '';
+let OLDF = 'cli'; try { OLDF = localStorage.getItem('boldf') === 'all' ? 'all' : 'cli'; } catch {}
 function setWay(w) {
   document.querySelectorAll('#wayTabs button').forEach(x => {
     const on = x.dataset.w === w;
@@ -2730,7 +3186,7 @@ document.querySelectorAll('#wayTabs button').forEach(w => w.onclick = async () =
   }
   if (old) {
     $('#oldList').innerHTML = '<div class="empty">讀取中…</div>';
-    try { OLD = (await api('/api/old')).list; renderOld(); } catch (e) { $('#oldList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    try { const j = await api('/api/old'); OLD = j.list; OLDSLEEP = j.sleep || []; renderOld(); } catch (e) { $('#oldList').innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
   }
 });
 
@@ -2904,20 +3360,28 @@ $('#scheduleDelete').onclick = () => {
 
 function renderOld() {
   const qv = $('#oldQ').value.trim().toLowerCase();
-  const l = OLD.filter(x => !qv || x.title.toLowerCase().includes(qv) || (x.section || '').toLowerCase().includes(qv));
+  const hit = x => !qv || x.title.toLowerCase().includes(qv) || (x.section || '').toLowerCase().includes(qv);
+  // 篩選：BridgeCLI 開的（終端機）／全部；桌面 App 開的不會把清單淹掉
+  document.querySelectorAll('#oldF .tg').forEach(b => { const on = b.dataset.of === OLDF; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  const zz = OLDSLEEP.filter(hit);
+  const l = OLD.filter(hit).filter(x => OLDF === 'all' || x.entry === 'cli');
   const nm = x => x.title;
   const cntT = {}; l.forEach(x => { cntT[nm(x)] = (cntT[nm(x)] || 0) + 1; });
-  $('#oldList').innerHTML = l.length ? l.map(x => `<button class="olditem${OLDSEL === x.key ? ' on' : ''}" data-k="${esc(x.key)}"><b>${esc(nm(x))}${cntT[nm(x)] > 1 && x.last ? '｜' + esc(x.last.slice(0, 14)) : ''}</b><span>${esc(byAccount(x.acct || x.key.split(':')[0])?.label || x.kind)}${x.section ? '・' + esc(x.section) : ''}・${ago(x.mtime)}前</span><span>${esc(x.last || '')}</span>${OLDSEL === x.key ? icon('check', 'row-check') : ''}</button>`).join('') : '<div class="empty">沒有找到</div>';
-  const sel = OLD.find(x => x.key === OLDSEL);
+  const row = x => `<button class="olditem${OLDSEL === x.key ? ' on' : ''}" data-k="${esc(x.key)}"><b>${esc(nm(x))}${cntT[nm(x)] > 1 && x.last ? '｜' + esc(x.last.slice(0, 14)) : ''}</b><span>${esc(byAccount(x.acct || x.key.split(':')[0])?.label || x.kind)}${x.section ? '・' + esc(x.section) : ''}・${ago(x.mtime)}前</span><span>${esc(x.last || '')}</span>${OLDSEL === x.key ? icon('check', 'row-check') : ''}</button>`;
+  const zrow = x => `<button class="olditem slp${OLDSEL === x.key ? ' on' : ''}" data-k="${esc(x.key)}"><b>${esc(x.title)}</b><span>${esc(byAccount(x.acct)?.label || x.kind)}${x.section ? '・' + esc(x.section) : ''}・${ago(x.mtime)}前還開著</span><span${x.why ? ' class="why"' : ''}>${esc(x.waking ? '叫醒中…' : x.why ? '叫不醒：' + x.why : '按下面「重開這個對話」叫醒')}</span>${OLDSEL === x.key ? icon('check', 'row-check') : ''}</button>`;
+  const rest = l.length ? l.map(row).join('') : `<div class="empty">${OLDF === 'cli' && OLD.some(hit) ? '沒有BridgeCLI 開的，按「全部」看桌面 App 開的' : '沒有找到'}</div>`;
+  $('#oldList').innerHTML = zz.length ? `<div class="oldgrp">重開機前開著的 ${zz.length}</div>${zz.map(zrow).join('')}<div class="oldgrp">7 天內關掉的</div>${rest}` : rest;
+  const sel = OLDSLEEP.find(x => x.key === OLDSEL) || OLD.find(x => x.key === OLDSEL);
   OLDWHO = accountChoices('#oldTgs', sel?.resumeAccounts || [], OLDWHO);
   $('#goOld').disabled = !OLDWHO;
   $('#oldErr').textContent = sel && !OLDWHO ? '這個對話目前無法重新開啟。' : '';
 }
 let TK = [], TKSEL = null, TKWHO = '';
 function renderTk() {
-  const row = x => `<button class="olditem${TKSEL === x.id ? ' on' : ''}" data-k="${esc(x.id)}"><b>${esc(x.topic)}</b><span>${x.done ? '已有結論' : '還沒聊'}${x.from ? '・' + esc(x.from) : ''}・${ago(x.mtime)}前</span><span>${esc(String(x.head || '').replace(/#+\s*/g, '').replace(/[*`]/g, ''))}</span>${TKSEL === x.id ? icon('check', 'row-check') : ''}</button>`;
-  const todo = TK.filter(x => !x.done), done = TK.filter(x => x.done);
-  $('#tkList').innerHTML = TK.length ? todo.map(row).join('') + (done.length ? `<details class="olddone"${done.some(x => x.id === TKSEL) ? ' open' : ''}><summary>已聊完的 ${done.length} 張</summary>${done.map(row).join('')}</details>` : '') : '<div class="empty">還沒有交接單。</div>';
+  const row = x => `<button class="olditem${TKSEL === x.id ? ' on' : ''}" data-k="${esc(x.id)}"><b>${esc(x.topic)}</b><span>${x.done ? '已有結論' : x.taken ? '接手中' + (x.taken.who ? '・' + esc(x.taken.who) : '') : '還沒聊'}${x.from ? '・' + esc(x.from) : ''}・${ago(x.mtime)}前</span><span>${esc(String(x.head || '').replace(/#+\s*/g, '').replace(/[*`]/g, ''))}</span>${TKSEL === x.id ? icon('check', 'row-check') : ''}</button>`;
+  const todo = TK.filter(x => !x.done && !x.taken), going = TK.filter(x => !x.done && x.taken), done = TK.filter(x => x.done);
+  const fold = (arr, name) => arr.length ? `<details class="olddone"${arr.some(x => x.id === TKSEL) ? ' open' : ''}><summary>${name} ${arr.length} 張</summary>${arr.map(row).join('')}</details>` : '';
+  $('#tkList').innerHTML = TK.length ? (todo.length ? todo.map(row).join('') : '<div class="empty">沒有還沒聊的交接單。</div>') + fold(going, '接手中的') + fold(done, '已聊完的') : '<div class="empty">還沒有交接單。</div>';
 }
 $('#tkList').onclick = e => { const b = e.target.closest('.olditem'); if (b) { TKSEL = b.dataset.k; renderTk(); } };
 // 選帳號那排按鈕：點哪顆就亮哪顆，選到的存進 set
@@ -2932,6 +3396,7 @@ $('#goTk').onclick = async () => {
   $('#goTk').disabled = false;
 };
 $('#oldQ').oninput = renderOld;
+$('#oldF').onclick = e => { const b = e.target.closest('.tg'); if (!b) return; OLDF = b.dataset.of; try { localStorage.setItem('boldf', OLDF); } catch {} renderOld(); };
 $('#oldList').onclick = e => { const b = e.target.closest('.olditem'); if (b) { if (OLDSEL !== b.dataset.k) OLDWHO = ''; OLDSEL = b.dataset.k; renderOld(); } };
 bindAcctPicker('#oldTgs', v => { OLDWHO = v; });
 $('#goOld').onclick = async () => {
@@ -3045,8 +3510,10 @@ $('#cmdBtn').onclick = () => {
   const x = CUR && (CUR.kind === 'codex' || CUR.kind === 'gemini');
   const quickModel = !x && CAPS.quickModelChoices;
   $('#modelRow').hidden = !quickModel;
+  $('#effRow').hidden = $('#effSub').hidden = !!x;
+  $('#effRow').querySelectorAll('button').forEach(b => { const on = b.dataset.cmd === '/effort ' + curEff(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   $('#modelRow').querySelectorAll('button').forEach(b => {
-    const selected = b.dataset.cmd === quickModels.get(CUR?.key);
+    const selected = b.dataset.cmd === '/model ' + curFam();
     b.classList.toggle('on', selected);
     b.setAttribute('aria-pressed', String(selected));
   });
@@ -3093,14 +3560,7 @@ $('#cmdSheet').onclick = async e => {
       const nm = prompt('新名字', CUR.title || ''); if (!nm) return;
       await api('/api/rename', { key: CUR.key, name: nm }); cmdSheet(false); setTimeout(refresh, 1500); return;
     }
-    if (b.dataset.act === 'close') {
-      if (!confirm('收起這個對話？它會停下來，之後可以從「新增 → 舊對話」重開。')) return;
-      const k = CUR.key;
-      await api('/api/close', { key: k }); cmdSheet(false); closeChat();
-      const x = LIST.find(i => i.key === k); if (x) { x.status = 'closing'; LISTH = ''; renderList(true); }
-      toast('正在關，清單上會標「關閉中」');
-      [2500, 5000, 8000, 12000].forEach(ms => setTimeout(refresh, ms)); return;
-    }
+    if (b.dataset.act === 'close') { await closeCur(); return; }
     if (b.dataset.act === 'todesk') {
       if (!confirm('把這個對話送回電腦桌面 App？這邊會收起來。')) return;
       await api('/api/handoff', { key: CUR.key, to: 'desktop' }); cmdSheet(false); closeChat(); refresh(); return;
@@ -3112,13 +3572,318 @@ $('#cmdSheet').onclick = async e => {
     }
     const key = CUR.key, cmd = b.dataset.cmd;
     await api('/api/cmd', { key, cmd });
-    if (cmd.startsWith('/model ')) quickModels.set(key, cmd);
+    if (cmd.startsWith('/model ')) modelSwitched(key, cmd);
     if (cmd === '/model') quickModels.delete(key);
+    if (cmd.startsWith('/effort ')) { const lvl = cmd.slice(8); EFFSW.set(key, { lvl, base: EFFORT }); effLocal(key, lvl); paintModel(); } // 跟右上角選單同一個變數
     cmdSheet(false);
     if (b.dataset.term) { VIEW = 'term'; setView(); }
     setTimeout(() => loadMsgs(true), 1200);
   } catch (er) { $('#cmdErr').textContent = er.message; }
 };
+
+
+// 右上角模型按鈕：顯示這個對話現在用的模型（伺服器讀存檔最後一則回覆的 model），點了往下展開選單
+// 剛切的模型要等下一則回覆才會寫進存檔 → 切完先照切的顯示，等存檔裡的模型變了再照存檔
+let MODEL = { id: '', name: '' };
+const MODELSW = new Map(); // 對話 → { fam, base }：剛切到哪一家、切的時候存檔裡是哪個模型
+const FAMS = [['opus', 'Opus', '最聰明'], ['sonnet', 'Sonnet', '平常用'], ['haiku', 'Haiku', '最快最省']];
+const famOf = id => (String(id || '').toLowerCase().match(/opus|sonnet|haiku|fable/) || [''])[0];
+function curFam() {
+  const sw = CUR && MODELSW.get(CUR.key);
+  if (sw && sw.base === MODEL.id) return sw.fam;
+  if (sw) MODELSW.delete(CUR.key);
+  return famOf(MODEL.id);
+}
+function modelSwitched(key, cmd) {
+  quickModels.set(key, cmd);
+  MODELSW.set(key, { fam: cmd.slice(7), base: MODEL.id });
+  paintModel();
+}
+// 思考深度（Claude /effort）。目前深度：剛在這頁切的 > 存檔最後一則回覆的 effort > 這台上次在這頁選的 > 不打勾
+const EFF = [['low', '低', '最快'], ['medium', '中', '平常'], ['high', '高', '想深一點'], ['xhigh', '很高', '難題'], ['max', '最高', '最慢、最耗額度']];
+let EFFORT = '';
+const EFFSW = new Map(); // 對話 → { lvl, base }
+function effLocal(key, v) {
+  let m = {}; try { m = JSON.parse(localStorage.getItem('beff') || '{}') || {}; } catch {}
+  if (v === undefined) return m[key] || '';
+  m[key] = v; const ks = Object.keys(m); if (ks.length > 200) delete m[ks[0]];
+  try { localStorage.setItem('beff', JSON.stringify(m)); } catch {}
+}
+function curEff() {
+  if (!CUR || CUR.kind === 'codex' || CUR.kind === 'gemini') return '';
+  const sw = EFFSW.get(CUR.key);
+  if (sw && sw.base === EFFORT) return sw.lvl;
+  if (sw) EFFSW.delete(CUR.key);
+  return EFFORT || effLocal(CUR.key);
+}
+const PROVN = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
+const acctIni = lb => { lb = String(lb || ''); return lb === '主帳' ? '主' : /^帳./.test(lb) ? lb.slice(1, 3) : Array.from(lb).slice(0, 2).join(''); };
+function paintModel() {
+  if (!CUR) return;
+  const x = CUR.kind === 'codex' || CUR.kind === 'gemini';
+  const sw = !x && MODELSW.get(CUR.key), fam = x ? '' : curFam();
+  const name = x ? '模型' : (sw && sw.base === MODEL.id ? (FAMS.find(f => f[0] === fam)?.[1] || '模型') : (MODEL.name || '模型'));
+  const m = /^(\S+)(\s.+)$/.exec(name);
+  $('#mdlName').innerHTML = m ? esc(m[1]) + '<span class="mver">' + esc(m[2]) + '</span>' : esc(name); // 手機窄的時候藏版本號（Opus · 高）
+  const ef = EFF.find(e => e[0] === curEff());
+  $('#mdlEff').innerHTML = ef ? '<span class="dot">·</span>' + esc(ef[1]) : ''; // 手機只剩「Opus·高」
+  const btn = $('#mdlBtn');
+  btn.disabled = !CUR.canType;
+  btn.setAttribute('aria-label', '模型：' + name + (ef ? '，思考深度' + ef[1] : '') + (CUR.canType ? '，點了換家、換模型、調思考深度' : ''));
+  if (!$('#mdlMenu').hidden) mdlFill();
+}
+// 兩層：第一層三列（換家／模型／思考深度＋目前值 ›），點了開第二層
+// 電腦（寬 ≥ 600）：第二層從第一層左邊側邊展開，滑過或點都可；手機：同一個面板往左滑進第二層，上面有「‹ 模型」返回
+let MDLSUB = '';
+const mdlWide = () => matchMedia('(min-width:600px)').matches;
+function mdlFill() {
+  const x = CUR.kind === 'codex' || CUR.kind === 'gemini', fam = curFam(), eff = curEff();
+  const quick = !x && CAPS.quickModelChoices;
+  const row = (cmd, label, note, on) => `<button type="button" role="menuitemradio" aria-checked="${on}" class="${on ? 'on' : ''}" data-mcmd="${esc(cmd)}"><span class="ml">${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}${icon('check')}</button>`;
+  const go = (k, label, val) => `<button type="button" class="mdlgo${MDLSUB === k ? ' open' : ''}" data-sub="${k}" aria-haspopup="menu" aria-expanded="${MDLSUB === k}"><span class="ml">${esc(label)}</span><small>${esc(val)}</small>${icon('next')}</button>`;
+  const sub = (k, label, note, body) => `<div class="mdlsub" data-subp="${k}" role="menu" aria-label="${esc(label)}"${MDLSUB === k ? '' : ' hidden'}><button type="button" class="mdlback" data-back>${icon('back')}<span>${esc(label)}</span>${note ? `<small>${esc(note)}</small>` : ''}</button>${body}</div>`;
+  // 1. 換家：可以開新對話的帳號（目前這家打勾）；只有一家就不顯示
+  const curId = CUR.acct || CUR.key.split(':')[0];
+  const ids = launchAccounts().map(a => a.id); if (!ids.includes(curId)) ids.unshift(curId);
+  let root = '', subs = '';
+  if (ids.length > 1) {
+    const ca = byAccount(curId) || { label: CUR.acctLabel || curId, provider: CUR.kind }, cpv = PROVN[ca.provider || 'claude'] || ca.provider;
+    root += go('sw', '換家', cpv + ((ca.label || curId) !== cpv ? ' ' + (ca.label || curId) : ''));
+    subs += sub('sw', '換家', '同視窗接著聊', ids.map(id => {
+      const a = byAccount(id) || { label: CUR.acctLabel || id, provider: CUR.kind }, pv = a.provider || 'claude', on = id === curId;
+      return `<button type="button" role="menuitemradio" aria-checked="${on}" class="${on ? 'on' : ''}" data-sw="${esc(id)}"><span class="mav ${esc(pv)}" aria-hidden="true">${esc(acctIni(a.label))}</span><span class="ml">${esc(PROVN[pv] || pv)}</span>${(a.label || id) !== (PROVN[pv] || pv) ? `<small>${esc(a.label || id)}</small>` : ''}${icon('check')}</button>`;
+    }).join(''));
+  }
+  // 2. 模型
+  root += go('model', '模型', x ? '在 CLI 選' : (FAMS.find(f => f[0] === fam)?.[1] || (MODEL.name || '').split(' ')[0] || '—'));
+  subs += sub('model', '模型', '', quick
+    ? FAMS.map(([f, label, note]) => row('/model ' + f, label, note, fam === f)).join('') + row('/model', '其他…', '打開原始選單', false)
+    : row('/model', '切換模型…', x && CUR.kind === 'codex' ? '含思考深度，在 CLI 畫面選' : '在 CLI 畫面選', false));
+  // 3. 思考深度：只有 Claude 有 /effort（Codex 的深度在 /model 選單裡一起選，Gemini 沒有）
+  if (!x) {
+    root += go('eff', '思考深度', EFF.find(e => e[0] === eff)?.[1] || '—');
+    subs += sub('eff', '思考深度', '', EFF.map(([v, zh, note]) => `<button type="button" role="menuitemradio" aria-checked="${eff === v}" class="${eff === v ? 'on' : ''}" data-eff="${v}"><span class="ml">${zh}</span><small>${note}</small>${icon('check')}</button>`).join(''));
+  }
+  const m = $('#mdlMenu');
+  if (!['sw', 'model', 'eff'].includes(MDLSUB) || !subs.includes(`data-subp="${MDLSUB}"`)) MDLSUB = '';
+  m.classList.toggle('insub', !!MDLSUB);
+  m.innerHTML = `<div class="mdlroot" role="none">${root}</div>${subs}<div class="mdlerr" id="mdlErr" role="status"></div>`;
+  mdlPlaceSub();
+}
+// 電腦版：第二層對齊被點的那一列（上緣同高）
+function mdlPlaceSub() {
+  const m = $('#mdlMenu'), p = MDLSUB && m.querySelector(`[data-subp="${MDLSUB}"]`), g = MDLSUB && m.querySelector(`[data-sub="${MDLSUB}"]`);
+  if (!p || !g) return;
+  p.style.top = mdlWide() ? (g.offsetTop - 5) + 'px' : '';
+}
+// 開／換／關第二層；how = 'back' 是手機按返回
+function mdlSub(k, how) {
+  const m = $('#mdlMenu'), was = MDLSUB;
+  if (k === was) return;
+  MDLSUB = k;
+  m.querySelectorAll('[data-sub]').forEach(b => { const on = b.dataset.sub === k; b.classList.toggle('open', on); b.setAttribute('aria-expanded', on); });
+  m.querySelectorAll('[data-subp]').forEach(p => { p.hidden = p.dataset.subp !== k; p.classList.remove('enter'); });
+  m.classList.toggle('insub', !!k);
+  const root = m.querySelector('.mdlroot'); root.classList.remove('back');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (k) {
+    const p = m.querySelector(`[data-subp="${k}"]`);
+    mdlPlaceSub();
+    if (!still && !(mdlWide() && was)) { void p.offsetWidth; p.classList.add('enter'); }
+    if (!mdlWide()) m.scrollTop = 0;
+    if (how !== 'hover') (p.querySelector('.on') || p.querySelector('[role^="menuitem"]'))?.focus({ preventScroll: true });
+  } else if (how === 'back') {
+    if (!still) { void root.offsetWidth; root.classList.add('back'); }
+    m.querySelector(`[data-sub="${was}"]`)?.focus({ preventScroll: true });
+  }
+}
+// 選單靠右對齊按鈕；左邊超出畫面就往右推
+function fitMenu(m) {
+  // 用父層位置＋寬度算（展開動畫有縮放，直接量選單會不準）
+  const pr = m.parentElement.getBoundingClientRect(), left = pr.right - m.offsetWidth;
+  m.style.right = left < 8 ? (left - 8) + 'px' : '0px';
+}
+function mdlOpen() {
+  if (!CUR || !CUR.canType) return;
+  lnkClose(true);
+  MDLSUB = '';
+  mdlFill();
+  const m = $('#mdlMenu'); m.classList.remove('closing'); m.hidden = false; fitMenu(m); m.scrollTop = 0;
+  $('#mdlBtn').setAttribute('aria-expanded', 'true');
+  m.querySelector('[data-sub]')?.focus({ preventScroll: true });
+}
+function mdlClose(now) {
+  const m = $('#mdlMenu'); if (m.hidden) return;
+  $('#mdlBtn').setAttribute('aria-expanded', 'false');
+  const done = () => { m.hidden = true; m.classList.remove('closing'); MDLSUB = ''; m.classList.remove('insub'); };
+  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return; }
+  m.classList.add('closing');
+  setTimeout(() => { if (m.classList.contains('closing')) done(); }, 150);
+}
+$('#mdlBtn').onclick = e => { e.stopPropagation(); $('#mdlMenu').hidden || $('#mdlMenu').classList.contains('closing') ? mdlOpen() : mdlClose(); };
+// 電腦：滑鼠移到第一層那列就展開它的第二層
+$('#mdlMenu').addEventListener('mouseover', e => {
+  if (!mdlWide() || !matchMedia('(hover:hover)').matches) return;
+  const g = e.target.closest('[data-sub]'); if (g) mdlSub(g.dataset.sub, 'hover');
+});
+$('#mdlMenu').onclick = async e => {
+  e.stopPropagation();
+  if (!CUR) return;
+  const gb = e.target.closest('[data-sub]');
+  if (gb) { mdlSub(gb.dataset.sub === MDLSUB && mdlWide() ? '' : gb.dataset.sub); return; }
+  if (e.target.closest('[data-back]')) { mdlSub('', 'back'); return; }
+  const sb = e.target.closest('[data-sw]');
+  if (sb) { mdlClose(); if (sb.dataset.sw !== (CUR.acct || CUR.key.split(':')[0])) swAskOpen(sb.dataset.sw); return; }
+  const eb = e.target.closest('[data-eff]');
+  if (eb) {
+    const key = CUR.key, lvl = eb.dataset.eff;
+    if (lvl === curEff()) { mdlClose(); return; }
+    eb.disabled = true;
+    try {
+      await api('/api/cmd', { key, cmd: '/effort ' + lvl });
+      EFFSW.set(key, { lvl, base: EFFORT }); effLocal(key, lvl);
+      mdlClose(); paintModel();
+      setTimeout(() => loadMsgs(true), 1200);
+    } catch (er) { eb.disabled = false; const t = $('#mdlErr'); if (t) t.textContent = er.message; }
+    return;
+  }
+  const b = e.target.closest('[data-mcmd]'); if (!b) return;
+  const key = CUR.key, cmd = b.dataset.mcmd;
+  if (cmd !== '/model' && cmd === '/model ' + curFam()) { mdlClose(); return; }
+  b.disabled = true;
+  try {
+    await api('/api/cmd', { key, cmd });
+    if (cmd === '/model') { quickModels.delete(key); mdlClose(); VIEW = 'term'; setView(); }
+    else { modelSwitched(key, cmd); mdlClose(); }
+    setTimeout(() => loadMsgs(true), 1200);
+  } catch (er) { b.disabled = false; const t = $('#mdlErr'); if (t) t.textContent = er.message; }
+};
+document.addEventListener('click', e => { if (!e.target.closest('#mdl')) mdlClose(); if (!e.target.closest('#lnk')) lnkClose(); });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (!$('#swAsk').hidden) { swAskClose(); return; }
+  if (!$('#mdlMenu').hidden) { mdlClose(); $('#mdlBtn').focus(); }
+  if (!$('#lnkMenu').hidden) { lnkClose(); $('#lnkBtn').focus(); }
+});
+
+// 從右上角選單換家 → 先跳確認小框；12/15 改走對話延續（跟指令區「換家」按「換過去」同一套：同視窗接下去、畫分隔線）
+let SWASK = '';
+async function swAskOpen(to) {
+  if (!CUR) return;
+  SWASK = to;
+  const a = byAccount(to) || { label: to }, pv = PROVN[a.provider] || a.label, who = pv + (a.label && a.label !== pv ? '（' + a.label + '）' : '');
+  $('#swAskT').textContent = '換到 ' + who + '？';
+  $('#swAskP').textContent = '在這個視窗接著聊，換成 ' + who + '；上面的對話都留著，中間會畫一條分隔線。';
+  $('#swAskN').innerHTML = '<li>比對權限和工具中…</li>'; $('#swAskErr').textContent = '';
+  const go = $('#swAskGo'); go.disabled = true; go.textContent = '換過去';
+  const box = $('#swAsk'); box.classList.remove('closing'); box.hidden = false;
+  $('#swAskNo').focus({ preventScroll: true });
+  try {
+    const p = await api('/api/switch/preview?key=' + encodeURIComponent(CUR.key) + '&to=' + encodeURIComponent(to));
+    if (SWASK !== to || box.hidden) return;
+    $('#swAskN').innerHTML = p.notes.map(n => `<li class="${n.bad ? 'bad' : ''}">${esc(n.t)}</li>`).join('');
+    go.disabled = !p.ok;
+  } catch (er) { if (SWASK === to) { $('#swAskN').innerHTML = ''; $('#swAskErr').textContent = er.message; } }
+}
+function swAskClose() {
+  const box = $('#swAsk'); SWASK = ''; if (box.hidden) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { box.hidden = true; return; }
+  box.classList.add('closing'); setTimeout(() => { box.classList.remove('closing'); if (!SWASK) box.hidden = true; }, 140);
+}
+$('#swAskNo').onclick = swAskClose;
+$('#swAsk').addEventListener('click', e => { if (e.target.id === 'swAsk') swAskClose(); });
+$('#swAskGo').onclick = async () => {
+  if (!CUR || !SWASK) return;
+  const to = SWASK, lb = byAccount(to)?.label || to, btn = $('#swAskGo');
+  btn.disabled = true; btn.textContent = '換過去中…';
+  try {
+    const r = await api('/api/switch', { key: CUR.key, to, note: $('#swAskNote').value }, 30000);
+    $('#swAskNote').value = ''; swAskClose();
+    swStart({ name: r.name || '', from: CUR.key, to: lb }); // 跟 #goSwitch 一樣：分隔線＋開好就接在下面
+  } catch (er) { $('#swAskErr').textContent = '換不過去：' + er.message; btn.disabled = false; }
+  finally { btn.textContent = '換過去'; }
+};
+
+// 網頁連結。右上角「連結」鈕：上面釘選的、下面這個對話出現過的網址；釘選存伺服器（預設全部對話共用）
+let LINKS = [], LPINS = [], LPALL = [], LNKAT = 0, LNKKEY = '';
+const hostOf = u => { try { return new URL(u).host; } catch { return ''; } };
+const hostIni = h => (String(h).replace(/^www\./, '').match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
+const hostHue = h => { let x = 0; for (const c of String(h)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x % 360; };
+const safeUrl = u => /^https?:\/\//i.test(String(u || '')) ? String(u) : '';
+function wlrow(l, opt = {}) {
+  const url = safeUrl(l.url); if (!url) return '';
+  const host = l.host || hostOf(url), pinned = opt.pinned ?? LPINS.some(p => p.url === url);
+  const title = l.title || host, sub = opt.pin ? (l.title ? host : url.replace(/^https?:\/\//, '')) : (l.note || url.replace(/^https?:\/\//, ''));
+  const scope = opt.pin && CUR && opt.scopeBtn ? `<button type="button" class="lscope" data-lscope="${l.scope === 'chat' ? 'all' : 'chat'}" data-lurl="${esc(url)}" title="${l.scope === 'chat' ? '改成全部對話都看得到' : '改成只在這個對話'}">${l.scope === 'chat' ? '這個對話' : '共用'}</button>` : '';
+  return `<div class="wlrow"><a class="lgo" href="${esc(url)}" target="_blank" rel="noopener noreferrer" title="${esc(url)}"><span class="lav" style="--h:${hostHue(host)}" aria-hidden="true">${esc(hostIni(host))}</span><span class="lt"><b>${esc(title)}</b><span>${esc(sub)}</span></span></a>${scope}<button type="button" class="lpin${pinned ? ' on' : ''}" data-lurl="${esc(url)}" data-ltitle="${esc(l.title || l.note || '')}" aria-pressed="${pinned}" aria-label="${pinned ? '取消釘選' : '釘選'}" title="${pinned ? '取消釘選' : '釘選（全部對話都看得到）'}">${icon('pin')}</button></div>`;
+}
+function paintLnk() {
+  const n = LINKS.length, show = !!CUR && (n > 0 || LPINS.length > 0);
+  $('#lnk').hidden = !show;
+  if (!show) { lnkClose(true); return; }
+  $('#lnkN').textContent = n ? (n > 99 ? '99+' : n) : '';
+  $('#lnkBtn').setAttribute('aria-label', `網頁連結：這個對話 ${n} 個${LPINS.length ? '，釘選 ' + LPINS.length + ' 個' : ''}`);
+  if (!$('#lnkMenu').hidden) lnkFill();
+}
+function lnkFill() {
+  const m = $('#lnkMenu'), top = m.scrollTop;
+  m.innerHTML = `<div class="mdlsec" role="presentation">釘選的<small>${LPINS.length || ''}</small></div>`
+    + (LPINS.length ? LPINS.map(l => wlrow(l, { pin: true, pinned: true, scopeBtn: true })).join('') : '<div class="lempty">還沒有</div>')
+    + `<hr><div class="mdlsec" role="presentation">這個對話的連結<small>${LINKS.length || ''}</small></div>`
+    + (LINKS.length ? LINKS.map(l => wlrow(l)).join('') : '<div class="lempty">還沒有</div>');
+  m.scrollTop = top;
+}
+async function loadLinks(force) {
+  if (!CUR) return;
+  const key = CUR.key;
+  if (!force && key === LNKKEY && Date.now() - LNKAT < 6000) return;
+  LNKAT = Date.now(); LNKKEY = key;
+  try {
+    const j = await api('/api/links?key=' + encodeURIComponent(key));
+    if (!CUR || CUR.key !== key) return;
+    LINKS = Array.isArray(j.links) ? j.links : []; LPINS = Array.isArray(j.pins) ? j.pins : [];
+    paintLnk(); renderNotes();
+  } catch { }
+}
+async function linkPin(url, on, title, scope) {
+  const key = CUR?.key || '';
+  try {
+    const j = await api('/api/linkpins', { key: key || undefined, url, title, on, scope: scope || 'all' });
+    if (Array.isArray(j.pins)) { LPINS = key ? j.pins : LPINS; LPALL = j.pins.filter(p => p.scope === 'all'); }
+    paintLnk(); renderNotes();
+    toast(on ? (scope === 'chat' ? '已釘在這個對話' : '已釘選，全部對話都看得到') : '已取消釘選');
+  } catch (er) { toast('釘不了：' + er.message); }
+}
+function lnkOpen() {
+  if (!CUR) return;
+  mdlClose(true);
+  lnkFill();
+  const m = $('#lnkMenu'); m.classList.remove('closing'); m.hidden = false; fitMenu(m); m.scrollTop = 0;
+  $('#lnkBtn').setAttribute('aria-expanded', 'true');
+  loadLinks(true);
+}
+function lnkClose(now) {
+  const m = $('#lnkMenu'); if (!m || m.hidden) return;
+  $('#lnkBtn').setAttribute('aria-expanded', 'false');
+  if (now || matchMedia('(prefers-reduced-motion: reduce)').matches) { m.hidden = true; m.classList.remove('closing'); return; }
+  m.classList.add('closing');
+  setTimeout(() => { if (m.classList.contains('closing')) { m.hidden = true; m.classList.remove('closing'); } }, 150);
+}
+$('#lnkBtn').onclick = e => { e.stopPropagation(); $('#lnkMenu').hidden || $('#lnkMenu').classList.contains('closing') ? lnkOpen() : lnkClose(); };
+function lnkClick(e) {
+  const sc = e.target.closest('[data-lscope]');
+  if (sc) { e.preventDefault(); e.stopPropagation(); const p = [...LPINS, ...LPALL].find(x => x.url === sc.dataset.lurl); linkPin(sc.dataset.lurl, true, p?.title || '', sc.dataset.lscope); return true; }
+  const pb = e.target.closest('.lpin');
+  if (pb) { e.preventDefault(); e.stopPropagation(); linkPin(pb.dataset.lurl, !pb.classList.contains('on'), pb.dataset.ltitle || ''); return true; }
+  if (e.target.closest('.lgo')) { lnkClose(); return true; }
+  return false;
+}
+$('#lnkMenu').addEventListener('click', e => { e.stopPropagation(); lnkClick(e); });
+// 通知欄最上面「釘選的網頁」：共用的＋目前這個對話只釘在這裡的
+function lpinsHtml() {
+  const l = [...LPALL, ...(CUR ? LPINS.filter(p => p.scope === 'chat') : [])].sort((a, b) => b.at - a.at);
+  return `<div class="ngrp" data-ng="lpin">釘選的網頁<em>${l.length}</em></div>` + (l.length ? l.map(p => wlrow(p, { pin: true, pinned: true })).join('') : '<div class="nempty">沒有</div>');
+}
 
 
 // 分出去做：從這個對話分一件事給新對話，結論自動回來
@@ -3189,12 +3954,73 @@ $('#goSwitch').onclick = async () => {
   const btn = $('#goSwitch'), lb = byAccount(SWWHO)?.label || SWWHO;
   btn.disabled = true; btn.textContent = '換過去中…';
   try {
-    await api('/api/switch', { key: CUR.key, to: SWWHO, note: $('#swNote').value }, 30000);
-    $('#swNote').value = ''; switchSheet(false); refresh();
-    $('#msgs').insertAdjacentHTML('beforeend', '<div class="qnote">已換到 ' + esc(lb) + '：新對話在清單裡，它會先講接到哪。這個對話還開著，確定接好再收起。</div>');
+    const r = await api('/api/switch', { key: CUR.key, to: SWWHO, note: $('#swNote').value }, 30000);
+    $('#swNote').value = ''; switchSheet(false);
+    // 12/15 對話延續：同一個視窗直接接下去——先畫分隔線「從這裡換成 X」，新那家開好就進去（上面接著原本那段）
+    swStart({ name: r.name || '', from: CUR.key, to: lb });
   } catch (er) { $('#swErr').textContent = '換不過去：' + er.message; }
   finally { btn.textContent = '換過去'; }
 };
+const hmText = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+const swLine = (to, at, enter) => `<div class="swline${enter ? ' enter' : ''}" role="separator"><span>從這裡換成 ${esc(to)}（${hmText(at)}）</span></div>`;
+let SWTIMER = null;
+function swStart(job) {
+  SWJOB = { ...job, at: Date.now(), state: '', bad: false };
+  clearInterval(SWTIMER); SWTIMER = setInterval(() => { if (SWJOB) refresh(); else clearInterval(SWTIMER); }, 1500);
+  lastSig = ''; loadMsgs(false);
+  setTimeout(() => { const b = $('#msgs'); b.scrollTop = b.scrollHeight; }, 50);
+  refresh();
+}
+function swEnd() { SWJOB = null; clearInterval(SWTIMER); SWTIMER = null; }
+function swSig(key) { return SWJOB && SWJOB.from === key ? 'sw' + SWJOB.state + SWJOB.bad : ''; }
+function swWaitHtml(key) {
+  if (!SWJOB || SWJOB.from !== key) return '';
+  const enter = !SWJOB.drawn; SWJOB.drawn = true; // 動畫只播第一次，之後輪詢重畫不再閃
+  return swLine(SWJOB.to, SWJOB.at, enter) + `<div class="swwait${SWJOB.bad ? ' bad' : ''}">${SWJOB.bad ? esc('沒換成：' + SWJOB.state) : '正在開 ' + esc(SWJOB.to) + '，開好就直接接在下面…'}</div>`;
+}
+function swTick(p) {
+  if (!SWJOB || !SWJOB.name || SWJOB.done) return;
+  const x = p.find(i => i.name === SWJOB.name);
+  if (!x) return;
+  if (/開不起來|沒好|要在電腦|失敗/.test(x.state) || x.ask) {
+    const st = x.ask ? '它在等你按（開啟中的視窗），按上面「看畫面」' : x.state;
+    if (SWJOB.state !== st) { SWJOB.state = st; SWJOB.bad = !x.ask; lastSig = ''; loadMsgs(false); }
+    if (!x.ask) { SWJOB.done = true; clearInterval(SWTIMER); SWTIMER = null; } // 沒換成：原因留在分隔線下，換到別的對話才拿掉
+    return;
+  }
+  const key = x.key;
+  if (key && (LIST.some(i => i.key === key) || FOLDED.some(i => i.key === key))) {
+    const from = SWJOB.from; swEnd();
+    if (CUR && CUR.key === from) openChat(key, { replace: !!history.state?.chat });
+    else toast('已換好：' + (LIST.find(i => i.key === key)?.title || '').slice(0, 20));
+  }
+}
+// 前面幾段（原本那家、中間換過的）：打開時讀一次，畫在這個對話上面
+async function chainLoad(x) {
+  CHAIN = { key: x.key, segs: null, busy: false, drawn: false };
+  if (!x.prev) return;
+  CHAIN.busy = true;
+  try {
+    const j = await api('/api/chain?key=' + encodeURIComponent(x.key));
+    if (CHAIN.key !== x.key) return;
+    CHAIN.segs = Array.isArray(j.segs) ? j.segs : [];
+    lastSig = ''; loadMsgs(false);
+  } catch { } finally { if (CHAIN.key === x.key) CHAIN.busy = false; }
+}
+function chainHtml(key) {
+  if (CHAIN.key !== key || !CHAIN.segs || !CHAIN.segs.length) return '';
+  const enter = !CHAIN.drawn; CHAIN.drawn = true;
+  return CHAIN.segs.map((g, i) => {
+    const canOpen = g.alive && (FOLDED.some(i => i.key === g.key) || LIST.some(i => i.key === g.key));
+    const body = (g.items || []).map(m => m.r === 'sw' ? '<div class="fold"><span>（交接給這家的第一則，已收起）</span></div>'
+      : m.r === 'me' ? `<div class="bub me">${esc(m.t)}</div>`
+      : m.r === 'ai' ? `<div class="bub ai">${md(m.t)}</div>`
+      : `<div class="fold"><span>它做了 ${m.n} 件事：${esc(m.d || '')}</span></div>`).join('') || '<div class="fold"><span>這段讀不到內容</span></div>';
+    return `<section class="chainseg${enter ? ' enter' : ''}" data-seg="${esc(g.key)}"><div class="seghead">${i ? '接著在' : '原本在'} ${esc(g.acctLabel)}${canOpen ? `・還開著<button data-openseg="${esc(g.key)}">打開那段</button>` : ''}</div>${body}</section>`
+      + (g.sw ? swLine(g.sw.to, g.sw.at, enter) : '');
+  }).join('');
+}
+$('#msgs').addEventListener('click', e => { const b = e.target.closest('[data-openseg]'); if (b) openChat(b.dataset.openseg); });
 // 推播：要先在 iPhone 用 Safari「加入主畫面」，從主畫面那顆打開才收得到
 async function bellState() {
   try {
@@ -3239,6 +4065,187 @@ $('#bellTip').onclick = async e => {
   if (b.dataset.b === 'on') return bellOn();
   try { await api('/api/push/test', {}); bellTip('剛送了一則測試給你。'); } catch (er) { bellTip('送不出去：' + esc(er.message)); }
 };
+
+// ---------- 釘選訊息 ----------
+// 訊息代號：角色＋時間＋內容算的短雜湊（手機、電腦算出來一樣）；釘選存在伺服器 data/msgpins.json
+let MSGMAP = new Map(), PINS = {}, FLASH = { id: '', until: 0 };
+const PINB = `<button type="button" class="pinb" aria-label="釘選這則">${icon('pin')}</button>`;
+function msgId(m) {
+  const s = (m.r || '') + '|' + (m.ts || '') + '|' + (m.t || '');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  const id = h.toString(16).padStart(8, '0');
+  MSGMAP.set(id, m);
+  return id;
+}
+const curPins = () => (CUR && PINS[CUR.key]) || [];
+function pinCls(m) { const id = msgId(m); return (curPins().some(p => p.id === id) ? ' pinned' : '') + (FLASH.id === id && Date.now() < FLASH.until ? ' flash' : ''); }
+const pinPlain = m => String(m.t || '').replace(/```[\s\S]*?```/g, ' [程式碼] ').replace(/[`*#>_~]|\[([^\]]*)\]\([^)]*\)/g, (a, b) => b || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+function pinsSet(key, list) {
+  const sig = l => (l || []).map(p => p.id).join(',');
+  if (sig(PINS[key]) === sig(list)) return;
+  PINS[key] = list;
+  if (CUR && CUR.key === key) { paintPinMarks(); paintPinBtn(); if (!$('#pinPanel').hidden) paintPinList(); }
+}
+function paintPinMarks() {
+  const ids = new Set(curPins().map(p => p.id));
+  document.querySelectorAll('#msgs .bub[data-mid]').forEach(b => { const on = ids.has(b.dataset.mid); b.classList.toggle('pinned', on); const pb = b.querySelector('.pinb'); if (pb) pb.setAttribute('aria-label', on ? '取消釘選' : '釘選這則'); });
+}
+function paintPinBtn() {
+  const n = curPins().length, b = $('#pinBtn');
+  b.hidden = !n; $('#pinN').textContent = n || '';
+  b.setAttribute('aria-label', n ? `釘選的訊息 ${n} 則` : '釘選的訊息');
+  if (!n) pinClose(true);
+}
+function paintPinList() {
+  const l = curPins().slice().sort((a, b) => b.at - a.at);
+  $('#pinHead').textContent = `釘選 ${l.length} 則`;
+  $('#pinList').innerHTML = l.map(p => `<div class="pinrow" data-pid="${esc(p.id)}"><button type="button" class="pgo"><small>${p.r === 'me' ? '你' : 'AI'}・${p.ts ? ago(tsMs(p.ts)) : ago(p.at)}</small><span>${esc(p.t || '（沒有文字）')}</span></button><button type="button" class="pun" aria-label="取消釘選">${icon('close')}</button></div>`).join('');
+}
+function pinOpen() {
+  const p = $('#pinPanel'), hd = $('#chat > .bar');
+  p.style.top = (hd ? hd.offsetHeight : 60) + 'px';
+  paintPinList(); p.classList.remove('closing'); p.hidden = false;
+  $('#pinBtn').setAttribute('aria-expanded', 'true');
+}
+function pinClose(now) {
+  const p = $('#pinPanel'); if (p.hidden) return;
+  $('#pinBtn').setAttribute('aria-expanded', 'false');
+  if (now || RM.matches) { p.hidden = true; p.classList.remove('closing'); return; }
+  p.classList.add('closing');
+  setTimeout(() => { if (p.classList.contains('closing')) { p.hidden = true; p.classList.remove('closing'); } }, 170);
+}
+async function pinToggle(id, on) {
+  if (!CUR) return; const key = CUR.key;
+  const m = MSGMAP.get(id), old = curPins().find(p => p.id === id);
+  const src = m || old; if (!src) return;
+  try {
+    const j = await api('/api/msgpins', { key, id, r: src.r, t: m ? pinPlain(m) : old.t, ts: src.ts || '', on });
+    pinsSet(key, j.pins || []);
+    toast(on ? '已釘選，右上角圖釘看得到' : '已取消釘選');
+  } catch (er) { toast('沒釘成：' + er.message); }
+}
+function pinJump(id) {
+  pinClose();
+  const go = () => {
+    const el = document.querySelector(`#msgs .bub[data-mid="${CSS.escape(id)}"]`);
+    if (!el) { toast('這則比較舊，畫面上沒載入；清單裡是釘選時存的文字'); return; }
+    FLASH = { id, until: Date.now() + 1800 };
+    el.scrollIntoView({ block: 'center', behavior: RM.matches ? 'auto' : 'smooth' });
+    el.classList.remove('flash'); el.offsetWidth; el.classList.add('flash');
+    setTimeout(() => el.classList.remove('flash'), 1850);
+  };
+  if (VIEW !== 'clean') { VIEW = 'clean'; lastSig = ''; setView(); loadMsgs(true).then(go); } else go();
+}
+$('#pinBtn').onclick = e => { e.stopPropagation(); msgPopOff(); $('#pinPanel').hidden || $('#pinPanel').classList.contains('closing') ? pinOpen() : pinClose(); };
+$('#pinClose').onclick = () => pinClose();
+$('#pinList').onclick = e => {
+  const row = e.target.closest('.pinrow'); if (!row) return;
+  if (e.target.closest('.pun')) { pinToggle(row.dataset.pid, false); return; }
+  pinJump(row.dataset.pid);
+};
+document.addEventListener('click', e => { if (!e.target.closest('#pinPanel') && !e.target.closest('#pinBtn')) pinClose(); if (!e.target.closest('#msgPop')) msgPopOff(); });
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('#pinPanel').hidden) { pinClose(); $('#pinBtn').focus(); } msgPopOff(); });
+// 電腦：滑過訊息出現的小圖釘
+$('#msgs').addEventListener('click', e => {
+  const b = e.target.closest('.pinb'); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = b.closest('.bub')?.dataset.mid; if (!id) return;
+  pinToggle(id, !curPins().some(p => p.id === id));
+});
+// 手機：長按一則訊息 0.55 秒（不動），跳出「釘選／複製」
+function msgPopOff() { $('#msgPop')?.remove(); }
+function msgPop(id, x, y) {
+  msgPopOff();
+  const on = curPins().some(p => p.id === id), m = MSGMAP.get(id);
+  const d = document.createElement('div'); d.id = 'msgPop'; d.setAttribute('role', 'menu');
+  d.innerHTML = `<button type="button" data-mp="pin">${icon('pin')}${on ? '取消釘選' : '釘選這則'}</button><button type="button" data-mp="copy">${icon('copy')}複製全文</button>`;
+  document.body.appendChild(d);
+  const r = d.getBoundingClientRect();
+  d.style.left = Math.max(8, Math.min(innerWidth - r.width - 8, x - r.width / 2)) + 'px';
+  d.style.top = Math.max(8, Math.min(innerHeight - r.height - 8, y - r.height - 16)) + 'px';
+  d.onclick = async e => {
+    e.stopPropagation();
+    const b = e.target.closest('[data-mp]'); if (!b) return;
+    msgPopOff();
+    if (b.dataset.mp === 'pin') pinToggle(id, !on);
+    else toast(await copyText(m ? m.t : '') ? '已複製' : '複製不了，請長按選字');
+  };
+}
+{
+  let t = 0, x0 = 0, y0 = 0, id = '', fired = 0;
+  const msgs = $('#msgs');
+  const reset = () => { clearTimeout(t); id = ''; };
+  msgs.addEventListener('touchstart', e => {
+    reset(); const b = e.target.closest('.bub[data-mid]'); if (!b || e.touches.length > 1 || e.target.closest('a,button,.cblk')) return;
+    id = b.dataset.mid; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    t = setTimeout(() => { fired = Date.now(); try { navigator.vibrate && navigator.vibrate(15); } catch {} msgPop(id, x0, y0); }, 550);
+  }, { passive: true });
+  msgs.addEventListener('touchmove', e => { const p = e.touches[0]; if (!p || Math.abs(p.clientX - x0) > 10 || Math.abs(p.clientY - y0) > 10) reset(); }, { passive: true });
+  msgs.addEventListener('touchend', e => { reset(); if (Date.now() - fired < 700) e.preventDefault(); });
+  msgs.addEventListener('touchcancel', reset);
+  msgs.addEventListener('contextmenu', e => { if (Date.now() - fired < 1500) e.preventDefault(); });
+}
+
+// ---------- 通知欄 ----------
+// 在等你：清單裡要你回答／要你允許的對話（現況）＋開新對話卡在要你按的；剛做完、出錯了：伺服器記的事件（跟推播同一個判斷）
+let NOTESRV = [], NOTESH = '';
+let NREAD = new Set(); try { NREAD = new Set(JSON.parse(localStorage.getItem('bnread') || '[]')); } catch {}
+function nreadSave() { try { localStorage.setItem('bnread', JSON.stringify([...NREAD].slice(-400))); } catch {} }
+function notesData() {
+  const wait = LIST.filter(needsMe).sort((a, b) => b.mtime - a.mtime).map(x => ({ id: `w:${x.key}:${x.status}:${x.mtime}`, k: 'wait', key: x.key, title: x.title, text: x.status === 'wait' ? '要你允許才能繼續' : '在問你：' + String(x.last || '').replace(/^你：/, '').slice(0, 60), at: x.mtime }));
+  const err = [];
+  for (const p of LASTPEND || []) {
+    const bad = /開不起來|要在電腦|沒好|沒看到|失敗/.test(p.state || '');
+    if (p.ask) wait.push({ id: `pa:${p.name}:${p.state}`, k: 'wait', pend: p.name, title: p.what || '新任務', text: p.state || '要你按', at: p.at || Date.now() });
+    else if (bad) err.push({ id: `pe:${p.name}:${p.state}`, k: 'err', pend: p.name, title: p.what || '新任務', text: p.state, at: p.at || Date.now() });
+  }
+  const seen = new Set(), done = [];
+  for (const n of NOTESRV.slice().sort((a, b) => b.at - a.at)) {
+    if (seen.has(n.k + n.key)) continue; seen.add(n.k + n.key);
+    const x = LIST.find(i => i.key === n.key);
+    const row = { id: n.id, k: n.k, key: n.key, title: x?.title || n.title, text: n.text || (n.k === 'err' ? '出錯了' : '做完了'), at: n.at };
+    (n.k === 'err' ? err : done).push(row);
+  }
+  return { wait, done: done.slice(0, 20), err: err.slice(0, 20) };
+}
+function notesRows(l) {
+  return l.length ? l.map(r => `<button type="button" class="nrow${NREAD.has(r.id) ? ' read' : ''}" data-nid="${esc(r.id)}"${r.key ? ` data-nkey="${esc(r.key)}"` : ''}${r.pend ? ` data-npend="${esc(r.pend)}"` : ''}><span class="ndot k-${r.k}"></span><span class="nt"><b>${esc(r.title || '對話')}</b><span>${esc(r.text)}</span></span><span class="nago">${ago(r.at)}</span></button>`).join('') : '<div class="nempty">沒有</div>';
+}
+function renderNotes(domOk) {
+  const d = notesData();
+  const unread = [...d.wait, ...d.done, ...d.err].filter(r => !NREAD.has(r.id)).length;
+  for (const id of ['#notesBtnN', '#notesFoldN']) $(id).textContent = unread ? (unread > 99 ? '99+' : unread) : '';
+  $('#notesBtn').setAttribute('aria-label', unread ? `通知，${unread} 則沒看` : '通知');
+  const h = lpinsHtml() + `<div class="ngrp" data-ng="wait">在等你<small>要回答／要允許</small><em>${d.wait.length}</em></div>${notesRows(d.wait)}`
+    + `<div class="ngrp" data-ng="done">剛做完<em>${d.done.length}</em></div>${notesRows(d.done)}`
+    + `<div class="ngrp" data-ng="err">出錯了<em>${d.err.length}</em></div>${notesRows(d.err)}`;
+  if (h === NOTESH) return; NOTESH = h; if (domOk) return;
+  for (const id of ['#notesBody', '#notesSheetBody']) { const el = $(id), top = el.scrollTop; el.innerHTML = h; el.scrollTop = top; }
+}
+function notesReadKey(key) { let ch = 0; for (const r of Object.values(notesData()).flat()) if (r.key === key && !NREAD.has(r.id)) { NREAD.add(r.id); ch = 1; } if (ch) { nreadSave(); renderNotes(); } }
+function notesClick(e) {
+  if (lnkClick(e)) return; // 釘選的網頁（點列開新分頁、圖釘取消）
+  const r = e.target.closest('.nrow'); if (!r) return;
+  NREAD.add(r.dataset.nid); nreadSave();
+  document.querySelectorAll(`.nrow[data-nid="${CSS.escape(r.dataset.nid)}"]`).forEach(n => n.classList.add('read')); // 原地淡掉（有過場），不整個重畫
+  renderNotes(true);
+  if ($('#notesSheet').classList.contains('show')) sh('notesSheet', false);
+  if (r.dataset.npend) { pendOpen(r.dataset.npend); return; }
+  const key = r.dataset.nkey;
+  if (key && LIST.some(x => x.key === key)) openChat(key); else toast('這個對話已經關了');
+}
+$('#notesBody').onclick = notesClick;
+$('#notesSheetBody').onclick = notesClick;
+$('#notesBtn').onclick = () => { renderNotes(); sh('notesSheet', true); };
+$('#notesSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) sh('notesSheet', false); });
+function notesFold(on, save) {
+  app.classList.toggle('nfold', on);
+  const b = $('#notesFold'); b.setAttribute('aria-expanded', String(!on)); b.setAttribute('aria-label', on ? '展開通知欄' : '收起通知欄');
+  if (save) try { localStorage.setItem('bnfold', on ? '1' : '0'); } catch {}
+}
+try { notesFold(localStorage.getItem('bnfold') === '1', false); } catch {}
+$('#notesFold').onclick = () => notesFold(!app.classList.contains('nfold'), true);
 // 從通知點進來：網址後面帶著對話代號，清單讀好就打開那個對話
 let OPEN_HASH = decodeURIComponent(location.hash.slice(1) || '');
 window.addEventListener('hashchange', () => { OPEN_HASH = decodeURIComponent(location.hash.slice(1) || ''); refresh(); });
@@ -3658,16 +4665,15 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
 // 「有更新的時候，會跳通知嗎？請我在網頁上重新整理一下」→ 頁面檔換新版時，底下跳一條「有新版本」＋重新整理
 (function updWatch() {
   const bar = document.createElement('div'); bar.id = 'updbar'; bar.hidden = true; bar.setAttribute('role', 'status');
-  // 新版的改了什麼寫在頁首 bridge-note，提醒條和重新整理後都顯示
+  // 條上只寫「有新版本」；改了什麼（頁首 bridge-note）只在重新整理後、跟上次看過的不一樣時跳一次「已更新：…」
   bar.innerHTML = '<span>有新版本</span><button type="button">重新整理</button>';
-  const noteOf = t => { const m = t.match(/<meta name="bridge-note" content="([^"]*)"/); return m ? m[1] : ''; };
   const mine = document.querySelector('meta[name="bridge-note"]')?.content || '';
-  try { if (mine && localStorage.getItem('bnote') !== mine) { if (localStorage.getItem('bnote') !== null) setTimeout(() => toast('已更新：' + mine), 800); localStorage.setItem('bnote', mine); } } catch {}
+  try { if (mine && localStorage.getItem('bnote') !== mine) { if (localStorage.getItem('bnote') !== null) setTimeout(() => toast('已更新：' + mine, 5000), 800); localStorage.setItem('bnote', mine); } } catch {}
   bar.querySelector('button').onclick = () => location.reload();
   document.body.append(bar);
   const sig = t => { let h = 0; for (let i = 0; i < t.length; i += 7) h = (h * 31 + t.charCodeAt(i)) | 0; return t.length + ':' + h; };
   let base = null, busy = false;
-  const check = async () => { if (busy || document.hidden) return; busy = true; try { const r = await fetch('/', { cache: 'no-store' }); if (r.ok) { const t = await r.text(), s = sig(t); if (base === null) base = s; else if (s !== base) { const n = noteOf(t); bar.querySelector('span').textContent = n ? '新版本：' + n : '有新版本'; bar.hidden = false; } } } catch { } busy = false; };
+  const check = async () => { if (busy || document.hidden) return; busy = true; try { const r = await fetch('/', { cache: 'no-store' }); if (r.ok) { const t = await r.text(), s = sig(t); if (base === null) base = s; else if (s !== base) { bar.querySelector('span').textContent = '有新版本'; bar.hidden = false; } } } catch { } busy = false; };
   check(); setInterval(check, 180000); document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
 })();
 
@@ -3680,6 +4686,129 @@ function busyLine(items) {
 }
 function fmtEl(ms) { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + ' 秒' : Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒'; }
 setInterval(() => { document.querySelectorAll('#msgs .typing[data-since]').forEach(el => { const ms = Date.now() + (window.SKEW || 0) - +el.dataset.since; el.querySelector('.el').textContent = '，已 ' + fmtEl(ms); el.classList.toggle('long', ms > 120000); }); }, 1000);
+// ---------- 第一次打開的引導設定 ----------
+// 第一次打開（伺服器沒有完成紀錄）自動跳；設定 → 設定引導 可以再開。每步一張卡，可重新檢查、可跳過。
+const WZ = { step: 0, data: null, open: false, confirm: false, msg: {}, pausedForLogin: false };
+const WZ_STEPS = [
+  { g: 'computer', name: '電腦', title: '電腦環境', lead: '手機開的對話在這台電腦上跑，要先有這兩樣。' },
+  { g: 'ai', name: 'AI 帳號', title: 'AI 帳號', lead: '至少一家 AI 裝好、登入，手機才開得了對話。' },
+  { g: 'folder', name: '資料夾', title: '工作資料夾', lead: '新對話會開在這些資料夾裡。' },
+  { g: 'phone', name: '手機連線', title: '手機連線（Tailscale）', lead: '在外面用手機連回這台電腦，靠 Tailscale。電腦和手機用同一個帳號登入。' },
+  { g: 'safety', name: '登入通知', title: '登入和通知', lead: '誰能打開、做完會不會通知你。' },
+  { g: 'done', name: '完成', title: '用手機打開', lead: '' },
+];
+const wzLevel = items => !items.length ? 'ok' : items.some(i => i.level === 'todo') ? 'todo' : items.some(i => i.level === 'warn') ? 'warn' : 'ok';
+const wzIsLocal = () => /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+function wzItems(g) { return (WZ.data?.items || []).filter(i => i.group === g); }
+async function wzLoad() {
+  const re = $('#wzRe'); re.classList.add('spin'); re.disabled = true;
+  try { WZ.data = await api('/api/setup', null, 20000); } catch (e) { toast('檢查失敗：' + e.message); }
+  re.classList.remove('spin'); re.disabled = false;
+}
+function wzQR(url) {
+  const box = document.querySelector('#wzBody .wz-qr'); if (!box) return;
+  const draw = () => { try { const q = qrcode(0, 'M'); q.addData(url); q.make(); box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 0, scalable: true }); } catch { box.textContent = '畫不出 QR code，請照下面網址打'; } };
+  if (window.qrcode) return draw();
+  const s = document.createElement('script');
+  s.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+  s.integrity = 'sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1'; s.crossOrigin = 'anonymous';
+  s.onload = draw; s.onerror = () => { box.textContent = '連不到 QR code 工具，請照下面網址打'; box.style.color = '#333'; };
+  document.head.append(s);
+}
+function wzItemHTML(i) {
+  const sym = i.level === 'ok' ? '✓' : i.level === 'warn' ? '!' : '✕';
+  const tag = i.level === 'ok' ? '好了' : i.level === 'warn' ? '可以先不管' : '要處理';
+  const acts = [];
+  if (i.login) acts.push(`<button type="button" data-wz-login="${esc(i.cli.id)}">去登入</button>`);
+  if (i.link) acts.push(`<a href="${esc(i.link)}" target="_blank" rel="noopener">打開說明頁</a>`);
+  if (i.cmd) acts.push(`<button type="button" data-wz-copy="${esc(i.cmd)}">複製指令</button>`);
+  if (i.action === 'tailscale' && !WZ.confirm) acts.push(`<button type="button" class="pri" data-wz-ts="ask">幫我接上</button>`);
+  let extra = '';
+  if (i.action === 'tailscale' && WZ.confirm) extra = wzIsLocal()
+    ? `<div class="wz-confirm"><div>會在這台電腦跑這一行，讓手機用 https 網址連進來（只有你 Tailscale 帳號裡的裝置連得到）：</div><code>tailscale serve --bg --https=443 http://localhost:${esc(WZ.data.port)}</code><div class="hint">443 有別的程式在用就換 8443，不會蓋掉。</div><div class="wz-acts"><button type="button" class="pri" data-wz-ts="go">確定接上</button><button type="button" data-wz-ts="no">取消</button></div></div>`
+    : `<div class="wz-msg bad">這一步要在電腦上按：在電腦瀏覽器打開 http://localhost:${esc(WZ.data.port)}，到設定 → 設定引導。</div>`;
+  const m = WZ.msg[i.id];
+  if (m) extra += `<div class="wz-msg ${m.ok ? 'good' : 'bad'}">${esc(m.text)}${m.link ? ` <a href="${esc(m.link)}" target="_blank" rel="noopener">打開連結</a>` : ''}</div>`;
+  return `<div class="wz-it" data-id="${esc(i.id)}"><span class="wz-ic ${i.level}" aria-hidden="true">${sym}</span><div><b>${esc(i.title)}</b><span class="wz-tag ${i.level}">${tag}</span></div><p>${esc(i.msg)}</p>${acts.length ? `<div class="wz-acts">${acts.join('')}</div>` : ''}${extra}</div>`;
+}
+function wzPaint(dir = 0) {
+  const d = WZ.data;
+  $('#wzDots').innerHTML = WZ_STEPS.map((s, n) => {
+    const lv = s.g === 'done' ? (d?.phoneUrl ? 'ok' : '') : d ? wzLevel(wzItems(s.g)) : '';
+    return `<button type="button" data-wz-go="${n}" class="${n === WZ.step ? 'on' : ''}"${n === WZ.step ? ' aria-current="step"' : ''}><i class="${lv}"></i><span>${esc(s.name)}</span></button>`;
+  }).join('');
+  const s = WZ_STEPS[WZ.step];
+  $('#wzWhere').textContent = `第 ${WZ.step + 1} 步／共 ${WZ_STEPS.length} 步：${s.name}`;
+  let html;
+  if (!d) html = `<div class="wz-card"><h3>${esc(s.title)}</h3><p class="wz-lead">檢查中…</p></div>`;
+  else if (s.g === 'done') {
+    const todo = WZ_STEPS.filter(x => x.g !== 'done' && wzLevel(wzItems(x.g)) === 'todo').map(x => x.name);
+    html = d.phoneUrl
+      ? `<div class="wz-card"><h3>用手機打開</h3><p class="wz-lead">手機開 Tailscale App 連上，再用相機掃這個：</p><div class="wz-qr" role="img" aria-label="手機網址 QR code"></div><div class="wz-url">${esc(d.phoneUrl)}</div><div class="wz-acts" style="justify-content:center"><button type="button" data-wz-copy="${esc(d.phoneUrl)}">複製網址</button></div><p class="wz-lead">打開後按分享 →「加入主畫面」，用起來像 App，也收得到通知。</p>${todo.length ? `<span class="wz-sum todo">還有要處理的：${esc(todo.join('、'))}</span>` : ''}</div>`
+      : `<div class="wz-card"><h3>還沒有手機網址</h3><p class="wz-lead">要先在「手機連線」那步接上 Tailscale，這裡才會出現手機要掃的 QR code。</p><div class="wz-acts"><button type="button" data-wz-go="3">回手機連線</button></div><p class="wz-lead">先只在這台電腦用也可以，按「完成」，之後到設定 → 設定引導再接。</p></div>`;
+  } else {
+    const items = wzItems(s.g), lv = wzLevel(items), bad = items.filter(i => i.level === 'todo').length;
+    html = `<div class="wz-card"><h3>${esc(s.title)}</h3><p class="wz-lead">${esc(s.lead)}</p><span class="wz-sum ${lv}">${lv === 'ok' ? '✓ 都好了' : lv === 'warn' ? '可以用，有建議' : `有 ${bad} 項要處理`}</span><div>${items.map(wzItemHTML).join('')}</div></div>`;
+  }
+  const old = $('#wzBody').firstElementChild, keep = old && !dir ? old.scrollTop : 0;
+  $('#wzBody').innerHTML = `<div class="wz-step${dir > 0 ? ' in-r' : dir < 0 ? ' in-l' : ''}">${html}</div>`;
+  if (keep) $('#wzBody').firstElementChild.scrollTop = keep;
+  if (s.g === 'done' && d?.phoneUrl) wzQR(d.phoneUrl);
+  // 確認框、結果訊息出現時捲到看得到
+  const focus = $('#wzBody').querySelector('.wz-confirm, .wz-msg');
+  if (focus && !dir) focus.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  $('#wzPrev').disabled = WZ.step === 0;
+  $('#wzNext').textContent = WZ.step === WZ_STEPS.length - 1 ? '完成' : (s.g !== 'done' && d && wzLevel(wzItems(s.g)) === 'todo' ? '先跳過' : '下一步');
+}
+function wzGo(n) { n = Math.max(0, Math.min(WZ_STEPS.length - 1, n)); const dir = Math.sign(n - WZ.step); WZ.step = n; WZ.confirm = false; wzPaint(dir); }
+async function wzOpen(step) {
+  WZ.open = true; WZ.confirm = false; WZ.msg = {};
+  if (typeof step === 'number') WZ.step = step;
+  // 沒指定哪一步：跳到第一個要處理的步驟
+  const jump = () => { const n = WZ_STEPS.findIndex(s => s.g !== 'done' && wzLevel(wzItems(s.g)) === 'todo'); WZ.step = n < 0 ? WZ_STEPS.length - 1 : n; };
+  const had = !!WZ.data;
+  if (typeof step !== 'number' && had) jump();
+  $('#setupWiz').classList.add('show');
+  wzPaint();
+  if (!had) { await wzLoad(); if (typeof step !== 'number') jump(); wzPaint(1); }
+}
+function wzClose() { WZ.open = false; $('#setupWiz').classList.remove('show'); }
+async function wzFinish(skip) {
+  wzClose();
+  try { await api('/api/setup/done', { skip: !!skip }); if (CAPS.setup) CAPS.setup.done = true; } catch { }
+  toast(skip ? '好，之後到「設定 → 設定引導」再設' : '設定好了');
+}
+$('#wzLater').onclick = () => wzFinish(true);
+$('#wzPrev').onclick = () => wzGo(WZ.step - 1);
+$('#wzNext').onclick = () => WZ.step === WZ_STEPS.length - 1 ? wzFinish(false) : wzGo(WZ.step + 1);
+$('#wzRe').onclick = async () => { WZ.msg = {}; await wzLoad(); wzPaint(); };
+$('#wzDots').onclick = e => { const b = e.target.closest('[data-wz-go]'); if (b) wzGo(+b.dataset.wzGo); };
+$('#wzBody').onclick = async e => {
+  const go = e.target.closest('[data-wz-go]'); if (go) return wzGo(+go.dataset.wzGo);
+  const cp = e.target.closest('[data-wz-copy]');
+  if (cp) { try { await navigator.clipboard.writeText(cp.dataset.wzCopy); toast('複製好了'); } catch { prompt('複製這段：', cp.dataset.wzCopy); } return; }
+  const lg = e.target.closest('[data-wz-login]');
+  if (lg) { WZ.pausedForLogin = true; wzClose(); loginPaint(); setTimeout(() => sh('loginSheet', true), 50); return; }
+  const ts = e.target.closest('[data-wz-ts]'); if (!ts) return;
+  if (ts.dataset.wzTs === 'ask') { WZ.confirm = true; return wzPaint(); }
+  if (ts.dataset.wzTs === 'no') { WZ.confirm = false; return wzPaint(); }
+  ts.disabled = true; ts.textContent = '接上中…';
+  let r;
+  try { r = await api('/api/setup/tailscale', { confirm: true }, 30000); } catch (er) { r = { ok: false, msg: er.message }; }
+  WZ.confirm = false;
+  await wzLoad();
+  WZ.msg = { 'ts:serve': { ok: !!r.ok, text: r.ok ? '接好了，手機開 ' + r.url : r.msg || '沒接成功', link: r.link } };
+  wzPaint();
+};
+// 從引導去登入：登入那頁關掉後回到引導、重新檢查
+new MutationObserver(() => { if (WZ.pausedForLogin && !$('#loginSheet').classList.contains('show')) { WZ.pausedForLogin = false; WZ.data = null; wzOpen(WZ.step); } }).observe($('#loginSheet'), { attributes: true, attributeFilter: ['class'] });
+$('#wizOpen').onclick = () => { viewSheet(false); WZ.data = null; setTimeout(() => wzOpen(), 50); };
+document.addEventListener('keydown', e => { if (WZ.open && e.key === 'Escape') { e.stopPropagation(); wzFinish(true); } }, true);
+// 開頁時：伺服器說還沒做過引導才跳（本來就設好的，伺服器會自動記完成）
+async function setupMaybe() {
+  if (!CAPS.setup || !CAPS.setup.wizard || CAPS.setup.done) return;
+  try { const d = await api('/api/setup', null, 20000); if (CAPS.setup) CAPS.setup.done = !!d.done; if (d.show && !WZ.open) { WZ.data = d; wzOpen(); } } catch { }
+}
 </script>
 </body>
 </html>

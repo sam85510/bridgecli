@@ -4,6 +4,16 @@ Manage the Claude Code, Codex and Gemini (Antigravity) CLI sessions running in `
 
 > The web UI text is in Traditional Chinese.
 
+## Versions
+
+Everything here is **Beta**. Expect rough edges, and keep your CLIs' own terminals as a fallback.
+
+| # | Version | Status | Tested so far |
+|---|---|---|---|
+| 1 | Web (server + phone page) | **v0.9.0 Beta** | Used daily on macOS by the author. Automated tests and a clean-machine install check pass on macOS. Linux is not tested regularly. |
+| 2 | Mac App | **v0.3.0 Beta** | Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
+
 ## Features
 
 - **Two views per session** — a chat view (messages read from the CLI's own session files) and a CLI view (the live `tmux` terminal, with keys like Esc / Enter / arrows / Tab).
@@ -18,7 +28,10 @@ Manage the Claude Code, Codex and Gemini (Antigravity) CLI sessions running in `
 - **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page.
 - **Claude in Chrome** — sessions started from the phone get `--chrome` automatically when the Claude in Chrome extension is installed.
 - **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
-- **Switch provider mid-task** (換家) — continue a conversation with another account, Codex or Gemini: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session that picks up the recent conversation. The original stays as it was.
+- **Switch provider mid-task** (換家) — continue a conversation with another account, Codex or Gemini **in the same chat view**: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session that gets the conversation so far. The new part continues below a divider line in the same view, and the list shows the two parts as one item.
+- **Two-level menu at the top right of a chat** — the first level has three rows: switch provider (換家), model, and thinking depth (思考深度, Claude's `/effort`), each showing its current value; tap one to open its choices.
+- **Pinned messages and links** — pin a message in a chat; links that appeared in a chat are collected under the link button, and you can pin web pages for all chats or for one chat.
+- **Back after a restart** — sessions BridgeCLI had open before the computer restarted are listed as "sleeping" and reopened with the same conversation (automatically one by one, or when you type into one).
 
 ## Requirements
 
@@ -29,13 +42,13 @@ Manage the Claude Code, Codex and Gemini (Antigravity) CLI sessions running in `
   - Claude Code (`claude`)
   - Codex (`codex`) — optional
   - Gemini via the Antigravity CLI (`agy` by default) — optional
-- Optional: `python3` and `zsh` for the `bin/bridgecli` helper command.
+- Optional: `python3` for the `bin/bridgecli` helper command.
 - The other helpers in `bin/` need only `sh` and `node`.
 
 ## Install & run
 
 ```sh
-git clone <this-repo-url> bridgecli
+git clone https://github.com/sam85510/bridgecli.git bridgecli
 cd bridgecli
 # create config.json (see below), or run with built-in defaults
 node server.mjs
@@ -83,6 +96,7 @@ Other top‑level fields and their defaults (see `DEFAULTS` in `server.mjs`):
 | `notify.managerTitle` | `""` — see [A manager window](#a-manager-window) |
 | `updates` | `{ "check": true, "intervalHours": 12 }` — see [Update checks](#update-checks) |
 | `role.repository` | the role machine starter kit on GitHub; `null` hides Settings → 角色機 |
+| `unify` | `{ "tools": false, "perm": false }` — off. When turned on, copies MCP tools and permission settings from one Claude account (`unify.base`) to your other accounts, Codex and Gemini, keeping a `.bak` of each file it changes |
 
 Codex and Gemini show up automatically when their command is found on `PATH`; set `"enabled": false` to hide them.
 
@@ -246,6 +260,81 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
 - `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
 
+## Mac App (v0.3.0 Beta)
+
+A native macOS window around the same web page, plus a side panel with your sessions and a background helper that keeps the server running. When sessions are waiting for you, a small pill shows at the top of the screen (around the notch on MacBooks); hover it to see cards for those sessions, and the App can also send macOS notifications. **Install the web version first** (the steps above) and check that `node server.mjs` works; the App uses the `server.mjs` in the same folder.
+
+**Needs:** macOS 14 or newer, and the Xcode Command Line Tools (`xcode-select --install`; full Xcode also works). `node` and `tmux` should be in `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`, which the App adds to its `PATH`.
+
+**Build and install**
+
+```sh
+cd bridgecli/mac
+./test.sh                 # optional: offline tests
+./build.sh                # builds mac/build/BridgeCLI.app
+mkdir -p ~/Applications
+ditto build/BridgeCLI.app ~/Applications/BridgeCLI.app
+```
+
+- With an Apple Development certificate in your keychain, `build.sh` signs with it. Without one it uses an ad‑hoc signature, which works on your own Mac, but you have to add the App to Full Disk Access again after every rebuild.
+- `build.sh` stores the location of your BridgeCLI folder in the App. If you move the folder, rebuild, or run `defaults write io.github.sam85510.bridgecli serverDirectory /new/path`.
+- The App opens `http://127.0.0.1:3100`. If you used `bin/bridgecli-service.mjs install` before, run `node bin/bridgecli-service.mjs uninstall` first, so that the App's helper runs the server.
+
+**First open**
+
+1. Open `~/Applications/BridgeCLI.app`. If macOS says it cannot be opened (this mostly happens when the App was copied from another Mac), Control‑click the App → **Open** → **Open**, or go to **System Settings → Privacy & Security** and press **Open Anyway**.
+2. The App registers its background helper. If **System Settings → General → Login Items** shows BridgeCLI switched off, switch it on. The App's Settings page should show the helper as 已啟用 (enabled).
+3. **Full Disk Access, once:** in the App's Settings press 打開系統設定 (Open System Settings), drag `BridgeCLI.app` into the **Full Disk Access** list and switch it on. The CLIs started by BridgeCLI then get the same access, so folders such as Downloads or Documents are not blocked. **This is a broad permission:** the App and every CLI it starts can then read protected data on this Mac (Mail, Messages, browser data, backups). Turn it on only on your own trusted computer; skip it if your sessions don't need protected folders. Then do the **take over again** steps below once, so the helper and the server pick up the new permission.
+
+**After updating the App: take over again**
+
+macOS ties permissions to the process that started the server. When the helper restarts (you installed a new build, or it was killed), the running server and CLI `tmux` no longer count as BridgeCLI, and an **orange bar** appears at the top of the App window. Do this once:
+
+1. Wait until no session is in the middle of a task. The sessions are closed and reopened in step 3.
+2. In Terminal:
+
+   ```sh
+   launchctl kickstart -k "gui/$(id -u)/io.github.sam85510.bridgecli.host"
+   tmux -L bridgecli kill-server; tmux -L bridgeweb kill-server
+   ```
+
+   (If you set `tmux.socketName` in `config.json`, use that name instead of `bridgecli`.)
+3. Wait about 15 seconds. The helper starts the server again. Sessions that were open come back (one every few seconds, or press 叫醒 on one).
+4. The orange bar goes away, and Settings shows 伺服器 and CLI 主機 as `BridgeCLI（這個 App）`.
+
+The orange bar also shows the first time if the server was started some other way (for example from a terminal); the same steps fix it.
+
+To stop the helper and keep it from registering again: `~/Applications/BridgeCLI.app/Contents/MacOS/BridgeCLI --unregister-host` (`--register-host` undoes it).
+
+## Windows via WSL2 (v0.1.0 Beta, not tested yet)
+
+There is no native Windows version. BridgeCLI can run inside WSL2 (Ubuntu) the same way as on Linux, and you open the page in a Windows browser. **These steps have not been tested yet.**
+
+1. In PowerShell as administrator: `wsl --install -d Ubuntu`, then restart and open **Ubuntu**.
+2. In Ubuntu:
+
+   ```sh
+   sudo apt update
+   sudo apt install -y tmux git python3 lsof
+   # Node.js 20 or newer, for example with nvm: https://github.com/nvm-sh/nvm
+   ```
+
+3. Install the CLIs you want **inside Ubuntu**, following each CLI's own Linux instructions, and log in once in the Ubuntu terminal.
+4. Clone into your Linux home folder (not under `/mnt/c`, which is slow), then start the server:
+
+   ```sh
+   cd ~
+   git clone https://github.com/sam85510/bridgecli.git bridgecli
+   cd bridgecli
+   node server.mjs
+   ```
+
+5. Open `http://127.0.0.1:3100` in a Windows browser. WSL2 forwards `localhost` to Windows by default.
+
+- Phone access: Tailscale for Windows with `tailscale serve --bg --https=443 http://localhost:3100` should work the same way. Not tested.
+- Start on login uses `systemd --user`, which needs systemd turned on in WSL (`[boot] systemd=true` in `/etc/wsl.conf`).
+- Not available on Windows: the Mac App, the `paraformer` speech worker (needs macOS `afconvert`), and Claude in Chrome detection for a Chrome installed on the Windows side.
+
 ## macOS permissions
 
 If the project or your workspaces are inside **Downloads**, **Documents** or **Desktop**, macOS may block access. Allow it in **System Settings → Privacy & Security → Files and Folders** (for Terminal, or for `node` when started by a LaunchAgent).
@@ -253,7 +342,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 ## Security
 
 - The server only listens on `127.0.0.1`. Reach it from your phone only through a private network such as Tailscale.
-- Set a password (`auth.passwordFile` or the `BRIDGE_PASSWORD` variable). Keep the password file private (`chmod 600`). The login cookie is `Secure`, so password login needs HTTPS.
+- Always set a password (`auth.passwordFile` or the `BRIDGE_PASSWORD` variable). Keep the password file private (`chmod 600`). The login cookie is `Secure`, so password login needs HTTPS.
 - Never expose it to the public internet: whoever can open the page can run commands on your computer through the CLIs.
 
 ## License
@@ -267,6 +356,16 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 用手機網頁管理電腦上跑在 `tmux` 裡的 Claude Code、Codex、Gemini（Antigravity）CLI 對話。
 
 > 網頁介面是繁體中文。
+
+### 版本
+
+全部都是 **Beta**（測試版），可能有沒修到的地方；CLI 自己的終端機留著當備用。
+
+| 編號 | 版本 | 狀態 | 目前測到哪 |
+|---|---|---|---|
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.0 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過。Linux 沒有固定在測。 |
+| 2 | Mac App | **v0.3.0 Beta** | 能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
+| 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
 ### 功能
 
@@ -282,7 +381,10 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。
 - **Claude in Chrome**：裝了 Claude in Chrome 擴充，手機開的對話自動帶 `--chrome`。
 - **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
-- **做到一半換家**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後開一個新對話，接上前面聊的內容；原本的對話留著不動。
+- **做到一半換家，同一個畫面接著聊**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後開一個新對話，把到目前為止的內容帶過去。新的那段接在同一個畫面的分隔線下面，清單上兩段算同一列。
+- **對話右上角的兩層選單**：第一層三列：換家、模型、思考深度（Claude 的 `/effort`），右邊寫目前是什麼；點一列再開第二層選。
+- **釘選訊息和網址**：對話裡的訊息可以釘選；對話裡出現過的網址收在連結鈕裡，網頁可以釘給全部對話或只釘這個對話。
+- **重開機後接回**：電腦重開前 BridgeCLI 開著的對話，會標「睡著」留在清單上，用同一段對話接回來（會一個一個自動接回，或打字送出時接回）。
 
 ### 需要什麼
 
@@ -293,7 +395,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
   - Claude Code（`claude`）
   - Codex（`codex`），選用
   - Gemini：用 Antigravity CLI（預設指令 `agy`），選用
-- 選用：`bin/bridgecli` 小指令要 `python3` 和 `zsh`。
+- 選用：`bin/bridgecli` 小指令要 `python3`。
 - `bin/` 裡其他小指令只要 `sh` 和 `node`。
 
 ### 安裝與啟動
@@ -458,6 +560,81 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - 主視窗和 BridgeCLI 要在同一台電腦、同一個使用者帳號下。
 - 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
 - 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
+
+### Mac App（v0.3.0 Beta）
+
+用 Mac 原生視窗開同一個網頁，多一個列出對話的側邊欄，還有一個讓伺服器一直開著的背景小幫手。有對話在等你時，螢幕上方（MacBook 在瀏海旁）會出現一顆小膠囊，滑過去看那幾個對話的小卡；App 也能跳 macOS 系統通知。**要先裝好網頁版**（上面的步驟），確認 `node server.mjs` 能跑；App 用的是同一個資料夾裡的 `server.mjs`。
+
+**需要：** macOS 14 以上，和 Xcode Command Line Tools（終端機打 `xcode-select --install`；有完整 Xcode 也可以）。`node`、`tmux` 要在 `/opt/homebrew/bin`、`/usr/local/bin` 或 `~/.local/bin`，App 會把這幾個加進 `PATH`。
+
+**建起來、裝好**
+
+```sh
+cd bridgecli/mac
+./test.sh                 # 選用：離線測試
+./build.sh                # 建出 mac/build/BridgeCLI.app
+mkdir -p ~/Applications
+ditto build/BridgeCLI.app ~/Applications/BridgeCLI.app
+```
+
+- 鑰匙圈裡有 Apple Development 憑證，`build.sh` 就用它簽；沒有就改用 ad-hoc 簽名，在自己的 Mac 上能用，但每次重建後都要重新把 App 加進「完整磁碟取用」。
+- `build.sh` 會把 BridgeCLI 資料夾的位置記進 App。資料夾搬走了，就重建一次，或打 `defaults write io.github.sam85510.bridgecli serverDirectory /新的路徑`。
+- App 開的是 `http://127.0.0.1:3100`。以前用過 `bin/bridgecli-service.mjs install` 的，先跑 `node bin/bridgecli-service.mjs uninstall`，讓 App 的小幫手來開伺服器。
+
+**第一次打開**
+
+1. 打開 `~/Applications/BridgeCLI.app`。如果 macOS 說無法打開（多半是從別台 Mac 複製過來的 App 才會這樣）：按住 Control 點 App → **打開** → **打開**；或到 **系統設定 → 隱私權與安全性**，按 **仍要打開**（舊版 macOS 叫「強制打開」）。
+2. App 會登記背景小幫手。**系統設定 → 一般 → 登入項目** 裡 BridgeCLI 如果是關的，打開它。App 的設定頁要顯示背景小幫手「已啟用」。
+3. **完整磁碟取用（一次就好）：** 在 App 的設定頁按「打開系統設定」，把 `BridgeCLI.app` 拖進 **完整磁碟取用** 清單、打開開關。之後 BridgeCLI 開的 CLI 也有同樣的權限，下載項目、文件這些資料夾就不會被擋。**這個權限很大：**App 和它開的每個 CLI 都能讀這台 Mac 受保護的資料（郵件、訊息、瀏覽器資料、備份）。只在自己信任的電腦上開；對話用不到受保護的資料夾就先不開。打開後照下面「重新接手」做一次，小幫手和伺服器才會拿到新的權限。
+
+**更新 App 後：重新接手**
+
+macOS 把權限算在「開伺服器的那個程式」頭上。小幫手重開後（裝了新版 App，或它被關掉），正在跑的伺服器和放 CLI 的 `tmux` 就不算 BridgeCLI 的了，App 視窗最上面會出現 **橘色提醒**。照下面做一次：
+
+1. 等到沒有對話正在做事。第 3 步會把對話關掉再接回來。
+2. 在終端機打：
+
+   ```sh
+   launchctl kickstart -k "gui/$(id -u)/io.github.sam85510.bridgecli.host"
+   tmux -L bridgecli kill-server; tmux -L bridgeweb kill-server
+   ```
+
+   （`config.json` 有改 `tmux.socketName` 的，把 `bridgecli` 換成你設的名字。）
+3. 等約 15 秒，小幫手會重新開伺服器。原本開著的對話會接回來（每隔幾秒接回一個，或在那個對話按「叫醒」）。
+4. 橘色提醒消失，設定頁的「伺服器」和「CLI 主機」都寫 `BridgeCLI（這個 App）`。
+
+伺服器是用別的方法開的（例如從終端機），第一次打開 App 也會看到橘色提醒，照同樣步驟做就好。
+
+不要小幫手、也不要它再自動登記：`~/Applications/BridgeCLI.app/Contents/MacOS/BridgeCLI --unregister-host`（改回來用 `--register-host`）。
+
+### Windows：用 WSL2（v0.1.0 Beta，還沒實測）
+
+沒有 Windows 原生版。可以在 WSL2（Ubuntu）裡照 Linux 的方式跑 BridgeCLI，再用 Windows 的瀏覽器打開網頁。**這些步驟還沒實際測過。**
+
+1. 用系統管理員身分開 PowerShell，打 `wsl --install -d Ubuntu`，重開機後打開 **Ubuntu**。
+2. 在 Ubuntu 裡：
+
+   ```sh
+   sudo apt update
+   sudo apt install -y tmux git python3 lsof
+   # 再裝 Node.js 20 以上，例如用 nvm：https://github.com/nvm-sh/nvm
+   ```
+
+3. 要用的 CLI **裝在 Ubuntu 裡**（照各家 CLI 的 Linux 安裝說明），在 Ubuntu 終端機登入一次。
+4. clone 到 Linux 的家目錄（不要放 `/mnt/c` 底下，會很慢），再開伺服器：
+
+   ```sh
+   cd ~
+   git clone https://github.com/sam85510/bridgecli.git bridgecli
+   cd bridgecli
+   node server.mjs
+   ```
+
+5. 用 Windows 的瀏覽器打開 `http://127.0.0.1:3100`。WSL2 預設會把 `localhost` 轉給 Windows。
+
+- 手機連線：Windows 版 Tailscale 用 `tailscale serve --bg --https=443 http://localhost:3100` 應該一樣能用，還沒測。
+- 開機自動啟動用的是 `systemd --user`，WSL 要先打開 systemd（在 `/etc/wsl.conf` 寫 `[boot] systemd=true`）。
+- Windows 上沒有的：Mac App、`paraformer` 語音模型（要 macOS 的 `afconvert`）、偵測裝在 Windows 那邊的 Chrome 給 Claude in Chrome 用。
 
 ### macOS 權限
 

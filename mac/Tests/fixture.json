@@ -1,0 +1,145 @@
+{
+  "/api/caps": {
+    "appName": "BridgeCLI",
+    "accounts": [
+      {
+        "id": "T",
+        "label": "測試帳",
+        "provider": "claude",
+        "canLaunch": true
+      }
+    ],
+    "defaultAccountId": "T",
+    "defaultWorkspaceId": "ws",
+    "workspaces": [
+      {
+        "id": "ws",
+        "label": "ws"
+      }
+    ],
+    "scheduleModes": {
+      "default": "跟開新對話一樣"
+    }
+  },
+  "/api/list": {
+    "list": [
+      {
+        "key": "T:0",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "側邊欄｜Jess",
+        "section": "測試",
+        "status": "ask",
+        "canType": true,
+        "where": "終端機",
+        "last": "等你選擇顯示方式",
+        "mtime": 1797262757188
+      },
+      {
+        "key": "T:1",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "企劃討論｜Atlas",
+        "section": "測試",
+        "status": "wait",
+        "canType": true,
+        "where": "終端機",
+        "last": "允許讀取範例資料嗎？",
+        "mtime": 1797262697188
+      },
+      {
+        "key": "T:2",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "對話整理｜George",
+        "section": "測試",
+        "status": "idle",
+        "canType": true,
+        "where": "終端機",
+        "last": "整理了三種分類方式",
+        "mtime": 1797262637188
+      },
+      {
+        "key": "T:3",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "畫面檢查｜Cindy",
+        "section": "測試",
+        "status": "busy",
+        "canType": true,
+        "where": "終端機",
+        "last": "檢查按鈕位置",
+        "mtime": 1797262577188
+      },
+      {
+        "key": "T:4",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "錄音整理｜Vince",
+        "section": "測試",
+        "status": "idle",
+        "canType": true,
+        "where": "終端機",
+        "last": "已完成逐字稿",
+        "mtime": 1797262517188
+      },
+      {
+        "key": "T:5",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "腳本討論｜Rita",
+        "section": "測試",
+        "status": "idle",
+        "canType": true,
+        "where": "終端機",
+        "last": "確認段落順序",
+        "mtime": 1797262457188
+      },
+      {
+        "key": "T:6",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "封面設計｜Leo",
+        "section": "測試",
+        "status": "busy",
+        "canType": true,
+        "where": "終端機",
+        "last": "正在調整尺寸",
+        "mtime": 1797262397188
+      },
+      {
+        "key": "T:7",
+        "acct": "T",
+        "kind": "claude",
+        "acctLabel": "測試帳",
+        "title": "產品測試｜Julia",
+        "section": "測試",
+        "status": "idle",
+        "canType": true,
+        "where": "終端機",
+        "last": "已完成測試",
+        "mtime": 1797262337188
+      }
+    ],
+    "pending": [
+      {
+        "name": "p1",
+        "what": "新任務",
+        "state": "正在等你允許",
+        "ask": true,
+        "at": 1797262517188
+      },
+      {
+        "name": "p2",
+        "state": "好了"
+      }
+    ]
+  }
+}
