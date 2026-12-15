@@ -1,14 +1,9 @@
 import AppKit
-import Carbon
 
 
 @MainActor
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    let verification = CommandLine.arguments.contains("--verify-readonly")
-    let panel = SidebarPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                             backing: .buffered, defer: false)
-    lazy var browser = Browser(verification:verification)
-    let overlays = Overlays()
+final class App: NSObject, NSApplicationDelegate {
+    // v0.3.1：拿掉右側欄、螢幕上方小膠囊和小卡。App ＝ 主視窗（同一個網頁）＋背景小幫手＋系統通知。
     lazy var main = MainWindow()
     let host = ServerHost()
     lazy var settings = SettingsWindow(host: host)
@@ -20,112 +15,66 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var streak = FailureStreak()
     let notifications = Notifications()
     var tracker = EventTracker()
-    lazy var view = SidebarView(web: browser.web)
-    var width = Placement.initial
-    var collapsed = false
+    // 只讀清單（GET /api/list）算通知，不開網頁。
+    let feed = LocalFeed(verification: false)
+    private var polling = false
     var status: NSStatusItem!
-    let toggleItem = NSMenuItem(title: "收起側邊欄", action: #selector(toggle), keyEquivalent: "")
-    var shortcutAvailable: Bool { hotKey != nil }
-    private var hotKey: EventHotKeyRef?
-    private var animation: Timer?
     private var pollTimer: Timer?
-    var screen: CGRect { NSScreen.screens.first!.visibleFrame }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
-        guard !verification else { return }
         atLogin = LoginItem.launchedAtLogin
         notifications.open = { [weak self] avatar in self?.show(avatar) }
         notifications.install()
     }
 
-    func show(_ avatar: Avatar) {
-        // 主視窗開著：就在主視窗打開那個對話。
-        if !verification, main.isVisible { main.open(avatar); return }
-        if collapsed { toggle() }
-        panel.orderFrontRegardless()
-        if !verification { panel.makeKey() }
-        browser.open(avatar)
-    }
+    // 點系統通知：在主視窗打開那個對話。
+    func show(_ avatar: Avatar) { main.open(avatar) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if !verification, let saved = UserDefaults.standard.object(forKey: "width") as? Double { width = saved }
-        panel.title = "BridgeCLI"
-        panel.backgroundColor = .clear
-        panel.isOpaque = false
-        panel.hasShadow = true
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.contentView = view
-        view.toggle = { [weak self] in self?.toggle() }
-        view.reload = { [weak self] in self?.host.ensureRunning(); self?.browser.reload() }
-        view.open = { [weak self] avatar in self?.show(avatar) }
-        overlays.open = view.open
-        view.refresh(nil)
-        view.grip.resize = { [weak self] newWidth in
-            guard let self, !self.collapsed else { return }
-            self.width = Placement.frame(in: self.screen, width: newWidth, collapsed: false).width
-            self.align()
-            if !self.verification { UserDefaults.standard.set(Double(self.width), forKey: "width") }
-        }
-        browser.received = { [weak self] inbox, error in
-            guard let self else { return }
-            self.view.refresh(inbox,error:error)
-            if inbox != nil, !self.verification { self.main.revive() }
-            // 連續 3 次讀不到清單：叫主機檢查伺服器。
-            if !self.verification, self.streak.record(ok: inbox != nil) { self.host.ensureRunning() }
-            guard let inbox else { self.overlays.update(count:0,avatars:[]); return }
-            let data = inbox.summary
-            self.overlays.update(count:data.count,avatars:data.avatars)
-            let events = self.tracker.update(inbox)
-            // 第一輪只建基準（tracker 回空）。小卡經節流，通知中心照收全部。
-            guard !self.verification, !events.isEmpty else { return }
-            self.overlays.enqueue(events)
-            self.notifications.deliver(events)
-        }
-        browser.failure = { [weak self] text in self?.view.showFailure(text) }
-        align()
-        panel.orderFrontRegardless()
-        NotificationCenter.default.addObserver(self, selector: #selector(align),
-            name: NSApplication.didChangeScreenParametersNotification, object: nil)
-        if verification {
-            verify()
-        } else {
-            configureMenu()
-            configureMainMenu()
-            registerShortcut()
-            // App 當主機：3100 沒在聽就由 App 帶起伺服器；起來後側邊欄、主視窗會自己重載。
-            host.installAgent()
-            host.ensureRunning { [weak self] _ in self?.browser.poll() }
-            popups.ui = browser
-            browser.popup = { [weak self] c, r in self?.popups.make(c, r) }
-            main.browser.popup = browser.popup
-            main.retryHook = { [weak self] in self?.host.ensureRunning() }
-            // 主視窗看得到時，側邊欄自動收成細欄。
-            main.onShown = { [weak self] in if let self, !self.collapsed { self.toggle() } }
-            // 開機由登入項目帶起時只在背景當主機；平常點圖示就打開主視窗。
-            if (!atLogin && !background) || SnapshotMode.folder != nil { main.show(activate: false, front: true) }
-            debugLog("啟動 前景 \(NSApp.isActive) 背景參數 \(background) 開機帶起 \(atLogin)")
-            // 權限沒算在 BridgeCLI 頭上時，主畫面上方顯示警告（每 30 秒查一次）。
-            let owner = Timer(timeInterval: 30, target: self, selector: #selector(checkOwnership), userInfo: nil, repeats: true)
-            RunLoop.main.add(owner, forMode: .common)
-            ownerTimer = owner
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkOwnership() }
-            browser.start()
-            browser.poll()
-            let timer = Timer(timeInterval: 5, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
-            timer.tolerance = 0.5
-            RunLoop.main.add(timer, forMode: .common)
-            pollTimer = timer
-            if let folder = SnapshotMode.folder { runSnapshot(folder) }
-        }
+        configureMenu()
+        configureMainMenu()
+        // App 當主機：3100 沒在聽就由 App 帶起伺服器；起來後主視窗會自己重載。
+        host.installAgent()
+        host.ensureRunning { [weak self] _ in self?.poll() }
+        popups.ui = main.browser
+        main.browser.popup = { [weak self] c, r in self?.popups.make(c, r) }
+        main.retryHook = { [weak self] in self?.host.ensureRunning() }
+        // 開機由登入項目帶起時只在背景當主機；平常點圖示就打開主視窗。
+        if (!atLogin && !background) || SnapshotMode.folder != nil { main.show(activate: false, front: true) }
+        debugLog("啟動 前景 \(NSApp.isActive) 背景參數 \(background) 開機帶起 \(atLogin)")
+        // 權限沒算在 BridgeCLI 頭上時，主畫面上方顯示警告（每 30 秒查一次）。
+        let owner = Timer(timeInterval: 30, target: self, selector: #selector(checkOwnership), userInfo: nil, repeats: true)
+        RunLoop.main.add(owner, forMode: .common)
+        ownerTimer = owner
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.checkOwnership() }
+        poll()
+        let timer = Timer(timeInterval: 5, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
+        timer.tolerance = 0.5
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
+        if let folder = SnapshotMode.folder { runSnapshot(folder) }
     }
 
-    @objc func refresh() { browser.poll() }
+    @objc func refresh() { poll() }
+    func poll() {
+        guard !polling else { return }
+        polling = true
+        Task { @MainActor in
+            defer { polling = false }
+            var inbox: Inbox?
+            if let raw = try? await feed.get("/api/list") { inbox = try? JSONDecoder().decode(Inbox.self, from: Inbox.repairingSurrogates(raw)) }
+            received(inbox)
+        }
+    }
+    func received(_ inbox: Inbox?) {
+        if inbox != nil { main.revive() }
+        // 連續 3 次讀不到清單：叫主機檢查伺服器。
+        if streak.record(ok: inbox != nil) { host.ensureRunning() }
+        guard let inbox else { return }
+        // 第一輪只建基準（tracker 回空），之後的變化送系統通知。
+        let events = tracker.update(inbox)
+        if !events.isEmpty { notifications.deliver(events) }
+    }
     @objc func showMain() { main.show() }
     @objc func checkOwnership() {
         let plan = host.plan, bundle = Bundle.main.bundlePath
@@ -147,68 +96,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 點 Dock：系統會先把 App 帶到前景，這裡只把主視窗拿出來。
         // App 不在前景（例如 open -g 叫到）：不搶前景、不跳主視窗，只確認伺服器。
         debugLog("重開事件 前景 \(NSApp.isActive)")
-        if !verification {
-            host.ensureRunning()
-            if NSApp.isActive { main.show(activate: false, front: true) }
-        }
+        host.ensureRunning()
+        if NSApp.isActive { main.show(activate: false, front: true) }
         return false
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
-    @objc func align() { place(animated: false) }
-    @objc func toggle() {
-        guard panel.attachedSheet == nil, NSApp.modalWindow == nil else { return }
-        collapsed.toggle()
-        if collapsed {
-            panel.makeFirstResponder(nil)
-            if panel.isKeyWindow {
-                panel.orderOut(nil)
-                panel.orderFrontRegardless()
-            }
-        }
-        place(animated: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
-    }
-    func place(animated: Bool) {
-        animation?.invalidate()
-        overlays.collapsed = collapsed
-        overlays.align()
-        let available = screen
-        let end = Placement.frame(in: available, width: width, collapsed: collapsed)
-        let start = panel.frame.width
-        view.pageWidth = Placement.frame(in: available, width: width, collapsed: false).width
-        view.needsLayout = true
-        view.rail.isHidden = true
-        view.page.isHidden = false
-        func finish() {
-            panel.setFrame(end, display: true)
-            view.page.isHidden = collapsed
-            view.rail.isHidden = !collapsed
-            view.layoutSubtreeIfNeeded()
-        }
-        guard animated, start != end.width else { finish(); return }
-        // 每一幀都以右緣定位，只裁切網頁，避免動畫中反覆切換網頁的寬窄版。
-        let began = ProcessInfo.processInfo.systemUptime
-        let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            MainActor.assumeIsolated {
-                guard let self else { timer.invalidate(); return }
-                let t = min(1, (ProcessInfo.processInfo.systemUptime - began) / 0.22)
-                if t >= 1 { timer.invalidate(); finish(); return }
-                let w = (start + (end.width - start) * t * t * (3 - 2 * t)).rounded()
-                self.panel.setFrame(CGRect(x: end.maxX - w, y: end.minY, width: w, height: end.height), display: true)
-            }
-        }
-        animation = timer
-        RunLoop.main.add(timer, forMode: .common)
-    }
 
     func configureMenu() {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        status.button?.image = NSImage(systemSymbolName: "sidebar.right", accessibilityDescription: "BridgeCLI")
+        status.button?.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right", accessibilityDescription: "BridgeCLI")
         status.button?.toolTip = "BridgeCLI"
         let menu = NSMenu()
         menu.autoenablesItems = false
-        menu.delegate = self
         menu.addItem(withTitle: "打開主視窗", action: #selector(showMain), keyEquivalent: "")
-        menu.addItem(toggleItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "設定…", action: #selector(showSettings), keyEquivalent: "")
         menu.addItem(.separator())
@@ -254,7 +154,6 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ])
         _ = sub("顯示", [
             item("重新載入", #selector(reloadMain), "r", target: self),
-            item("展開／收起側邊欄（⌥⌘B）", #selector(toggle), target: self),
         ])
         let windows = sub("視窗", [
             item("主視窗", #selector(showMain), "0", target: self),
@@ -265,29 +164,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = bar
         NSApp.windowsMenu = windows
     }
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        toggleItem.title = (collapsed ? "展開側邊欄" : "收起側邊欄") + (hotKey == nil ? "（快捷鍵未啟用）" : "    ⌥⌘B")
-    }
-    func registerShortcut() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let installed = InstallEventHandler(GetApplicationEventTarget(), { _, _, context in
-            guard let context else { return OSStatus(eventNotHandledErr) }
-            MainActor.assumeIsolated { Unmanaged<App>.fromOpaque(context).takeUnretainedValue().toggle() }
-            return noErr
-        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
-        guard installed == noErr else { return }
-        let id = EventHotKeyID(signature: 0x42434C49, id: 1)
-        if RegisterEventHotKey(UInt32(kVK_ANSI_B), UInt32(optionKey | cmdKey), id,
-                               GetApplicationEventTarget(), 0, &hotKey) != noErr { hotKey = nil }
-    }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) {
-        if let hotKey { UnregisterEventHotKey(hotKey) }
-        animation?.invalidate()
-        overlays.stop()
         ownerTimer?.invalidate()
         pollTimer?.invalidate()
-        panel.orderOut(nil)
     }
 }
 // 背景小幫手模式（launchd 帶起，不開畫面、不碰 NSApplication）。
@@ -304,8 +184,8 @@ if let flag = ["--register-host", "--unregister-host", "--host-status"].first(wh
 MainActor.assumeIsolated {
     let application = NSApplication.shared
     let delegate = App()
-    // 一般 App：Dock 有圖示、有主視窗。--verify-readonly 驗證照舊當配件跑。
-    application.setActivationPolicy(CommandLine.arguments.contains("--verify-readonly") ? .accessory : .regular)
+    // 一般 App：Dock 有圖示、有主視窗。
+    application.setActivationPolicy(.regular)
     application.delegate = delegate
     withExtendedLifetime(delegate) { application.run() }
 }

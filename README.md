@@ -10,8 +10,8 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.0 Beta** | Used daily on macOS by the author. Automated tests and a clean-machine install check pass on macOS. Linux is not tested regularly. |
-| 2 | Mac App | **v0.3.0 Beta** | Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 1 | Web (server + phone page) | **v0.9.1 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
+| 2 | Mac App | **v0.3.1 Beta** | A native window for the web page, a background helper, macOS notifications. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
 ## Features
@@ -38,10 +38,12 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - macOS or Linux
 - Node.js **18 or newer** (the server uses top‑level `await`, `Object.hasOwn` and `Array.prototype.findLast`; Node 20 LTS recommended). No `npm install` needed — no dependencies.
 - `tmux`
-- The CLIs you want to use, installed and **logged in once** in a normal terminal:
+- **At least one** of these CLIs, installed and **logged in once** in a normal terminal:
   - Claude Code (`claude`)
-  - Codex (`codex`) — optional
-  - Gemini via the Antigravity CLI (`agy` by default) — optional
+  - Codex (`codex`)
+  - Gemini via the Antigravity CLI (`agy` by default)
+
+  **Only Codex installed?** That works too: start sessions, type into them, see Codex limits in the usage bar, and, if you also install another supported CLI, switch provider (換家) to it. **Handoff from your main window** works only with a Claude main window, so it needs Claude Code. Everything is still Beta.
 - Optional: `python3` for the `bin/bridgecli` helper command.
 - The other helpers in `bin/` need only `sh` and `node`.
 
@@ -260,9 +262,16 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
 - `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
 
-## Mac App (v0.3.0 Beta)
+## Mac App (v0.3.1 Beta)
 
-A native macOS window around the same web page, plus a side panel with your sessions and a background helper that keeps the server running. When sessions are waiting for you, a small pill shows at the top of the screen (around the notch on MacBooks); hover it to see cards for those sessions, and the App can also send macOS notifications. **Install the web version first** (the steps above) and check that `node server.mjs` works; the App uses the `server.mjs` in the same folder.
+The Mac App gives you:
+
+- **one native window** that opens the same web page;
+- **a background helper** that keeps the server running;
+- **macOS notifications** when a session finishes, waits for you, or hits an error (click one to open that session);
+- **permissions granted once** (Full Disk Access, see below) that the CLIs it starts also get.
+
+**Install the web version first** (the steps above) and check that `node server.mjs` works; the App uses the `server.mjs` in the same folder.
 
 **Needs:** macOS 14 or newer, and the Xcode Command Line Tools (`xcode-select --install`; full Xcode also works). `node` and `tmux` should be in `/opt/homebrew/bin`, `/usr/local/bin` or `~/.local/bin`, which the App adds to its `PATH`.
 
@@ -363,8 +372,8 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.0 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過。Linux 沒有固定在測。 |
-| 2 | Mac App | **v0.3.0 Beta** | 能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.1 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
+| 2 | Mac App | **v0.3.1 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
 ### 功能
@@ -391,10 +400,12 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - macOS 或 Linux
 - Node.js **18 以上**（程式用到 top-level `await`、`Object.hasOwn`、`Array.prototype.findLast`；建議 Node 20 LTS）。不用 `npm install`，沒有相依套件。
 - `tmux`
-- 要用的 CLI 先裝好，並在一般終端機**登入過一次**：
+- 下面的 CLI **至少裝一家**，並在一般終端機**登入過一次**：
   - Claude Code（`claude`）
-  - Codex（`codex`），選用
-  - Gemini：用 Antigravity CLI（預設指令 `agy`），選用
+  - Codex（`codex`）
+  - Gemini：用 Antigravity CLI（預設指令 `agy`）
+
+  **只裝 Codex 也能用：**開對話、打字、在用量條看 Codex 額度、有另外裝別家時也能換家過去。**從主視窗交接**只支援 Claude 的主視窗，要有 Claude Code 才能用。全部都還是 Beta。
 - 選用：`bin/bridgecli` 小指令要 `python3`。
 - `bin/` 裡其他小指令只要 `sh` 和 `node`。
 
@@ -561,9 +572,16 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
 - 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
 
-### Mac App（v0.3.0 Beta）
+### Mac App（v0.3.1 Beta）
 
-用 Mac 原生視窗開同一個網頁，多一個列出對話的側邊欄，還有一個讓伺服器一直開著的背景小幫手。有對話在等你時，螢幕上方（MacBook 在瀏海旁）會出現一顆小膠囊，滑過去看那幾個對話的小卡；App 也能跳 macOS 系統通知。**要先裝好網頁版**（上面的步驟），確認 `node server.mjs` 能跑；App 用的是同一個資料夾裡的 `server.mjs`。
+Mac App 有這幾樣：
+
+- **一個原生視窗**，開的是同一個網頁；
+- **背景小幫手**，讓伺服器一直開著；
+- **macOS 系統通知**：對話做完、在等你、出錯時跳通知，點了直接打開那個對話；
+- **權限授權一次**（完整磁碟取用，見下面），它開的 CLI 也一起拿到。
+
+**要先裝好網頁版**（上面的步驟），確認 `node server.mjs` 能跑；App 用的是同一個資料夾裡的 `server.mjs`。
 
 **需要：** macOS 14 以上，和 Xcode Command Line Tools（終端機打 `xcode-select --install`；有完整 Xcode 也可以）。`node`、`tmux` 要在 `/opt/homebrew/bin`、`/usr/local/bin` 或 `~/.local/bin`，App 會把這幾個加進 `PATH`。
 

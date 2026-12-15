@@ -247,6 +247,22 @@ async function capture(t, lines = 40) {
 }
 // 只認終端機真的跳出選單的樣子；AI 回覆裡的「要不要…？」不算（12/7 誤判成等你）
 const WAIT_RE = /[❯›]\s*1\.\s|^\s*>\s*1\.\s+Yes\b|Run this command\?|Requesting permission for|Esc to cancel|\(y\/n\)|^\s*[│|]?\s*(Do you want to|Would you like to|Allow [^\n]*\?)/m;
+// 12/15 Codex 有新版時一開就跳全螢幕更新提示（Update available …／› 1. Update now／2. Skip…），
+// 這時貼字會被吃掉、Enter 還會選到 Update → 看到就按 Esc（＝Skip），絕不選 Update。
+// 只看終端機「現在看得到」的畫面（Codex 用備用畫面，沒有捲動紀錄）；有輸入框（Ask Codex）就不是在問更新。
+const CODEX_UPDATE_RE = /Update available\b[^\n]*\n[\s\S]{0,600}?Update now[\s\S]{0,300}?\bSkip\b/;
+const codexUpdatePrompt = scr => CODEX_UPDATE_RE.test(scr) && !/Ask Codex/.test(scr);
+async function skipCodexUpdate(t) {
+  let pressed = false;
+  for (let i = 0; i < 4; i++) {
+    let vis = ''; try { vis = (await tm(t, ['capture-pane', '-p', '-t', t.pane])).stdout; } catch { return pressed; }
+    if (!codexUpdatePrompt(vis)) return pressed;
+    await tm(t, ['send-keys', '-t', t.pane, 'Escape']).catch(() => {});
+    pressed = true;
+    await sleep(700);
+  }
+  return pressed;
+}
 async function paste(t, text) {
   const buf = 'bridge-' + crypto.randomBytes(4).toString('hex');
   await new Promise((res, rej) => {
@@ -480,6 +496,29 @@ async function rolloutMeta(file) {
     metaCache.set(file, m); return m;
   } catch { return null; }
 }
+// 12/15 Codex 出錯（額度用完、模型不支援…）只寫在 task_complete 的 error 裡、終端機印「■ …」，聊天畫面原本看不到
+// → 翻成一句中文，當成 AI 那邊的一則、標 err（網頁用紅字）
+function codexErrText(msg) {
+  const m = String(msg || '').replace(/\s+/g, ' ').trim();
+  if (!m) return '';
+  if (/hit your usage limit|usage limit/i.test(m)) {
+    const when = (m.match(/try again (?:at|in) (.+?)\.?$/i) || [])[1];
+    return '⚠ Codex 額度用完了，這句沒有回應。' + (when ? `要等到 ${when} 才能再用。` : '');
+  }
+  return '⚠ Codex 出錯：' + m.slice(0, 300);
+}
+// 存檔沒寫到時（例如舊版 Codex），從終端機畫面抓最後一個「■ …」錯誤（太長會折成好幾行，接到空行為止）
+function codexScreenErr(scr) {
+  const lines = String(scr || '').split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = lines[i].match(/^\s*■\s+(.*)$/);
+    if (!m) continue;
+    let t = m[1];
+    for (let k = i + 1; k < lines.length && /\S/.test(lines[k]) && !/^\s*[›>■─╭│]/.test(lines[k]); k++) t += ' ' + lines[k].trim();
+    return /error|limit|failed|unable|not supported|denied|exceeded|try again/i.test(t) ? codexErrText(t) : '';
+  }
+  return '';
+}
 const CODEX_TOOL = { CommandExecution: '執行指令', FileChange: '改檔', McpToolCall: '用工具', Extension: '上網查', ImageView: '看圖', WebSearch: '上網查', SubAgentActivity: '派子助手' };
 function parseCodex(text) {
   const items = [];
@@ -489,6 +528,12 @@ function parseCodex(text) {
     if (!line) continue;
     let j; try { j = JSON.parse(line); } catch { continue; }
     const p = j.payload || {};
+    if (j.type === 'event_msg' && ((p.type === 'task_complete' && p.error?.message) || (p.type === 'error' && p.message))) {
+      const t = codexErrText(p.error?.message || p.message);
+      const prev = items[items.length - 1];
+      if (t && !(prev?.err && prev.t === t)) items.push({ r: 'ai', t, ts: j.timestamp, err: /usage_limit|usage limit/i.test((p.error?.codex_error_info || '') + ' ' + (p.error?.message || p.message)) ? 'quota' : 'error' });
+      continue;
+    }
     if (j.type !== 'event_msg' || p.type !== 'item_completed' || !p.item) continue;
     const it = p.item, ts = j.timestamp;
     const txt = (it.content || []).map(c => c.text || '').join('\n').trim();
@@ -577,15 +622,17 @@ async function codexList(panes, kids, ps) {
     let items = [];
     if (e.thread) try { items = await codexMessages(e.thread.file, 96 * 1024); } catch { }
     const scr = await capture(e.t, 14);
-    const lastTalk = lastTalkOf(items);
+    let lastTalk = lastTalkOf(items);
     const busy = BUSY_RE.test(scr);
     const section = sectionOf(e.cwd);
+    // 存檔沒記到錯誤、畫面上有「■ …」：最後一句還是你講的（或還沒對話）時才用畫面那句
+    if (!busy && (!lastTalk || lastTalk.r === 'me')) { const et = codexScreenErr(await capture(e.t, 40)); if (et) lastTalk = { r: 'ai', t: et, err: /額度/.test(et) ? 'quota' : 'error' }; }
     return {
       [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${X}:${e.thread.id}` : `${X}:new-${e.pid}`, acct: X, kind: 'codex', acctLabel: CODEX.label,
       title: firstLine(items) || 'Codex 新對話',
       section,
       status: WAIT_RE.test(scr) ? 'wait' : busy ? 'busy' : 'idle', canType: true, where: '終端機',
-      last: lastLine(lastTalk),
+      last: lastLine(lastTalk), ...(lastTalk?.err ? { err: lastTalk.err } : {}),
       mtime: e.thread ? (await fsp.stat(e.thread.file)).mtimeMs : e.start,
       ctx: e.thread ? await codexCtx(e.thread.file) : null,
     };
@@ -683,7 +730,7 @@ async function geminiList(panes, kids, ps) {
       section: sectionOf(e.cwd), canType: true, where: '終端機',
       mtime: e.thread ? (await fsp.stat(e.thread.file)).mtimeMs : e.start,
     };
-    if (qt) return { ...row, status: 'idle', last: '⚠ ' + qt };
+    if (qt) return { ...row, status: 'idle', last: '⚠ ' + qt, err: 'quota' };
     return {
       ...row, status: WAIT_RE.test(scr) ? 'wait' : GEM_BUSY.test(scr) ? 'busy' : 'idle',
       last: lastLine(lastTalk),
@@ -885,11 +932,14 @@ async function findRollout(id) {
 // key -> {acct, j, tmux}
 // 送字進對話：Claude 忙的時候也直接送，它會在做事中途讀到；Codex、Gemini 照舊排隊
 // 它停在選單（要不要允許）時不能直接貼，Enter 會替你按下選項 → 先排隊，選完再送
+// 12/15 新對話還在開（開新對話帶的第一句還沒送出）：手機這時打的字先排隊，第一句送完再送，不然兩句會黏成一句
+const launching = t => /開啟中|在問|跳過 Codex/.test(pending.get(t?.sess)?.state || '');
 async function deliver(key, text) {
   const s = await findSession(key);
   if (!s?.t) return { error: '這個對話不能從這裡打字' };
+  if (!launching(s.t)) await skipCodexUpdate(s.t); // 12/15 停在 Codex 更新提示：先按 Esc 跳過，字才送得進去
   const scr = await capture(s.t, 14);
-  if ((queue.get(key) || []).length || WAIT_RE.test(scr) || ((s.codex || s.gemini) && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr))) {
+  if ((queue.get(key) || []).length || launching(s.t) || WAIT_RE.test(scr) || ((s.codex || s.gemini) && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr))) {
     const m = { id: crypto.randomBytes(4).toString('hex'), text, at: Date.now() };
     if (!queue.has(key)) queue.set(key, []);
     queue.get(key).push(m);
@@ -971,7 +1021,8 @@ async function findSession(key) {
   if (acct === X || acct === G) {
     const gem = acct === G, flag = gem ? { gemini: true } : { codex: true };
     const [panes, kids] = await Promise.all([tmuxPanes(), psChildren()]);
-    const e = (await (gem ? geminiEntries : codexEntries)(panes, kids)).find(e => (e.thread ? e.thread.id : 'new-' + e.pid) === sid);
+    // new-<pid>：存檔還沒出現時的代號；存檔出現後照 pid 還找得到（排隊中的字才不會因為代號換了就丟掉）
+    const e = (await (gem ? geminiEntries : codexEntries)(panes, kids)).find(e => (e.thread ? e.thread.id : 'new-' + e.pid) === sid || 'new-' + e.pid === sid);
     if (e) return { acct, sid, ...flag, file: e.thread?.file || null, t: e.t, j: { status: 'live' } };
     // 已經關掉的：找存檔只讀
     if (!gem) return { acct, sid, codex: true, file: await findRollout(sid), t: null, j: null };
@@ -1062,7 +1113,7 @@ async function oldSessions(liveKeys) {
       const me = items.find(i => i.r === 'me'); if (!me) continue;
       const last = [...items].reverse().find(i => i.r === 'ai');
       const section = sectionOf(m.cwd);
-      rows.push({ key: `${X}:${m.id}`, kind: 'codex', entry: 'cli', title: me.t.replace(/\s+/g, ' ').slice(0, 40), cwd: m.cwd, section, mtime: m.mtime, resumeAccounts: canLaunch(CODEX) && usableDir(m.cwd) ? [X] : [], last: last ? last.t.replace(/\s+/g, ' ').slice(0, 60) : '' });
+      rows.push({ key: `${X}:${m.id}`, kind: 'codex', entry: 'cli', title: me.t.replace(/\s+/g, ' ').slice(0, 40), cwd: m.cwd, section, mtime: m.mtime, resumeAccounts: canLaunch(CODEX) && usableDir(m.cwd) ? [X] : [], last: last ? last.t.replace(/\s+/g, ' ').slice(0, 60) : '', ...(last?.err && last === items[items.length - 1] ? { err: last.err } : {}) });
     }
   } catch { }
   // Gemini 存檔缺工作目錄，續接使用設定的工作目錄。
@@ -1359,6 +1410,8 @@ async function newTask(acct, section, text, opt = {}) {
       for (let i = 0; i < 90 + asking; i++) {
         await sleep(1000);
         try { await run(TMUX, ['-S', t.sock, 'has-session', '-t', name]); } catch { throw new Error("can't find session"); }
+        // Codex 一開就跳更新提示：自動按 Esc 跳過（不選 Update），不算在問人
+        if (acct === X && await skipCodexUpdate(t)) { pending.set(name, { state: '跳過 Codex 更新提示', at: Date.now() }); continue; }
         const scr0 = await capture(t, 30);
         // 在問人（信任資料夾、要不要允許…）：網頁卡片上直接看畫面、按選項；等人按的時間不算逾時（最多等 30 分鐘）
         const askNow = /trust|信任/i.test(scr0) || WAIT_RE.test(scr0.split('\n').slice(-16).join('\n'));
@@ -3203,6 +3256,7 @@ async function watchScheduledRun(r, t, kids, now) {
     return;
   }
   if (r.phase === 'starting') {
+    if (s.codex && await skipCodexUpdate(t)) return; // 更新提示按掉，下一輪再看好了沒
     const ready = s.ready && (s.codex || s.gemini ? taskPromptReady(ACCOUNTS[r.acct], scr) : /^\s*❯(?:[^\S\n]|$)/m.test(scr));
     if (!ready || busy) return;
     const state = readSchedules(), current = state.active.find(x => x.token === r.token);
@@ -3244,6 +3298,8 @@ async function flushQueues() {
     if (WAKING.has(key)) continue; // 叫醒中：開好了才送
     const s = await findSession(key).catch(() => null);
     if (!s?.t) { if (s && !s.j) queue.delete(key); continue; }
+    if (launching(s.t)) continue; // 開新對話的第一句還沒送完
+    await skipCodexUpdate(s.t);
     const scr = await capture(s.t, 14);
     const busyBlocks = s.codex || s.gemini || s.schedule; // Claude 忙的時候也能插話（12/9），只要不是停在選單
     if ((busyBlocks && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr)) || (s.schedule ? scheduledWait(scr) : WAIT_RE.test(scr))) continue;
@@ -4165,7 +4221,7 @@ http.createServer(async (req, res) => {
       const s = await findSession(u.searchParams.get('key'));
       if (!s) return send(res, 400, { error: '對話代號不對' });
       const file = (s.codex || s.gemini) ? s.file : await transcriptPath(s.acct, s.sid, s.j?.cwd);
-      if (!file && s.t) { const sc = await capture(s.t, 18); return send(res, 200, { items: [], alive: true, canType: true, wait: s.schedule ? scheduledWait(sc) : WAIT_RE.test(sc), status: 'idle', mode: modeOf(sc), title: '' }); }
+      if (!file && s.t) { const sc = await capture(s.t, 18), et = s.codex && !BUSY_RE.test(sc) ? codexScreenErr(await capture(s.t, 40)) : ''; return send(res, 200, { items: et ? [{ r: 'ai', t: et, ts: new Date().toISOString(), err: /額度/.test(et) ? 'quota' : 'error' }] : [], alive: true, canType: true, wait: s.schedule ? scheduledWait(sc) : WAIT_RE.test(sc), status: 'idle', mode: modeOf(sc), title: '' }); }
       if (!file) return send(res, 404, { error: '找不到對話存檔' });
       // 截圖多的對話，一張截圖就佔好幾百 KB，
       // 只讀尾巴 900KB 會只剩最後一兩則 → 讀到的對話太少就讀多一點（最多 48MB）
@@ -4176,7 +4232,9 @@ http.createServer(async (req, res) => {
       const files = s.codex ? [...(all.files || [])].slice(-50) : s.gemini ? [] : await changedFiles(file);
       const lk = CHAINS.links[b_key(u)];
       const items = all.slice(-150).map(({ mid, ...x }) => lk && isSwitchPrompt(x, lk) ? { ...x, sw: 1 } : x);
-      if (s.gemini && s.t) { const qt = gQuota(await capture(s.t, 40)); if (qt && items.length && items[items.length - 1].r === 'me') items.push({ r: 'ai', t: '⚠ ' + qt, ts: new Date().toISOString() }); }
+      if (s.gemini && s.t) { const qt = gQuota(await capture(s.t, 40)); if (qt && items.length && items[items.length - 1].r === 'me') items.push({ r: 'ai', t: '⚠ ' + qt, ts: new Date().toISOString(), err: 'quota' }); }
+      // 12/15 Codex：存檔沒記到錯誤、畫面上有「■ …」（額度用完等）→ 一樣放進對話、紅字
+      if (s.codex && s.t && items.length && items[items.length - 1].r === 'me') { const sc = await capture(s.t, 40), et = BUSY_RE.test(sc) ? '' : codexScreenErr(sc); if (et) items.push({ r: 'ai', t: et, ts: new Date().toISOString(), err: /額度/.test(et) ? 'quota' : 'error' }); }
       let wait = false;
       let scr = '';
       if (s.t) { scr = await capture(s.t, s.schedule ? 18 : 14); wait = s.schedule ? scheduledWait(scr) : WAIT_RE.test(scr); }

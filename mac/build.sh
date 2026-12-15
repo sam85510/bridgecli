@@ -1,5 +1,5 @@
 #!/bin/bash
-# BridgeCLI Mac App（v0.3.0 Beta）：主視窗＋側邊欄＋背景小幫手當主機。要先有網頁版（上一層的 server.mjs）。
+# BridgeCLI Mac App（v0.3.1 Beta）：主視窗＋背景小幫手當主機＋系統通知。要先有網頁版（上一層的 server.mjs）。
 #   ./build.sh          正式版 build/BridgeCLI.app（不認任何除錯、測試環境變數）
 #   ./build.sh --debug  測試版 build/BridgeCLI-debug.app（代號 io.github.sam85510.bridgecli.debug，才認 BRIDGE_DEBUG／自拍）
 # 簽名：有 Apple Development 憑證就用它（重建後「完整磁碟取用」不會掉）；

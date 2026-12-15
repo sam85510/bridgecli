@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="換家同視窗接著聊，右上角選單變小">
+<meta name="bridge-note" content="Codex 額度用完會紅字顯示">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <style>
 :root{
@@ -947,6 +947,11 @@ html.kbon .sheet .go{position:static;box-shadow:none}
 #msgs .bub.pinned .pinb .glyph{fill:currentColor}
 #msgs .bub.flash{animation:pinFlash 1.8s ease}
 #msgs .bub.ai.flash{box-shadow:0 0 0 3px var(--accent)}
+/* 12/15 CLI 出錯（Codex／Gemini 額度用完等）：紅字、淡紅底 */
+.bub.ai.err{background:var(--hot-soft);color:var(--hot);font-weight:600;box-shadow:inset 3px 0 0 var(--hot)}
+.bub.ai.err .num{color:inherit}
+.c-err{background:var(--hot-soft);color:var(--hot);font-weight:600}
+.item-detail .summary.err{color:var(--hot)}
 #msgs .bub.me.flash{box-shadow:0 0 0 3px var(--accent)}
 @keyframes pinFlash{0%,60%{background:var(--accent-soft)}}
 #pinBtn{display:inline-flex;align-items:center;gap:2px;flex:0 0 auto;min-height:44px;min-width:44px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--accent);font-size:14px;font-weight:700;cursor:pointer;animation:fadeIn .2s ease}
@@ -1888,7 +1893,7 @@ function stOf(x) {
   if (!(x.key in SEEN)) { SEEN[x.key] = x.mtime; seenSave(); }
   return x.mtime > SEEN[x.key] + 1000 && !String(x.last || '').startsWith('你：') ? 'new' : 'idle';
 }
-function stChip(x) { const s = stOf(x); if (s === 'idle') return ''; const [cls, word] = ST[s]; return `<span class="chip st ${cls}">${word}</span>`; }
+function stChip(x) { const s = stOf(x); if (x.err && (s === 'idle' || s === 'new')) return `<span class="chip st c-err">${x.err === 'quota' ? '額度用完' : '出錯了'}</span>`; if (s === 'idle') return ''; const [cls, word] = ST[s]; return `<span class="chip st ${cls}">${word}</span>`; }
 // 沿用已存在的置頂分組收合鍵，畫面另外用 SVG 顯示圖示。
 const PING = '📌 置頂';
 
@@ -2023,7 +2028,7 @@ function rowsHtml(l) {
   return l.map(x => {
     const selected = CUR?.key === x.key;
     if (selected) markSeen(x);
-    const summary = PREF.sum === '1' ? `<span class="summary">${esc(x.last || x.section)}</span>` : '';
+    const summary = PREF.sum === '1' ? `<span class="summary${x.err ? ' err' : ''}">${esc(x.last || x.section)}</span>` : '';
     const meta = PREF.meta === '1' ? `<span class="kind">${x.kind === 'codex' ? 'Codex' : x.kind === 'gemini' ? 'Gemini' : 'Claude・' + esc(x.acctLabel)}・${esc(x.where || '')}</span>` : '';
     const status = stChip(x);
     const detail = summary + status;
@@ -2253,7 +2258,7 @@ async function loadMsgs(first) {
     const chainH = chainHtml(key);
     box.innerHTML = chainH + j.items.map(m => m.sw ? `<div class="fold swfold"><span>已把前面的對話交給 ${esc(CUR.acctLabel || '這家')}，它從這裡接著做</span></div>`
       : m.r === 'me' ? `<div class="bub me${pinCls(m)}" data-mid="${msgId(m)}">${esc(m.t)}${PINB}</div>`
-      : m.r === 'ai' ? `<div class="bub ai${pinCls(m)}" data-mid="${msgId(m)}">${md(m.t)}${PINB}</div>`
+      : m.r === 'ai' ? `<div class="bub ai${m.err ? ' err' : ''}${pinCls(m)}" data-mid="${msgId(m)}">${md(m.t)}${PINB}</div>`
       : `<div class="fold"><span>它做了 ${m.n} 件事：${esc(m.d)}</span></div>`).join('')
       + (j.queue || []).map(q => `<div class="bub me queued"><span>${esc(q.text)}</span><button data-unq="${esc(q.id)}" aria-label="收回">${icon('close')}</button></div>`).join('')
       + sent.map(x => `<div class="bub me sent">${esc(x.text)}</div>`).join('')
@@ -4014,7 +4019,7 @@ function chainHtml(key) {
     const canOpen = g.alive && (FOLDED.some(i => i.key === g.key) || LIST.some(i => i.key === g.key));
     const body = (g.items || []).map(m => m.r === 'sw' ? '<div class="fold"><span>（交接給這家的第一則，已收起）</span></div>'
       : m.r === 'me' ? `<div class="bub me">${esc(m.t)}</div>`
-      : m.r === 'ai' ? `<div class="bub ai">${md(m.t)}</div>`
+      : m.r === 'ai' ? `<div class="bub ai${m.err ? ' err' : ''}">${md(m.t)}</div>`
       : `<div class="fold"><span>它做了 ${m.n} 件事：${esc(m.d || '')}</span></div>`).join('') || '<div class="fold"><span>這段讀不到內容</span></div>';
     return `<section class="chainseg${enter ? ' enter' : ''}" data-seg="${esc(g.key)}"><div class="seghead">${i ? '接著在' : '原本在'} ${esc(g.acctLabel)}${canOpen ? `・還開著<button data-openseg="${esc(g.key)}">打開那段</button>` : ''}</div>${body}</section>`
       + (g.sw ? swLine(g.sw.to, g.sw.at, enter) : '');

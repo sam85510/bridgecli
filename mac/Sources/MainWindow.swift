@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 
 // 主視窗：一般的 Mac 視窗（Dock 有圖示、可縮放、記住大小位置），內容是完整的 3100 BridgeCLI 網頁。
-// 跟側邊欄共用 App 的預設資料區（WKWebsiteDataStore.default），Cookie、草稿、設定是同一份。
+// 用 App 的預設資料區（WKWebsiteDataStore.default），Cookie、草稿、設定存在 App 裡。
 @MainActor
 final class MainWindow: NSObject, NSWindowDelegate {
     let browser = Browser(verification: false)
@@ -85,7 +85,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
         browser.web.isHidden = text != nil
     }
 
-    // activate：只有使用者在 App 裡明確要打開（選單、通知、小卡）才搶前景；
+    // activate：只有使用者在 App 裡明確要打開（選單、通知）才搶前景；
     // 打開 App、點 Dock 這類系統事件交給系統決定要不要帶到前景。
     func show(activate: Bool = true, front: Bool? = nil) {
         if !started { started = true; browser.start() }
@@ -96,7 +96,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
     }
     func windowDidDeminiaturize(_ notification: Notification) { onShown?() }
     var isVisible: Bool { window.isVisible && !window.isMiniaturized }
-    // 3100 剛起來（側邊欄的清單讀到了），主視窗若還停在斷線畫面就重載。
+    // 3100 剛起來（App 讀到清單了），主視窗若還停在斷線畫面就重載。
     func revive() { if started { browser.reviveIfNeeded() } }
     func reload() { if started { browser.reload() } else { show() } }
     func open(_ avatar: Avatar) { show(); browser.open(avatar) }

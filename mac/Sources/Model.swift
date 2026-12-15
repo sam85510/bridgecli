@@ -32,15 +32,6 @@ enum Server {
     }
 }
 
-enum Placement {
-    static let rail: CGFloat = 56
-    static let initial: CGFloat = 420
-    static func frame(in screen: CGRect, width: CGFloat, collapsed: Bool) -> CGRect {
-        let w = min(screen.width, collapsed ? rail : max(340, width.rounded()))
-        return CGRect(x: screen.maxX - w, y: screen.minY, width: w, height: screen.height)
-    }
-}
-
 struct Avatar: Equatable {
     enum Destination: Hashable { case chat(String), pending(String) }
     let destination: Destination
@@ -210,32 +201,6 @@ struct EventTracker {
     }
 }
 
-// 用單調時鐘算實際經過的秒數。進出卡片時先結算前一段，不重設五秒。
-struct CardLifetime {
-    private(set) var remaining: TimeInterval = 5
-    private var last: TimeInterval
-    private var paused = false
-    init(now: TimeInterval) { last = now }
-    mutating func tick(now: TimeInterval, hovering: Bool? = nil) {
-        if !paused { remaining = max(0, remaining - max(0,now-last)) }
-        last = now
-        if let hovering { paused = hovering }
-    }
-}
-
-extension Placement {
-    static let cardLimit = 3
-    static func cardFrames(count: Int, in screen: CGRect, top: CGFloat, collapsed: Bool,
-                           pill: CGRect?, size: CGSize) -> [CGRect] {
-        let x = screen.maxX - (collapsed ? rail : 0) - 8 - size.width
-        var y = top - 12
-        if let pill, x < pill.maxX+8 { y = min(y,pill.minY-8) }
-        return (0..<min(cardLimit,count)).map { i in
-            CGRect(x:x,y:y-size.height-CGFloat(i)*(size.height+8),width:size.width,height:size.height)
-        }
-    }
-}
-
 extension Inbox {
     // 伺服器以 JS slice 截短文字時，可能只留下 UTF-16 代理對的一半。
     // 直接掃描 JSON 的跳脫序列，保留有效代理對和字面上的雙反斜線。
@@ -258,23 +223,5 @@ extension Inbox {
             }
         }
         return Data(bytes)
-    }
-}
-
-// 小卡節流：同一個視窗 60 秒內只跳一次小卡；畫面上最多 3 張，放不下的只進系統通知中心，不排隊補跳。
-struct CardGate {
-    static let cooldown: TimeInterval = 60
-    private var shown: [Avatar.Destination: TimeInterval] = [:]
-    mutating func admit(_ events: [SidebarEvent], now: TimeInterval, visible: Int) -> [SidebarEvent] {
-        var room = max(0, Placement.cardLimit - visible)
-        var accepted: [SidebarEvent] = []
-        for event in events where room > 0 {
-            let target = event.avatar.destination
-            if let last = shown[target], now - last < Self.cooldown { continue }
-            shown[target] = now
-            accepted.append(event)
-            room -= 1
-        }
-        return accepted
     }
 }

@@ -61,16 +61,6 @@ check(tracker.update(state("closing")).isEmpty, "關閉不報完成")
 _ = tracker.update(state("busy"))
 check(tracker.update(state("done")).map(\.kind) == [.done], "明確 done")
 check(tracker.update(sample).filter { $0.kind == .wait }.count == 3 && tracker.update(sample).isEmpty, "新增待允許任務與對話只發一次")
-for screen in [CGRect(x: 0, y: 71, width: 1440, height: 800), CGRect(x: -1600, y: -45, width: 1600, height: 998),
-               CGRect(x: 77, y: 0, width: 1024, height: 768), CGRect(x: 30, y: 16, width: 375, height: 560)] {
-    for (proposed, expected) in [(420,420), (0,340), (800,800), (4000,4000)] {
-        for folded in [true,false] {
-            let frame = Placement.frame(in: screen, width: CGFloat(proposed), collapsed: folded)
-            check(frame.maxX == screen.maxX && frame.minY == screen.minY && frame.height == screen.height &&
-                  frame.width == min(screen.width, CGFloat(folded ? 56 : expected)), "面板位置 \(screen) \(proposed) \(folded)")
-        }
-    }
-}
 check(Server.parse(" 127.0.0.1:3100 ") == Server.local, "預設網址")
 check(Server.parse("https://example.test")?.absoluteString == "https://example.test/", "加密網址")
 for bad in ["","file:///bin","javascript:alert(1)","http://u:p@localhost","http://127.0.0.1:99999","https://abc/path","http://127.0.0.1/?q=secret"] {
@@ -138,28 +128,6 @@ check(context.evaluateScript("PENDNAME")?.toString() == "", "切換後關閉等�
 let special = "a:中 /#%');oops()"
 click(.chat(special))
 check(context.evaluateScript("decodeURIComponent(location.hash)")?.toString() == special, "清單未更新時用網址代號")
-var clock = CardLifetime(now:10)
-clock.tick(now:12,hovering:true)
-clock.tick(now:42)
-check(clock.remaining == 3, "滑過三十秒不倒數")
-clock.tick(now:44,hovering:false)
-clock.tick(now:46)
-check(clock.remaining == 1, "移開只剩原來的時間")
-clock.tick(now:47)
-check(clock.remaining == 0, "累計五秒後消失")
-let card = Surface.card(.init(kind:.wait,avatar:real.summary.avatars[0]))
-let compact = Surface.capsule(4,[])
-let expanded = Surface.capsule(4,Array(real.summary.avatars.prefix(3)))
-check(card.size.width == 300 && compact.size.height == 28 && expanded.buttons(height:expanded.size.height).count == 3, "卡片及展開膠囊尺寸")
-for width: CGFloat in [375,1024,1512,1600] {
-    let screen = CGRect(x:0,y:0,width:width,height:800)
-    let pill = CGRect(x:width/2-144,y:622,width:288,height:176)
-    for collapsed in [false,true] {
-        let frames = Placement.cardFrames(count:5,in:screen,top:800,collapsed:collapsed,pill:pill,size:card.size)
-        check(frames.count == 3 && frames.allSatisfy { screen.contains($0) && !$0.intersects(pill) &&
-            $0.maxX == width-(collapsed ? 64 : 8) } && frames[0].minY-frames[1].maxY == 8,"小卡堆疊避開細欄和膠囊 \(width) \(collapsed)")
-    }
-}
 for avatar in real.summary.avatars + result.avatars {
     let decoded = Avatar.Destination(notificationInfo:avatar.destination.notificationInfo)
     check(decoded == avatar.destination,"點通知回到原對話或待允許項目")
@@ -180,20 +148,6 @@ for avatar in real.summary.avatars.prefix(3) {
     click(avatar.destination)
     check(context.evaluateScript("CUR?.key")?.toString() == avatar.destination.argument,"樣本清單前三筆開啟指定對話")
 }
-// 不吵：同一視窗 60 秒只跳一次小卡，最多 3 張，多的只進通知中心。
-func ev(_ key: String, _ kind: SidebarEvent.Kind = .wait) -> SidebarEvent {
-    .init(kind:kind,avatar:Avatar(destination:.chat(key),title:key,status:"ask",time:0))
-}
-var gate = CardGate()
-check(gate.admit([ev("a")],now:100,visible:0).count == 1, "第一次跳小卡")
-check(gate.admit([ev("a",.done)],now:130,visible:0).isEmpty, "同一視窗 30 秒內不再跳")
-check(gate.admit([ev("a",.err)],now:159.9,visible:0).isEmpty, "同一視窗 59.9 秒內不再跳")
-check(gate.admit([ev("a")],now:160,visible:0).count == 1, "滿 60 秒可以再跳")
-check(gate.admit([ev("b"),ev("c"),ev("d"),ev("e"),ev("f")],now:200,visible:0).map(\.avatar.title) == ["b","c","d"], "一次最多 3 張")
-check(gate.admit([ev("e"),ev("f")],now:201,visible:3).isEmpty, "已有 3 張時多的不跳")
-check(gate.admit([ev("e"),ev("f")],now:202,visible:2).map(\.avatar.title) == ["e"], "只補到 3 張")
-check(gate.admit([ev("f")],now:203,visible:0).map(\.avatar.title) == ["f"], "被擋下的不算跳過，不吃冷卻")
-check(gate.admit([.init(kind:.wait,avatar:Avatar(destination:.pending("a"),title:"a",status:"wait",time:0))],now:204,visible:0).count == 1, "對話和待允許任務分開算")
 var fresh = EventTracker()
 check(fresh.update(sample).isEmpty && fresh.update(real).count > 0, "App 剛開第一輪不跳，之後的變化才跳")
 let plist = try PropertyListSerialization.propertyList(from:Data(contentsOf:URL(fileURLWithPath:"Info.plist")),format:nil) as! [String:Any]
