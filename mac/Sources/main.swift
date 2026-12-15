@@ -37,6 +37,7 @@ final class App: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         overlays.open = { [weak self] avatar in self?.show(avatar) }
+        settings.openWebLogin = { [weak self] id in self?.main.openLogin(id) }
         overlays.counted = { [weak self] count in self?.showCount(count) }
         let client = IslandClient(base: Server.local, session: feed.session)
         overlays.link = IslandLink(screen: { await client.screen($0) }, reply: { await client.reply($0) },

@@ -24,6 +24,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     let providerRows = NSStackView()
     let providerNote = NSTextField(wrappingLabelWithString: "")
     lazy var providerRecheck = NSButton(title: "重新檢查", target: self, action: #selector(recheckProviders))
+    lazy var providerAdd = NSButton(title: "加帳號…", target: self, action: #selector(addAccount))
+    // 多帳號的登入、加帳號：打開主視窗的「帳號登入」。id 是 nil＝只打開清單。
+    var openWebLogin: (String?) -> Void = { _ in }
     private(set) var providers: ProviderReport?
     var providerOverride: ProviderReport?   // 示範圖用：直接給一份狀態，不去查
     private var providerTick = 0
@@ -52,7 +55,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         let agent = NSStackView(views: [title("背景小幫手"), agentValue, NSView(), agentButton])
         [disk, server, agent].forEach { $0.orientation = .horizontal; $0.spacing = 12 }
         func separator() -> NSBox { let b = NSBox(); b.boxType = .separator; b.widthAnchor.constraint(equalToConstant: 512).isActive = true; return b }
-        let providerHead = NSStackView(views: [title("供應商"), NSView(), providerRecheck])
+        let providerHead = NSStackView(views: [title("供應商"), NSView(), providerAdd, providerRecheck])
         providerHead.orientation = .horizontal
         providerHead.widthAnchor.constraint(equalToConstant: 512).isActive = true
         stack = NSStackView(views: [
@@ -161,6 +164,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         providers = report
         providerNote.stringValue = report.note
         providerNote.textColor = report.source == .server ? .secondaryLabelColor : .systemOrange
+        providerAdd.isHidden = !report.canAdd
         guard changed else { return }
         providerRows.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for row in report.rows { providerRows.addArrangedSubview(providerLine(row)) }
@@ -181,6 +185,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         if row.showsLogin {
             let b = ProviderButton(title: "登入", target: self, action: #selector(startLogin(_:)))
             b.row = row; b.keyEquivalent = ""; b.bezelColor = .controlAccentColor; views.append(b)
+        }
+        if row.showsWebLogin {
+            let b = ProviderButton(title: "登入", target: self, action: #selector(webLogin(_:)))
+            b.row = row; b.bezelColor = .controlAccentColor; views.append(b)
         }
         let line = NSStackView(views: views)
         line.orientation = .horizontal; line.spacing = 12
@@ -225,6 +233,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
                     external: islandExternal.state == .on).save(.standard)
         loadIsland()
     }
+    @objc func webLogin(_ sender: ProviderButton) { if let id = sender.row?.id { openWebLogin(id) } }
+    @objc func addAccount() { openWebLogin(nil) }
     @objc func openLoginItems() { NSWorkspace.shared.open(SystemPages.loginItems) }
     @objc func openDisk() {
         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])

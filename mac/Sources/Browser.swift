@@ -239,6 +239,20 @@ final class Browser: NSObject, WKNavigationDelegate, WKUIDelegate {
         }
         return inbox
     }
+    // 打開網頁的「帳號登入」：有 id 就直接開那個帳號的登入畫面；沒有就停在清單（下面有加帳號）。
+    static let loginScript = """
+        if (typeof loginPaint === 'function' && typeof sh === 'function') {
+            await loginPaint(); sh('loginSheet', true);
+            if (id && typeof loginOpen === 'function') { try { await loginOpen(id); } catch (e) { } }
+        }
+        """
+    func openLogin(_ id: String?, tries: Int = 0) {
+        guard ready else {
+            if tries < 10 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.openLogin(id, tries: tries + 1) } }
+            return
+        }
+        web.callAsyncJavaScript(Self.loginScript, arguments:["id":id ?? ""],in:nil,in:.page,completionHandler:nil)
+    }
     func open(_ avatar: Avatar) {
         guard ready else { queued = avatar; return }
         let target = avatar.destination

@@ -16,7 +16,7 @@ let sample = try JSONDecoder().decode(Inbox.self, from: JSONSerialization.data(w
 let result = sample.summary
 check(result.count == 3, "待回 2 加 pending.ask 1")
 check(result.avatars.count == 6, "最多六個")
-check(result.avatars.map(\.initials) == ["Je", "At", "新", "Ge", "Ci", "Vi"], "縮寫與排序")
+check(result.avatars.map(\.initials) == ["Je", "Al", "新", "Ge", "Ci", "Vi"], "縮寫與排序")
 check(result.avatars.first?.destination == .chat("T:0"), "排序第一個")
 check(result.avatars[2].destination == .pending("p1"), "尚在等候的任務")
 check(result.avatars.prefix(3).allSatisfy(\.waiting), "等待優先")
@@ -378,6 +378,17 @@ check(settingsSrc.contains("didBecomeActiveNotification") && settingsSrc.contain
 check(settingsSrc.contains("Terminal.app") && !settingsSrc.contains("NSAppleScript") && !settingsSrc.contains("httpMethod = \"POST\""), "登入用終端機打開，不用 AppleScript 代打、不 POST")
 check(settingsSrc.contains("ProviderReport.permissionNote") && settingsSrc.contains("IslandText.hint"), "設定頁放權限說明、動態島說明")
 check(settingsSrc.contains("HostWork.tmuxServerPID(HostPlan.current.cliSocket)") && !settingsSrc.contains("tmuxServerPID(\""), "設定頁的 CLI 主機名從伺服器設定讀，不寫死")
+// 多帳號（Codex、Gemini 第二個以後的帳號）：伺服器有、設定檔沒有登入指令 → 「登入」走主視窗；add.kinds 有東西才放「加帳號…」
+let multi = #"{"list":[{"id":"X","label":"Codex","kind":"codex","installed":true,"loggedIn":true},{"id":"codex2","label":"工作","kind":"codex","installed":true,"loggedIn":false},{"id":"gemini2","label":"副","kind":"gemini","installed":true,"loggedIn":true}],"add":{"main":"","kinds":[{"kind":"codex","label":"Codex"},{"kind":"gemini","label":"Gemini"}]}}"#
+let mr = ProviderReport.build(api: Data(multi.utf8), accounts: accts, env: fakeEnv(), base: "/srv", time: "t")
+let c2 = mr.rows.first { $0.id == "codex2" }
+check(c2?.title == "Codex（工作）" && c2?.status == "有裝・還沒登入" && c2?.showsWebLogin == true && c2?.showsLogin == false, "第二個 Codex：列出來、沒登入給主視窗登入鈕")
+check(mr.rows.first { $0.id == "gemini2" }?.showsWebLogin == false, "第二個 Gemini 已登入：不放登入鈕")
+check(mr.canAdd, "伺服器開放加帳號：放「加帳號…」")
+check(!ProviderReport.build(api: Data(#"{"list":[],"add":null}"#.utf8), accounts: accts, env: fakeEnv(), base: "/srv", time: "t").canAdd, "add 是 null：不放加帳號")
+check(mr.rows.filter { $0.id != "codex2" && $0.id != "gemini2" }.allSatisfy { !$0.showsWebLogin }, "設定檔裡的帳號照舊用終端機登入")
+let browserSrc = try String(contentsOfFile: "Sources/Browser.swift", encoding: .utf8)
+check(browserSrc.contains("loginPaint") && browserSrc.contains("sh('loginSheet', true)") && browserSrc.contains("loginOpen(id)"), "主視窗打開帳號登入、直接開那個帳號")
 runIslandTests()
 print("離線測試共 \(total) 項，\(total-failures) 項通過，\(failures) 項失敗")
 if failures > 0 { exit(1) }

@@ -100,6 +100,7 @@ final class MainWindow: NSObject, NSWindowDelegate {
     func revive() { if started { browser.reviveIfNeeded() } }
     func reload() { if started { browser.reload() } else { show() } }
     func open(_ avatar: Avatar) { show(); browser.open(avatar) }
+    func openLogin(_ id: String?) { show(); browser.openLogin(id) }
 }
 
 // 網頁裡 3100 同源的新視窗（圖片、檔案預覽）：在 App 內開一個小視窗，跟主視窗共用同一份資料。

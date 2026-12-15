@@ -11,7 +11,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 | # | Version | Status | Tested so far |
 |---|---|---|---|
 | 1 | Web (server + phone page) | **v0.9.3 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
-| 2 | Mac App | **v0.4.0 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 2 | Mac App | **v0.4.1 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
 ## Features
@@ -273,7 +273,7 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
 - `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
 
-## Mac App (v0.4.0 Beta)
+## Mac App (v0.4.1 Beta)
 
 The Mac App gives you:
 
@@ -281,7 +281,7 @@ The Mac App gives you:
 - **a background helper** that keeps the server running;
 - **macOS notifications** when a session finishes, waits for you, or hits an error (click one to open that session);
 - **a notch pill** (Dynamic Island style) next to the notch that shows the most urgent session, and a waiting count next to the menu bar icon. Hover the pill to expand it: when the permission prompt can be read in full, you can press **Allow / Deny** right from the notch (otherwise only Open is shown, and the screen is checked again before any key is sent), type a reply, or stop a running session. These **really send keys to the CLI**; if you don't want that, turn it off in Settings › 動態島 (Dynamic Island) by unchecking the first box. On screens without a notch the pill appears at the top center only if "show on external displays" is on;
-- **a Providers section in Settings** that shows whether Claude (each account), Codex and Gemini are installed and signed in, with install instructions or a Sign in button that opens Terminal;
+- **a Providers section in Settings** that shows whether Claude (each account), Codex and Gemini are installed and signed in, with install instructions or a Sign in button that opens Terminal. Extra Codex and Gemini accounts get their own row; signing one of them in, or "Add account…" (加帳號…), opens the account login page in the main window;
 - **permissions granted once** (Full Disk Access, see below) that the CLIs it starts also get.
 
 **Install the web version first** (the steps above) and check that `node server.mjs` works; the App uses the `server.mjs` in the same folder.
@@ -386,7 +386,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
 | 1 | 網頁版（伺服器＋手機網頁） | **v0.9.3 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
-| 2 | Mac App | **v0.4.0 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
+| 2 | Mac App | **v0.4.1 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
 ### 功能
@@ -596,7 +596,7 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
 - 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
 
-### Mac App（v0.4.0 Beta）
+### Mac App（v0.4.1 Beta）
 
 Mac App 有這幾樣：
 
@@ -604,7 +604,7 @@ Mac App 有這幾樣：
 - **背景小幫手**，讓伺服器一直開著；
 - **macOS 系統通知**：對話做完、在等你、出錯時跳通知，點了直接打開那個對話；
 - **動態島（瀏海膠囊）**：貼在瀏海兩側，顯示最急的一個對話；選單列圖示旁也有等你數。滑過去會展開，權限詢問讀得完整時，**能從瀏海直接按「允許／拒絕」**（讀不完整只給「打開對話」；送鍵前會再比對一次畫面）、打字回覆、停止在跑的對話，**會真的送鍵給 CLI**；不想要可以在設定頁「動態島」關掉；沒有瀏海的螢幕，要勾「外接螢幕也顯示」才會出現在上方中間；
-- **設定頁「供應商」**：看 Claude（每個帳號）、Codex、Gemini 有沒有裝、有沒有登入；沒裝給安裝說明，沒登入按「登入」會打開終端機跑登入指令；
+- **設定頁「供應商」**：看 Claude（每個帳號）、Codex、Gemini 有沒有裝、有沒有登入；沒裝給安裝說明，沒登入按「登入」會打開終端機跑登入指令。Codex、Gemini 多加的帳號一個帳號一列，按那一列的「登入」或「加帳號…」會打開主視窗的帳號登入頁；
 - **權限授權一次**（完整磁碟取用，見下面），它開的 CLI 也一起拿到。
 
 **要先裝好網頁版**（上面的步驟），確認 `node server.mjs` 能跑；App 用的是同一個資料夾裡的 `server.mjs`。

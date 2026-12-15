@@ -137,6 +137,8 @@ struct ProviderRow: Equatable {
     var installed: Tri
     var loggedIn: Tri
     var login: LoginPlan?
+    // 加出來的第二個以後的帳號：這台的設定檔沒有它的登入指令，登入改走主視窗的「帳號登入」。
+    var webLogin = false
 
     var status: String {
         switch (installed, loggedIn) {
@@ -150,6 +152,7 @@ struct ProviderRow: Equatable {
     var good: Bool { installed == .yes && loggedIn == .yes }
     var showsInstall: Bool { installed == .no }
     var showsLogin: Bool { installed == .yes && loggedIn == .no && login != nil }
+    var showsWebLogin: Bool { installed == .yes && loggedIn == .no && login == nil && webLogin }
     var hint: String? { showsInstall ? kind.installHint : nil }
 }
 
@@ -159,6 +162,7 @@ struct ProviderReport: Equatable {
     var rows: [ProviderRow]
     var source: ProviderSource
     var note: String
+    var canAdd = false   // 伺服器開放加帳號（/api/clis 的 add.kinds 有東西）
 
     static let permissionNote = "Mac 的檔案權限不用再設：BridgeCLI 開的每一家都共用 App 的完整磁碟取用。"
 
@@ -181,10 +185,11 @@ struct ProviderReport: Equatable {
             for s in server where !seen.contains(s.id) {
                 let title = s.label == s.kind.name ? s.kind.name : s.kind.name + "（" + s.label + "）"
                 rows.append(ProviderRow(id: s.id, title: title, kind: s.kind, installed: s.installed ? .yes : .no,
-                                        loggedIn: s.loggedIn ? .yes : .no, login: nil))
+                                        loggedIn: s.loggedIn ? .yes : .no, login: nil, webLogin: true))
             }
             let note = accounts == nil ? "設定檔讀不到，不知道各家的登入指令，「登入」鈕先不放。" : ""
-            return ProviderReport(rows: rows, source: .server, note: [note, time + " 檢查"].filter { !$0.isEmpty }.joined(separator: "　"))
+            return ProviderReport(rows: rows, source: .server, note: [note, time + " 檢查"].filter { !$0.isEmpty }.joined(separator: "　"),
+                                  canAdd: api.map(ServerList.canAdd) ?? false)
         }
         if let accounts {
             let rows = accounts.map { a in
@@ -201,6 +206,12 @@ struct ProviderReport: Equatable {
 // /api/clis 的 list：{ id, label, kind, installed, loggedIn }。
 struct ServerList: Equatable {
     var id: String, label: String, kind: ProviderKind, installed: Bool, loggedIn: Bool
+    // add：{ main, kinds:[{kind,label}] }；kinds 有東西＝能從主視窗加帳號。
+    static func canAdd(_ data: Data) -> Bool {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let add = root["add"] as? [String: Any], let kinds = add["kinds"] as? [[String: Any]] else { return false }
+        return kinds.contains { ($0["kind"] as? String).flatMap(ProviderKind.init) != nil }
+    }
     static func parse(_ data: Data) -> [ServerList]? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let list = root["list"] as? [[String: Any]] else { return nil }
