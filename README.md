@@ -10,7 +10,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.1 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
+| 1 | Web (server + phone page) | **v0.9.2 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
 | 2 | Mac App | **v0.3.1 Beta** | A native window for the web page, a background helper, macOS notifications. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
@@ -57,6 +57,8 @@ node server.mjs
 ```
 
 The server listens on **`http://127.0.0.1:3100`** (local only). Open it on the same computer to check it works.
+
+Once it's installed and working well for you, you're welcome to click ⭐ at the top right of this GitHub page so more people can find it.
 
 ### Config file
 
@@ -372,7 +374,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.1 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.2 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
 | 2 | Mac App | **v0.3.1 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
@@ -419,6 +421,8 @@ node server.mjs
 ```
 
 伺服器只聽 **`http://127.0.0.1:3100`**（只限本機）。先在同一台電腦打開確認能用。
+
+裝好、用得順手的話，歡迎在這個 GitHub 頁面右上角按顆 ⭐，讓更多人找得到。
 
 #### 設定檔
 

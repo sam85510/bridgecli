@@ -3653,6 +3653,7 @@ function capabilities() {
     pushTest: !!push && CFG.push.testMode === 'broadcast',
     quickModelChoices: !!CFG.ui.quickModelChoices,
     role: !!CFG.role?.repository,
+    star: /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(CFG.updates?.repository || '') ? CFG.updates.repository : null, // 開好第一個對話後，網頁邀請一次按星星
     setup: { wizard: setupCfg().wizard !== false, done: !!setupDone() },
   };
 }
@@ -4403,6 +4404,7 @@ http.createServer(async (req, res) => {
   }
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`${APP_NAME} 在 http://127.0.0.1:${PORT}`);
+  if (/^https:\/\/github\.com\//.test(CFG.updates?.repository || '')) console.log(`用得順手的話，歡迎到 ${CFG.updates.repository} 按顆星星 ⭐`);
   watch();
   if (UNIFY().tools) runUnify().catch(e => console.warn('統一工具：' + e.message)); // 開機同步一次
   if (!Object.hasOwn(process.env, 'BRIDGE_TEST')) {

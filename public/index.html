@@ -413,7 +413,7 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips{display:none!important}
 .ctx em{font-style:normal;font-weight:400;color:var(--muted)}
 .tt .ctx{cursor:pointer}
 @media(max-width:899px){.tt .ctx em{display:none}}
-.rolebar button{background:var(--primary)!important}.rolel{margin:4px 0 8px;padding-left:20px;font-size:15px;line-height:1.7}#roleName{width:100%;margin-top:6px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+.rolebar button{background:var(--primary)!important}.starbar button{background:var(--primary)!important;color:var(--primary-fg)!important}.starbar .ghno{background:transparent!important;color:inherit!important;opacity:.8}.rolel{margin:4px 0 8px;padding-left:20px;font-size:15px;line-height:1.7}#roleName{width:100%;margin-top:6px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
 .pend:has(button[data-pend]){display:flex;align-items:center;gap:10px}.pend button[data-pend]{white-space:nowrap;flex:none;margin-left:auto;border:0;background:var(--accent);color:#fff;border-radius:8px;min-height:36px;padding:0 12px;font-weight:600}
 .needlogin{display:flex;align-items:center;gap:10px}.needlogin button{white-space:nowrap;flex:none;margin-left:auto;border:0;background:transparent;color:var(--accent);border-radius:8px;min-height:36px;padding:0 12px;font-weight:600}
 /* 12/5 直覺檢查 */
@@ -1711,7 +1711,10 @@ async function api(p, body, ms = 12000) {
   if (!r.ok) throw new Error(j?.error || r.status);
   return j;
 }
-$('#pend').addEventListener('click', e => { const pb = e.target.closest('[data-pend]'); if (pb) { pendOpen(pb.dataset.pend); return; } if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } const us = e.target.closest('[data-updseen]'); if (us) updSeen(us.dataset.updseen); });
+// 邀請按星星：開好第 3 個對話後出現一次；按「去按星星」或「不用了」就永遠不再出現
+let STARASK = ''; try { STARASK = localStorage.getItem('bstarask') || ''; } catch {}
+function starAsk(v) { STARASK = v; try { localStorage.setItem('bstarask', v); } catch {} }
+$('#pend').addEventListener('click', e => { const pb = e.target.closest('[data-pend]'); if (pb) { pendOpen(pb.dataset.pend); return; } if (e.target.closest('[data-needlogin]')) { loginPaint(); sh('loginSheet', true); } if (e.target.closest('[data-role]')) { rolePaint(); sh('roleSheet', true); } const gs = e.target.closest('[data-ghstar]'); if (gs) { if (gs.dataset.ghstar === 'go' && CAPS.star) window.open(CAPS.star, '_blank', 'noopener'); starAsk('done'); renderPending(LASTPEND || []); } const us = e.target.closest('[data-updseen]'); if (us) updSeen(us.dataset.updseen); });
 // 檢查更新：伺服器每 12 小時到 GitHub 看一次；這裡 30 分鐘問一次結果
 var UPDS = [];
 async function updLoad(post) {
@@ -2059,6 +2062,7 @@ function renderPending(p) {
   const parts = p.filter(x => x.state !== '好了' && !(NEWJOB && x.name === NEWJOB.name) && !(SWJOB && x.name === SWJOB.name)).map(x => { const bad = x.ask || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
   if (NEEDLOGIN) parts.push('<div class="pend bad needlogin">還沒有登入任何 AI 帳號<button data-needlogin="1">去登入</button></div>');
   for (const x of UPDS) parts.push(`<div class="pend needlogin updbar"><span>${esc(x.label)} 有新版<small>${esc(x.how)}</small></span><button data-updseen="${esc(x.id)}">${x.git ? '知道了' : '更新好了'}</button></div>`);
+  if (CAPS.star && STARASK === 'show') parts.push('<div class="pend needlogin updbar starbar"><span>用得順手嗎？<small>歡迎到 GitHub 按顆星星，讓更多人找得到</small></span><button data-ghstar="go">去按星星</button><button data-ghstar="no" class="ghno">不用了</button></div>');
   if (CAPS.role && !NEEDLOGIN && ROLE && !ROLE.installed && !ROLE.asked) parts.push('<div class="pend needlogin rolebar">要裝角色機嗎？視窗會有 emoji 名稱、自動分區<button data-role="1">看看</button></div>');
   // 一條一條比：沒變的那條留著不重畫（不重播動畫、不掉焦點），只加新的、拿掉沒了的
   const box = $('#pend'), have = new Map();
@@ -3427,6 +3431,7 @@ function newbarTick(p) {
   if (!x) return;
   if (x.state === '好了') {
     const key = x.key; newDone(); newbar('好了，進入對話', '', 'ok'); newbarOff(2500);
+    if (!STARASK) { let n = 0; try { n = +localStorage.getItem('bstarn') + 1; localStorage.setItem('bstarn', n); } catch {} if (n >= 3) starAsk('show'); } // 開好第 3 個對話才邀請
     if (key) setTimeout(() => { if (LIST.find(i => i.key === key)) openChat(key); }, 300);
     return;
   }
