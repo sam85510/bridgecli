@@ -276,7 +276,7 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
 - `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
 
-## Mac App (v0.4.1 Beta)
+## Mac App (v0.4.2 Beta)
 
 The Mac App gives you:
 
@@ -601,7 +601,7 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
 - 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
 
-### Mac App（v0.4.1 Beta）
+### Mac App（v0.4.2 Beta）
 
 Mac App 有這幾樣：
 
