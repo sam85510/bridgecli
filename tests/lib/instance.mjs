@@ -3,11 +3,13 @@
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+try { os.setPriority(0, 19); } catch { } // 平行跑（不經 index.js）也降到最低優先，不跟正式伺服器搶
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { OWN, own } from './run-guard.mjs';
 
 export const TESTS = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 export const BRIDGE = path.dirname(TESTS);
@@ -67,6 +69,19 @@ export async function prodCaps() {
  * 起測試實例。回傳 { port, url, dirs, files, env, stop(), get(), post() ... }
  * opts.fakePs=true：PATH 前面放假 ps（從桌面接過來測試用）
  */
+// 整套測試被中途砍掉（Ctrl-C、alarm、被叫停）時 after() 不會跑，開的伺服器、測試 tmux 會一直留著吃記憶體。
+// 程序結束前（含收到下面這幾個訊號）同步把還開著的全關掉；正常跑完時這裡是空的、什麼都不做。
+const LIVE = new Set();
+process.on('exit', () => {
+  for (const i of LIVE) {
+    try { i.child?.kill('SIGKILL'); } catch { }
+    try { execFileSync(tmuxBin(), ['-L', i.host, 'kill-server'], { stdio: 'ignore', timeout: 3000 }); } catch { }
+    for (const pid of i.extra) { try { process.kill(pid, 'SIGKILL'); } catch { } }
+  }
+  LIVE.clear();
+});
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129], ['SIGALRM', 142]]) process.on(sig, () => process.exit(code));
+
 export async function startInstance(opts = {}) {
   const id = crypto.randomBytes(4).toString('hex');
   // 暫存（家目錄外）：dataDir、工作區、帳號設定、家目錄外的檔
@@ -87,6 +102,7 @@ export async function startInstance(opts = {}) {
   fs.mkdirSync(path.join(dirs.cfg, 'projects'), { recursive: true });
   const port = opts.port || await freePort();
   const host = 'bridgetest-' + id;
+  OWN.hosts.add(host); // 收尾檢查用：這輪開過哪些測試 tmux
   const files = {
     config: path.join(run, 'config.json'),
     pw: path.join(run, '密碼.txt'),
@@ -131,7 +147,9 @@ export async function startInstance(opts = {}) {
   let child, out = '', exited;
   // 開伺服器程序（拆出來，restart() 用同一份設定、同一個 dataDir 再開一次＝模擬重開機）
   async function boot() {
-    child = spawn(process.execPath, [path.join(BRIDGE, 'server.mjs')], { cwd: run, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const file = path.join(BRIDGE, 'server.mjs');
+    child = spawn(process.execPath, [file], { cwd: run, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    own(child.pid, file); // 收尾檢查只收這輪登記的程序（收之前再比一次命令列含這個檔名）
     const mark = out.length;
     child.stdout.on('data', d => { out += d; });
     child.stderr.on('data', d => { out += d; });
@@ -158,7 +176,7 @@ export async function startInstance(opts = {}) {
     get: (p, o) => req(port, 'GET', p, o),
     post: (p, body, o = {}) => req(port, 'POST', p, { ...o, body }),
     tmux: (...args) => execFileSync(tmuxBin(), ['-L', host, ...args], { env, timeout: 5000 }).toString(),
-    track: pid => extraKill.add(pid),
+    track: pid => extraKill.add(pid), extra: extraKill,
     // 模擬重開機：伺服器直接被殺（不走正常關閉）、測試 tmux 整個關掉（裡面的對話全停），再用同一份設定和資料夾開回來
     async reboot() {
       if (inst.alive()) { child.kill('SIGKILL'); await Promise.race([exited, sleep(3000)]); }
@@ -173,8 +191,10 @@ export async function startInstance(opts = {}) {
       try { fs.unlinkSync(path.join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, host)); } catch { }
       for (const pid of extraKill) { try { process.kill(pid, 'SIGKILL'); } catch { } }
       cleanupDirs();
+      LIVE.delete(inst);
     },
   };
+  LIVE.add(inst);
   return inst;
 }
 

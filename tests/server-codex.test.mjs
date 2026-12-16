@@ -1,4 +1,4 @@
-// 12/15 Codex 兩個問題
+// Codex 兩個問題
 // a. Codex 有新版時一開就跳全螢幕更新提示，開新對話帶的第一句送不出去 → 伺服器看到就按 Esc 跳過、照常送；手機打字遇到也一樣；絕不選 Update
 // b. Codex 額度用完只寫在存檔的 task_complete.error、終端機印「■ …」，聊天畫面看不到 → 放進對話、標 err（網頁紅字），清單那列也看得出來
 // 用假 Codex（fake/codex-update.mjs），不連任何 AI。

@@ -10,7 +10,7 @@ import { launchChrome } from './lib/cdp.mjs';
 import { startFakeApi, defaultState, KEY } from './lib/fakeapi.mjs';
 import { sleep, prodCaps } from './lib/instance.mjs';
 
-// 12/15 兩層選單：第二層要先點第一層那列打開
+// 兩層選單：第二層要先點第一層那列打開
 const mdlSub = async (page, k) => { await page.tap(`#mdlMenu [data-sub="${k}"]`); await page.waitFor(`!document.querySelector('#mdlMenu [data-subp="${k}"]').hidden`, { what: '第二層 ' + k + ' 打開' }); await sleep(220); };
 let B;
 before(async () => {
@@ -175,7 +175,7 @@ test('電腦 1440：滑過訊息出現小圖釘，點了釘選', async () => {
   } finally { await done(); }
 });
 
-test('12/15：電腦 1440、手機 390 有小的頂列模型鈕；沒有右側通知欄、通知鈕；對話撐到最右邊', async () => {
+test('電腦 1440、手機 390 有小的頂列模型鈕；沒有右側通知欄、通知鈕；對話撐到最右邊', async () => {
   for (const [width, height, mobile] of [[1440, 900, false], [390, 844, true]]) {
     const { page, done } = await open({ width, height, mobile });
     try {

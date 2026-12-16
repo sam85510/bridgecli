@@ -2,14 +2,17 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+try { os.setPriority(0, 19); } catch { } // 平行跑（不經 index.js）也降到最低優先，不跟正式伺服器搶
 import path from 'node:path';
 import { sleep } from './instance.mjs';
+import { OWN, own } from './run-guard.mjs';
 
 export const CHROME = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 export async function launchChrome({ extraArgs = [] } = {}) {
   if (!fs.existsSync(CHROME)) throw new Error('找不到 Chrome：' + CHROME);
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'bridgetest-chrome-'));
+  OWN.profiles.add(profile); // 收尾檢查用
   const args = [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`,
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--disable-sync',
@@ -18,6 +21,8 @@ export async function launchChrome({ extraArgs = [] } = {}) {
     ...extraArgs, 'about:blank',
   ];
   const proc = spawn(CHROME, args, { stdio: ['ignore', 'ignore', 'pipe'], detached: true });
+  OPEN.add(proc); proc.once('exit', () => OPEN.delete(proc));
+  own(proc.pid, '--user-data-dir=' + profile); // 收尾檢查只收這輪登記的程序
   let err = '';
   proc.stderr.on('data', d => { err += d; });
   const t0 = Date.now();
@@ -47,6 +52,10 @@ export async function launchChrome({ extraArgs = [] } = {}) {
     },
   };
 }
+// 整套測試被中途砍掉時 close() 不會跑；Chrome 是另開一組程序（detached），不會跟著死 → 結束前同步殺掉還開著的
+const OPEN = new Set();
+process.on('exit', () => { for (const p of OPEN) killTree(p); OPEN.clear(); });
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129], ['SIGALRM', 142]]) process.on(sig, () => process.exit(code));
 function killTree(proc) {
   try { process.kill(-proc.pid, 'SIGKILL'); } catch { }
   try { proc.kill('SIGKILL'); } catch { }

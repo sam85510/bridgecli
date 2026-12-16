@@ -54,7 +54,7 @@ export async function startFakeApi(state = defaultState()) {
     switch (u.pathname) {
       case '/api/caps': return json(state.caps);
       case '/api/old': return json(state.old || { list: [], sleep: [] }); // 舊對話清單（含重開機前開著的）
-      case '/api/list': return json({ list: state.list, folded: state.folded || [], pending: state.pending || [], notes: state.notes || [], lpins: (state.lpins?.all || []).map(p => ({ ...p, scope: 'all' })), now: Date.now(), order: ['ws'] });
+      case '/api/list': return json({ perfAlerts: state.perfAlerts || [], list: state.list, folded: state.folded || [], pending: state.pending || [], notes: state.notes || [], lpins: (state.lpins?.all || []).map(p => ({ ...p, scope: 'all' })), now: Date.now(), order: ['ws'] });
       case '/api/chain': return json({ segs: (state.chains || {})[u.searchParams.get('key')] || [] });
       case '/api/switch': return json(state.onSwitch ? state.onSwitch(body, state) : { name: 'sw-1' });
       case '/api/msgs': return json({ prev: (state.prevOf || {})[u.searchParams.get('key')] || '', items: (state.itemsBy || {})[u.searchParams.get('key')] || state.items, files: [], handoffTargets: [], queue: state.queue, pins: state.pins[u.searchParams.get('key')] || [], alive: true, canType: true, wait: false, status: state.status, mode: '', title: '', model: state.model, modelName: state.modelName, effort: state.effort, ...((state.msgsBy || {})[u.searchParams.get('key')] || {}) }); // msgsBy：某個對話改回傳的欄位（例 alive:false 模擬已經關了）
@@ -88,9 +88,19 @@ export async function startFakeApi(state = defaultState()) {
       case '/api/switch/preview': return json(state.switchPreview || { ok: true, notes: [], from: {}, to: {} });
       case '/api/unqueue': state.queue = state.queue.filter(q => q.id !== body?.id); return json({ ok: true });
       case '/api/clis': return json({ list: [], role: null });
-      case '/api/usage': return json({ usage: state.usage || [] });
+      case '/api/shared': return json(state.shared || { enabled: false, list: [] }); // 共用 Chrome：state.shared = { enabled, ready, token, noAsk, list }
+      case '/api/usage': return json({ usage: state.usage || [], order: state.usageOrder ?? null });
+      case '/api/usage-order': state.usageOrder = body?.order; return json({ ok: true, order: body?.order }); // 用量順序手機電腦共用
+      case '/api/cliver': { (state.cliverPosts ||= []).push(body); return json({ on: true, list: state.cliver || [], kinds: state.cliverKinds || {} }); } // 供應商版本
+      case '/api/main': { // 主帳號：預設回選好的那個，caps 跟著換（跟真伺服器一樣，換了以後 /api/caps 讀到新的）
+        const r = state.onMain ? state.onMain(body, state) : { mainAccountId: body?.id || state.caps.baseAccountId || state.caps.defaultAccountId, mainSet: !!body?.id };
+        if (!r.error) Object.assign(state.caps, { mainAccountId: r.mainAccountId, mainSet: r.mainSet, defaultAccountId: r.mainAccountId });
+        return json(r, r.error ? 400 : 200);
+      }
       case '/api/usage-detail': return json(state.usageDetail ? state.usageDetail(Number(u.searchParams.get('days')) || 7, state) : { pending: true }); // 用量明細：state.usageDetail(days) 回罐頭資料
       case '/api/sections': return json({ sections: ['ws'] });
+      case '/api/perf': return json(state.perf || { at: Date.now(), snapshot: {}, alerts: [], history: [] }); // 電腦狀況
+      case '/api/bugreport': { const r = state.onBug ? state.onBug(body, state) : { ok: true, dir: 'x' }; return json(r, r?.code || (r?.error ? 400 : 200)); } // 回報問題
       case '/api/cmds': return json(state.cmds || { official: [], mine: [] }); // state.cmds：指令清單（測斜線清單）
       case '/api/stt': state.sttCount++; return json({ text: '段' + state.sttCount });
       case '/api/file': {

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 假 Codex（12/15）：模擬「Codex 有新版時一開就跳全螢幕更新提示」和「額度用完印 ■ 錯誤」，不連任何 AI。
+// 假 Codex：模擬「Codex 有新版時一開就跳全螢幕更新提示」和「額度用完印 ■ 錯誤」，不連任何 AI。
 // - 一開就是更新提示（跟 codex-cli 0.177.3 實際畫面一樣）：按 Esc ＝跳過；按 1 或 Enter ＝選了 Update（記 ev:update，測試要抓這個＝不准發生）
 // - 跳過後畫面是「› Ask Codex to do anything」輸入框；每收到一行（伺服器 paste + Enter）記一筆 ev:line
 // - FAKE_CODEX_CTRL 檔內容：update ＝再跳一次更新提示；limit ＝收到字後印「■ You've hit your usage limit…」

@@ -1,4 +1,4 @@
-// 12/15 Codex 額度用完等錯誤：聊天畫面那則用紅字（錯誤樣式），清單那列有「額度用完」標籤
+// Codex 額度用完等錯誤：聊天畫面那則用紅字（錯誤樣式），清單那列有「額度用完」標籤
 // 想留截圖：CERR_SHOTS=<資料夾> node --test tests/page-codex-error.test.mjs
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';

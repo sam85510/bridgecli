@@ -11,7 +11,7 @@ import { startInstance, prodCaps, sleep, waitFor, FAKE } from './lib/instance.mj
 
 let I, key, ctrl, log;
 const lines = () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter(x => x.ev === 'line').map(x => x.text); } catch { return []; } };
-// 12/9 起 Claude 忙的時候也直接送（它會中途讀到）；只有停在選單才排隊，所以這裡的「卡住」＝停在選單
+// Claude 忙的時候也直接送（它會中途讀到）；只有停在選單才排隊，所以這裡的「卡住」＝停在選單
 const busy = on => fs.writeFileSync(ctrl, on ? 'wait' : 'idle');
 const queueNow = async () => (await I.get('/api/msgs?key=' + encodeURIComponent(key))).json?.queue;
 

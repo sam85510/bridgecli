@@ -10,7 +10,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.5 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
+| 1 | Web (server + phone page) | **v0.9.6 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check (with Claude Code, and with only Codex installed) was last run on v0.9.5. Linux is not tested regularly. |
 | 2 | Mac App | **v0.4.3 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
@@ -32,8 +32,14 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Auto-compact from the menu** — in a Claude session, the small menu at the top right can turn auto-compact on or off and set when it compacts (auto, 200K, 350K, 500K, 1M). Turning it on or off changes that account's Claude Code settings file, so it applies to every Claude session using that file (including ones started on the computer); the menu says which accounts are affected, and the file is backed up first (last 20 kept). The compact point is sent to the session as `/autocompact` and changes that account's current model; if the session is busy, it takes effect once it is idle. If you turn auto-compact off, a full session stops until you compact it yourself.
 - **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
 - **Switch provider mid-task** (換家) — continue a conversation with another account, Codex or Gemini **in the same chat view**: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session that gets the conversation so far. The new part continues below a divider line in the same view, and the list shows the two parts as one item.
-- **Two-level menu at the top right of a chat** — the first level has three rows: switch provider (換家), model, and thinking depth (思考深度, Claude's `/effort`), each showing its current value; tap one to open its choices.
+- **Two-level menu at the top right of a chat** — every chat has switch provider (換家). Claude chats also have model, thinking depth (思考深度, `/effort`) and auto-compact (自動壓縮: on/off and when). Codex and Gemini chats list the models and thinking depths their CLI reports (if the list can't be read, the menu tells you to pick in the CLI); **Manual compact** sends `/compact`; auto-compact timing is Default, 200K, 350K or 500K (no off), and a change takes effect after you reopen that chat.
 - **Pinned messages and links** — pin a message in a chat; links that appeared in a chat are collected under the link button, and you can pin web pages for all chats or for one chat.
+- **Main account from any provider** — Settings → 帳號 (Accounts) → 主帳號 (Main account) picks one account (Claude, Codex or Gemini) that new chats and schedules start on by default; it comes first in the account lists, and in the usage bar when its quota can be shown (config `mainAccountId`).
+- **Settings in four groups** — display (顯示方式), shortcuts (快速鍵), accounts (帳號) and other (其他). On a computer the groups are listed on the left; on a phone they are tabs at the top.
+- **Report a problem** — Settings → 其他 (Other) → 回報問題 (Report a problem): type one sentence and optionally attach a screenshot (pick from the photo library, or paste on a computer). The phone sends it to the computer running BridgeCLI, where it is saved together with a short summary of the server's state at that moment. BridgeCLI does not forward reports to the developer or any outside service.
+- **Computer status** (macOS only) — Settings → 其他 (Other) → 電腦狀況 (Computer status): memory pressure (the same level as Activity Monitor), free disk space, server response time, memory used by each session, and a chart of up to the last 24 hours (recorded while the server is running). Warnings show in the page and the Mac App only, not as phone notifications.
+- **CLI version check** — once a day BridgeCLI checks whether Claude Code, Codex or Gemini has a newer version and shows how to update (it never updates by itself). When the installed version changes, it sends one short test message with one account of that CLI, which uses a little of that account's quota, and warns you if no reply comes back. Turn it off with `"versions": { "check": false }` in the config file.
+- **Codex titles follow renames** — a Codex session renamed in the CLI shows the new name in the list.
 - **Back after a restart** — sessions BridgeCLI had open before the computer restarted are listed as "sleeping" and reopened with the same conversation (automatically one by one, or when you type into one).
 
 ## Requirements
@@ -95,6 +101,7 @@ Other top‑level fields and their defaults (see `DEFAULTS` in `server.mjs`):
 | `claude.chrome` | `"auto"` — add `--chrome` when Claude in Chrome is installed; `true` always, `false` never |
 | `claude.resumeChoice` | `"summary"` — when Claude asks how to resume a long session, pick "Resume from summary"; `"full"` picks the full session, `"off"` leaves it to you |
 | `claude.autoRemoteControl` | `false` — `true`: after switching provider, waking a sleeping session, or rejoining after a restart, a Claude session that had Remote Control (`/remote-control`) on gets it turned on again (with `true`, the manager window from `notify.managerTitle` always gets it); nothing is sent if the screen already shows it on |
+| `mainAccountId` | `null` — your main account, from any provider (a Claude, Codex or Gemini account id). New chats and schedules start on it by default, it comes first in the account lists (and in the usage bar when its quota can be shown), and handoff tickets are not sent to it. `null` keeps the Claude default (`claude.defaultAccountId`). Settings → 帳號 → 主帳號 in the web app overrides this |
 | `codex` | `{ "enabled": "auto", "command": "codex", "home": null }` (`home` null = `CODEX_HOME` or `~/.codex`) |
 | `gemini` | `{ "enabled": "auto", "command": "agy", "brainDir": "~/.gemini/antigravity-cli/brain" }` |
 | `push` | `{ "enabled": "auto" }` |
@@ -393,7 +400,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.5 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.6 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試通過。「乾淨電腦安裝」檢查（有裝 Claude Code 的、只裝 Codex 的）最近一次是在 v0.9.5 跑的。Linux 沒有固定在測。 |
 | 2 | Mac App | **v0.4.3 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島，左右切換對話）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
@@ -415,7 +422,13 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **右上角選單設定自動壓縮**：在 Claude 對話右上角的小選單，可以開關自動壓縮、設定什麼時候壓縮（自動、200K、350K、500K、1M）。開關改的是這個帳號的 Claude Code 設定檔，用同一份設定檔的對話（包括電腦上開的）都會一起改；選單上會寫清楚影響哪些帳號，改之前會先備份設定檔（留最近 20 份）。壓縮時機是送 `/autocompact` 給對話，改的是目前這個模型；對話正在跑時，要等它閒下來才會改。關掉自動壓縮後，對話滿了會停住，要自己按壓縮。
 - **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
 - **做到一半換家，同一個畫面接著聊**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後開一個新對話，把到目前為止的內容帶過去。新的那段接在同一個畫面的分隔線下面，清單上兩段算同一列。
-- **對話右上角的兩層選單**：第一層三列：換家、模型、思考深度（Claude 的 `/effort`），右邊寫目前是什麼；點一列再開第二層選。
+- **對話右上角的兩層選單**：每個對話都能換家。Claude 對話還有模型、思考深度（`/effort`）、自動壓縮（開關和時機）。Codex、Gemini 對話列出各自 CLI 回報的模型和思考深度，讀不到清單時會提示「在 CLI 選」；點「手動壓縮」會送出 `/compact`；自動壓縮時機可選預設、200K、350K、500K（沒有「關」），改了要重開那個對話才生效。
+- **主帳號哪一家都可以**：設定 → 帳號 → 主帳號，選一個帳號（Claude、Codex、Gemini 都可以），開新對話、排程預設用它，帳號清單排第一（用量列看得到額度的也排第一）（設定檔 `mainAccountId`）。
+- **設定分四類**：顯示方式、快速鍵、帳號、其他。電腦版分類在左邊，手機版是上方分頁。
+- **回報問題**：設定 → 其他 → 回報問題，打一句話，可以附一張截圖（手機從相簿選，電腦可以直接貼上）。手機會把回報送到跑 BridgeCLI 的那台電腦，存在那裡，並附上當下伺服器狀況的摘要。BridgeCLI 不會把回報轉給開發者或任何外部服務。
+- **電腦狀況**（只有 macOS）：設定 → 其他 → 電腦狀況，看記憶體壓力（跟「活動監視器」同一個等級）、硬碟剩多少、伺服器反應時間、每個對話吃多少記憶體、最近 24 小時曲線（伺服器開著時才有紀錄）。警報只在網頁和 Mac App 顯示，不推手機。
+- **CLI 版本檢查**：每天查一次 Claude Code、Codex、Gemini 有沒有新版，網頁顯示怎麼升（不會自己升）。裝著的版本一變，就用那一家的一個帳號送一句測試，會用到一點點額度，沒回應就提醒你。不想要可以在設定檔寫 `"versions": { "check": false }` 關掉。
+- **Codex 改名跟著變**：在 Codex CLI 裡改了對話名字，清單也會換成新名字。
 - **釘選訊息和網址**：對話裡的訊息可以釘選；對話裡出現過的網址收在連結鈕裡，網頁可以釘給全部對話或只釘這個對話。
 - **重開機後接回**：電腦重開前 BridgeCLI 開著的對話，會標「睡著」留在清單上，用同一段對話接回來（會一個一個自動接回，或打字送出時接回）。
 
@@ -462,6 +475,7 @@ Codex、Gemini 的指令在 `PATH` 找得到就自動出現；設 `"enabled": fa
 | 設定 | 預設 | 說明 |
 |---|---|---|
 | `claude.autoRemoteControl` | `false` | 設 `true`：換家、叫醒、重開後接回的 Claude 對話，原本開著遠端控制（`/remote-control`）的會自動再打開一次；設 `true` 時，管理視窗（`notify.managerTitle`）不管原本有沒有開都會打開；畫面上已經開著就不送 |
+| `mainAccountId` | `null` | 主帳號，哪一家都可以（Claude、Codex、Gemini 的帳號代號）：開新對話、排程預設用它，帳號清單排第一（用量列看得到額度的也排第一），交接單不派給它。`null`＝照舊用 Claude 預設帳號（`claude.defaultAccountId`）。網頁「設定 → 帳號 → 主帳號」選的優先 |
 
 ### 手機連線
 

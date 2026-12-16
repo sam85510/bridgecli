@@ -10,7 +10,7 @@ import { launchChrome } from './lib/cdp.mjs';
 import { startFakeApi, defaultState, KEY } from './lib/fakeapi.mjs';
 import { sleep, prodCaps } from './lib/instance.mjs';
 
-// 12/15 兩層選單：第二層要先點第一層那列打開
+// 兩層選單：第二層要先點第一層那列打開
 const mdlSub = async (page, k) => { await page.tap(`#mdlMenu [data-sub="${k}"]`); await page.waitFor(`!document.querySelector('#mdlMenu [data-subp="${k}"]').hidden`, { what: '第二層 ' + k + ' 打開' }); await sleep(220); };
 let B;
 before(async () => {

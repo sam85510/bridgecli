@@ -1,4 +1,4 @@
-// 檢查：對話右上角的模型按鈕（12/15 放回小版）
+// 檢查：對話右上角的模型按鈕
 // 真的 public/index.html＋假 API＋無頭 Chrome；手機 390 寬、電腦 1440 寬、亮色暗色
 // 想留截圖：MODEL_SHOTS=<資料夾> node --test tests/page-model.test.mjs
 import { test, before, after } from 'node:test';
@@ -9,7 +9,7 @@ import { launchChrome } from './lib/cdp.mjs';
 import { startFakeApi, defaultState, KEY } from './lib/fakeapi.mjs';
 import { sleep, prodCaps } from './lib/instance.mjs';
 
-// 12/15 兩層選單：第二層要先點第一層那列打開
+// 兩層選單：第二層要先點第一層那列打開
 const mdlSub = async (page, k) => { await page.tap(`#mdlMenu [data-sub="${k}"]`); await page.waitFor(`!document.querySelector('#mdlMenu [data-subp="${k}"]').hidden`, { what: '第二層 ' + k + ' 打開' }); await sleep(220); };
 let B;
 before(async () => {
@@ -51,7 +51,7 @@ async function checkBar(page, width) {
   assert.ok(seg.r <= width + 0.5 && seg.l >= m.r - 0.5, `對話／CLI 切換在模型按鈕右邊、在畫面內（模型 ${m.r}，切換 ${seg.l}～${seg.r}）`);
   assert.ok(back.r <= tt.l + 0.5 && tt.r <= m.l + 0.5, '返回、標題、模型按鈕依序排、不疊');
   assert.ok(tt.w >= 60, `標題還留得下字（${tt.w}px）`);
-  assert.ok(m.h <= 34, `12/15 按鈕縮小（${m.h}px）`);
+  assert.ok(m.h <= 34, `按鈕縮小（${m.h}px）`);
   assert.equal(await page.eval(`(() => { const r = document.getElementById('mdlBtn').getBoundingClientRect(); return !!document.elementFromPoint(r.left + r.width / 2, r.top - 5)?.closest('#mdlBtn'); })()`), true, '按鈕上下有多的按壓範圍，手指按得到');
   assert.equal(await page.eval(`document.documentElement.scrollWidth <= innerWidth`), true, '沒有橫向捲動');
 }

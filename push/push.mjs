@@ -219,7 +219,8 @@ function vapidAuthorization(endpoint, { signingKey, vapidPublicKey }) {
   return 'vapid t=' + message + '.' + signature + ', k=' + vapidPublicKey;
 }
 
-export async function sendToAll(payloadObject) {
+// skip(sub) 回 true 的那筆這次不送（例如測試推播只送按鈴鐺的那一台）。
+export async function sendToAll(payloadObject, { skip } = {}) {
   const currentStore = initializedStore();
   const { subscriptionsFile } = currentStore;
   const payload = Buffer.from(JSON.stringify(payloadObject));
@@ -228,6 +229,7 @@ export async function sendToAll(payloadObject) {
 
   const results = await Promise.all([...subscriptions.values()].map(async (sub) => {
     const { endpoint, keys } = sub;
+    if (skip && skip(sub)) return { endpoint, status: 'skipped' };
     const body = encrypt(payload, keys.p256dh, keys.auth);
     const authorization = vapidAuthorization(endpoint, currentStore);
     let response;

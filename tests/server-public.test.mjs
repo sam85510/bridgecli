@@ -1,4 +1,4 @@
-// 檢查：公開版補的 4 項（12/11）
+// 檢查：公開版補的 4 項
 // 1. 終端機用 bin/bridgecli-run 開的對話，手機清單看得到、能打字
 // 2. 網頁開的 Claude 對話：claude.chrome=true 會帶 --chrome，false 不帶
 // 3. 用量條：沒寫來源時，自己讀 bridgecli-statusline 存的檔（Claude）和 Codex 的紀錄
@@ -10,6 +10,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn, execFileSync } from 'node:child_process';
 import { startInstance, prodCaps, sleep, waitFor, FAKE, BRIDGE, tmuxBin } from './lib/instance.mjs';
+import { OWN } from './lib/run-guard.mjs';
 
 const ALL = [];
 before(async () => { assert.equal(await prodCaps(), 200, '跑測試前正式機 3100 要活著'); });
@@ -34,6 +35,7 @@ test('bridgecli-run 開的對話出現在清單、可以打字', async () => {
   const sockDir = path.resolve(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`);
   try {
     await waitFor(() => fs.readdirSync(sockDir).some(n => n.startsWith(prefix)), { timeout: 10000, what: '開了 bridgecli-run 的 tmux' });
+    for (const n of fs.readdirSync(sockDir).filter(n => n.startsWith(prefix))) OWN.hosts.add(n); // 收尾檢查：這個 tmux 是這輪開的
     await waitFor(async () => (await I.get('/api/list')).json?.list?.some(x => x.key === 'T:' + sid && x.canType), { timeout: 15000, what: '清單看得到、能打字' });
   } finally {
     for (const n of fs.readdirSync(sockDir).filter(n => n.startsWith(prefix))) {
