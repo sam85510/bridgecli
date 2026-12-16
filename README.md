@@ -10,15 +10,17 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.3 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
-| 2 | Mac App | **v0.4.1 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 1 | Web (server + phone page) | **v0.9.4 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
+| 2 | Mac App | **v0.4.2 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
 ## Features
 
 - **Two views per session** — a chat view (messages read from the CLI's own session files) and a CLI view (the live `tmux` terminal, with keys like Esc / Enter / arrows / Tab).
 - **Start new sessions** — pick an account and a workspace folder; the session is launched inside `tmux` on the computer.
-- **Resume old sessions** from history.
+- **Resume old sessions** from history. A closed session shows a **接回這個對話** (Rejoin this session) button in place of the input box; text you had typed stays. When Claude asks whether to resume from a summary, BridgeCLI can answer for you (config `claude.resumeChoice`: `summary` / `full` / `off`; default `summary`).
+- **Suggested next message** — when Claude shows a suggested next prompt (grey text) in its input box, a button above the input box fills it in for you (it does not send). Claude only.
+- **Confirm before /exit** — sending exactly `/exit` or `/quit` from the chat view asks first, so a session is not closed by accident (typing it in the CLI view is not intercepted).
 - **Multiple accounts** — Settings → account login lets you add another Claude account from the web page. By default the new account shares memory, rules and skills with the first account (`projects`, `agents`, `commands`, `skills`, plus `CLAUDE.md`, `settings.json`, `hooks`, `plugins`, `output-styles`, `rules` when they exist); login and usage stay separate. Codex and Gemini (Antigravity `agy`) can also have a second, third… account: in Settings → account login → "Add an account", pick Codex or Gemini, give it a name, then press **Log in** on the new row. Each account gets its own folder under the data folder (`~/.bridgecli/accounts/<id>`), its own login, usage and session list, and shows up when you start or switch a session. Codex accounts use their own `CODEX_HOME` and log in with `codex login --device-auth` (works from the phone). Gemini accounts run `agy` with `HOME` set to the account folder and the login token stored in a file there (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`), so your first Gemini login in the macOS Keychain is never touched; the account folder links back to the rest of your home folder so `~/...` paths still work. Your first Codex/Gemini account stays exactly as it was.
 - **Schedules** — run a prompt once, daily or weekly at a set time, with a chosen permission mode.
 - **Voice input** — use the phone's built‑in speech recognition (Web Speech API), or a speech model running on the computer (optional, see below).
@@ -91,6 +93,7 @@ Other top‑level fields and their defaults (see `DEFAULTS` in `server.mjs`):
 | `tmux` | `{ "binary": "tmux", "socketName": "bridgecli", "scanSocketPrefixes": ["bridgecli-run-"] }` |
 | `claude.accounts` | `[{ "id": "claude", "label": "Claude", "command": "claude", "configDir": null }]` (`configDir` null = `CLAUDE_CONFIG_DIR` or `~/.claude`) |
 | `claude.chrome` | `"auto"` — add `--chrome` when Claude in Chrome is installed; `true` always, `false` never |
+| `claude.resumeChoice` | `"summary"` — when Claude asks how to resume a long session, pick "Resume from summary"; `"full"` picks the full session, `"off"` leaves it to you |
 | `codex` | `{ "enabled": "auto", "command": "codex", "home": null }` (`home` null = `CODEX_HOME` or `~/.codex`) |
 | `gemini` | `{ "enabled": "auto", "command": "agy", "brainDir": "~/.gemini/antigravity-cli/brain" }` |
 | `push` | `{ "enabled": "auto" }` |
@@ -385,15 +388,17 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.3 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
-| 2 | Mac App | **v0.4.1 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.4 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
+| 2 | Mac App | **v0.4.2 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島，左右切換對話）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
 ### 功能
 
 - **兩種看法**：對話（讀 CLI 自己的對話存檔）和 CLI（直接看 `tmux` 終端機畫面，可按 Esc、Enter、方向鍵、Tab）。
 - **開新對話**：選帳號和工作資料夾，在電腦的 `tmux` 裡開一個新對話。
-- **接回舊對話**：從歷史紀錄接著做。
+- **接回舊對話**：從歷史紀錄接著做。關掉的對話，輸入框換成一顆「接回這個對話」，打到一半的字會留著。Claude 問要不要從摘要接著做時，可以自動幫你選（設定檔 `claude.resumeChoice`：`summary` 摘要／`full` 完整／`off` 不自動，預設摘要）。
+- **建議下一句**：Claude 輸入列出現灰色建議時，輸入框上方多一顆按鈕，點了只填進去、不送出。只支援 Claude。
+- **/exit 前先問**：從對話畫面送出一整句 `/exit` 或 `/quit` 前會先問一次，不會不小心關掉對話（在 CLI 畫面直接打不會攔）。
 - **多帳號**：設定 → 帳號登入，可以從網頁加另一個 Claude 帳號。預設跟第一個帳號共用記憶、規則、技能（`projects`、`agents`、`commands`、`skills`，有的話再加 `CLAUDE.md`、`settings.json`、`hooks`、`plugins`、`output-styles`、`rules`）；登入資料和額度各自一份。Codex 和 Gemini（Antigravity 的 `agy`）也能加第二、第三個帳號：設定 → 帳號登入 →「加一個帳號」，選 Codex 或 Gemini、取個名字，再按新那一列的**登入**。每個帳號在資料夾（`~/.bridgecli/accounts/<id>`）裡有自己的一份，登入、用量、對話清單各自分開，開新對話和換家都選得到。Codex 帳號用自己的 `CODEX_HOME`，登入走 `codex login --device-auth`（手機也能登）。Gemini 帳號開 `agy` 時把 `HOME` 換成帳號資料夾、登入權杖存成那裡的檔案（`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`），所以不會動到你第一個 Gemini 存在 macOS 鑰匙圈的登入；帳號資料夾會連回家目錄其他東西，`~/...` 路徑照樣能用。原本第一個 Codex／Gemini 帳號完全不變。
 - **排程**：指定時間跑一次、每天或每週，可選權限模式。
 - **語音輸入**：可選手機內建語音辨識（Web Speech API），或電腦上的語音模型（選用，見下面）。

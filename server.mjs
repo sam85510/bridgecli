@@ -37,6 +37,8 @@ const DEFAULTS = {
     defaultAccountId: 'claude',
     accounts: [{ id: 'claude', label: 'Claude', command: 'claude', args: [], configDir: null }],
     chrome: 'auto',
+    // 接回舊對話時 Claude 問「從摘要接著做／整段接回」：'summary'＝自動選摘要（預設）、'full'＝自動選整段、'off'＝不替你選
+    resumeChoice: 'summary',
   },
   codex: { enabled: 'auto', id: 'codex', command: 'codex', args: [], home: null },
   gemini: { enabled: 'auto', id: 'gemini', command: 'agy', args: [], brainDir: '~/.gemini/antigravity-cli/brain' },
@@ -272,6 +274,41 @@ const tm = (t, args, opt = {}) => run(TMUX, ['-S', t.sock, ...args], { timeout: 
 async function capture(t, lines = 40) {
   try { return (await tm(t, ['capture-pane', '-p', '-t', t.pane, '-S', String(-lines)])).stdout; } catch { return ''; }
 }
+// Claude 回完話，輸入框裡常有一句灰字的建議下一句（prompt suggestion）→ 網頁做成一顆按鈕，點了只填進輸入框、不送出。
+// 這句只在畫面上（存檔、設定都沒有），所以讀「現在看得到」的畫面、帶顏色（capture-pane -e）：
+// 找畫面最下面的輸入框（上一行是 ─ 框線、這行是「❯ 」），❯ 後面的字全部是灰字（ESC[2m）才算建議；
+// 有一般顏色的字＝使用者自己在終端機打的，不算；剛開對話時的「Try "…"」是固定示範字，也不算。
+// 實測 2.1.347：建議是「❯ 」＋ ESC[2m 字 ESC[0m；自己打的字沒有 ESC[2m；清掉自己打的字後建議會再出現。
+const SUGGEST_SGR = /\x1b\[([0-9;]*)m/g;
+function suggestDim(line, dim = false) { // 回傳 { text, plain, dim }：text＝灰字部分，plain＝有沒有一般顏色的字，dim＝這行結束時還是不是灰字（tmux 折行時下一行不會再寫一次灰字碼）
+  let text = '', plain = false, last = 0;
+  const eat = s => { for (const ch of s) { if (dim) text += ch; else if (/\S/.test(ch) && ch !== ' ') plain = true; else text += ch; } };
+  for (const m of line.matchAll(SUGGEST_SGR)) {
+    eat(line.slice(last, m.index)); last = m.index + m[0].length;
+    for (const c of (m[1] || '0').split(';')) { if (c === '2') dim = true; else if (c === '0' || c === '' || c === '22') dim = false; }
+  }
+  eat(line.slice(last));
+  return { text, plain, dim };
+}
+function promptSuggestion(scr) {
+  const lines = String(scr || '').replace(/\r/g, '').split('\n'), bare = l => l.replace(SUGGEST_SGR, '');
+  while (lines.length && !bare(lines[lines.length - 1]).trim()) lines.pop();
+  let at = -1;
+  for (let i = lines.length - 1; i >= Math.max(1, lines.length - 12); i--) if (/^\s*❯[  ]/.test(bare(lines[i])) || /^\s*❯$/.test(bare(lines[i]))) { at = i; break; }
+  if (at < 1 || !/^\s*─/.test(bare(lines[at - 1]))) return '';
+  const first = suggestDim(lines[at].slice(lines[at].indexOf('❯') + 1));
+  if (first.plain) return '';
+  let out = first.text, dim = first.dim;
+  for (let i = at + 1; i < lines.length && !/^\s*─/.test(bare(lines[i])); i++) { // 太長折行：下一行也要全是灰字
+    const x = suggestDim(lines[i], dim);
+    if (x.plain) return '';
+    if (!x.text.trim()) break;
+    out += (/^\s/.test(bare(lines[i])) ? ' ' : '') + x.text; dim = x.dim;
+  }
+  out = out.replace(/ /g, ' ').replace(/\s+/g, ' ').trim();
+  if (!out || /^Try "/.test(out) || out.length > 500) return '';
+  return out;
+}
 // 只認終端機真的跳出選單的樣子；AI 回覆裡的「要不要…？」不算（12/7 誤判成等你）
 const WAIT_RE = /[❯›]\s*1\.\s|^\s*>\s*1\.\s+Yes\b|Run this command\?|Requesting permission for|Esc to cancel|\(y\/n\)|^\s*[│|]?\s*(Do you want to|Would you like to|Allow [^\n]*\?)/m;
 // 12/15 Codex 有新版時一開就跳全螢幕更新提示（Update available …／› 1. Update now／2. Skip…），
@@ -289,6 +326,74 @@ async function skipCodexUpdate(t) {
     await sleep(700);
   }
   return pressed;
+}
+// 接回舊對話（-r）時，Claude 可能先問「Resuming the full session uses a lot of your usage limits」
+// ❯ 1. Resume from summary (instant, recommended)／2. Resume full session as-is → 沒人選就一直停在這裡。
+// 只認「現在看得到的畫面」最後一段：同時有「Resume from summary」這個編號選項、和寫著 full session 的編號選項才算；
+// 選項下面如果已經是輸入框（❯ 空行、for shortcuts），那是對話內容裡引用到的字，不算。
+const RESUME_CHOICE = (() => { const v = CFG.claude?.resumeChoice; return v === false || v === 'off' ? 'off' : v === 'full' ? 'full' : 'summary'; })();
+const RESUME_OPT = /^[\s│|]*(?:[❯›>]\s*)?(\d)[.)]\s+(.+?)\s*[│|]?\s*$/;
+function resumeChoiceMenu(scr) {
+  const lines = String(scr || '').split('\n').filter(l => l.trim()).slice(-14);
+  let sum = '', full = '', last = -1;
+  lines.forEach((l, i) => {
+    const m = l.match(RESUME_OPT);
+    if (!m) return;
+    if (/^Resume from summary\b/i.test(m[2])) { sum = m[1]; last = i; }
+    else if (/\bfull session\b/i.test(m[2])) { full = m[1]; last = i; }
+  });
+  if (!sum || !full || sum === full) return null;
+  if (!lines.some(l => /\bfull session\b/i.test(l)) || !lines.some(l => /Resume from summary/i.test(l))) return null;
+  const after = lines.slice(last + 1);
+  if (after.some(l => /^[\s│|]*[❯>]\s*[│|]?\s*$/.test(l) || /for shortcuts|bypass permissions|accept edits/i.test(l))) return null;
+  return { summary: sum, full };
+}
+// 「This session belongs to another account」選單（退出／換登入／複製到目前帳號）：只認畫面最後一段、還沒變成輸入框的
+function otherAcctScreen(scr) {
+  const lines = String(scr || '').split('\n').filter(l => l.trim()).slice(-14);
+  const i = lines.findIndex(l => /belongs to another account/i.test(l));
+  if (i < 0) return false;
+  const after = lines.slice(i + 1);
+  if (after.some(l => /^[\s│|]*[❯>]\s*[│|]?\s*$/.test(l) || /for shortcuts|bypass permissions|accept edits/i.test(l))) return false;
+  return after.some(l => /Change login|Copy to .+ and continue|Exit Claude Code/i.test(l));
+}
+// 看到就照設定按（預設選摘要）；按了數字還在就再按 Enter 確認。回傳選了哪個（'summary'／'full'），沒看到回 ''
+async function answerResumeChoice(t, choice = RESUME_CHOICE) {
+  if (choice === 'off') return '';
+  let picked = '';
+  for (let i = 0; i < 3; i++) {
+    let vis = ''; try { vis = (await tm(t, ['capture-pane', '-p', '-t', t.pane])).stdout; } catch { return picked; }
+    const menu = resumeChoiceMenu(vis);
+    if (!menu) return picked;
+    if (picked) await tm(t, ['send-keys', '-t', t.pane, 'Enter']).catch(() => {});
+    else await tm(t, ['send-keys', '-t', t.pane, menu[choice]]).catch(() => {});
+    picked = choice;
+    await sleep(700);
+  }
+  return picked;
+}
+// 自動選過的對話：在 /api/msgs 對話裡插一行小字（存 dataDir/resume-notes.json，伺服器重開也還在）
+const RESUME_NOTE_TEXT = { summary: '自動從摘要接回', full: '自動整段接回' };
+function resumeNotesAll() { return readJSON(path.join(DATA, 'resume-notes.json'), {}); }
+function resumeNoteAdd(key, choice) {
+  const all = resumeNotesAll();
+  (all[key] ||= []).push({ t: RESUME_NOTE_TEXT[choice] || RESUME_NOTE_TEXT.summary, ts: new Date().toISOString() });
+  all[key] = all[key].slice(-5);
+  const keys = Object.keys(all); for (const k of keys.slice(0, Math.max(0, keys.length - 300))) delete all[k];
+  try { fs.mkdirSync(DATA, { recursive: true }); writeJSONAtomic(path.join(DATA, 'resume-notes.json'), all, { indent: 1 }); } catch (e) { console.error('接回小字存不進去', e.message); }
+}
+function withResumeNotes(key, items) {
+  const notes = resumeNotesAll()[key];
+  if (!notes?.length) return items;
+  const out = items.slice(), first = items.length ? Date.parse(items[0].ts || '') : NaN;
+  for (const n of notes) {
+    const at = Date.parse(n.ts);
+    if (!isNaN(first) && at < first) continue; // 太舊、已經捲出畫面範圍的不放
+    let i = out.findIndex(x => Date.parse(x.ts || '') > at);
+    if (i < 0) i = out.length;
+    out.splice(i, 0, { r: 'note', t: n.t, ts: n.ts });
+  }
+  return out;
 }
 async function paste(t, text) {
   const buf = 'bridge-' + crypto.randomBytes(4).toString('hex');
@@ -1003,16 +1108,14 @@ async function findRollout(id, a = CODEX) {
 // 送字進對話：Claude 忙的時候也直接送，它會在做事中途讀到；Codex、Gemini 照舊排隊
 // 它停在選單（要不要允許）時不能直接貼，Enter 會替你按下選項 → 先排隊，選完再送
 // 12/15 新對話還在開（開新對話帶的第一句還沒送出）：手機這時打的字先排隊，第一句送完再送，不然兩句會黏成一句
-const launching = t => /開啟中|在問|跳過 Codex/.test(pending.get(t?.sess)?.state || '');
+const launching = t => /開啟中|在問|跳過 Codex|接回中/.test(pending.get(t?.sess)?.state || '');
 async function deliver(key, text) {
   const s = await findSession(key);
   if (!s?.t) return { error: '這個對話不能從這裡打字' };
   if (!launching(s.t)) await skipCodexUpdate(s.t); // 12/15 停在 Codex 更新提示：先按 Esc 跳過，字才送得進去
   const scr = await capture(s.t, 14);
   if ((queue.get(key) || []).length || launching(s.t) || WAIT_RE.test(scr) || ((s.codex || s.gemini) && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr))) {
-    const m = { id: crypto.randomBytes(4).toString('hex'), text, at: Date.now() };
-    if (!queue.has(key)) queue.set(key, []);
-    queue.get(key).push(m);
+    const m = qPush(key, text);
     return { queued: m.id };
   }
   await paste(s.t, text);
@@ -1025,7 +1128,10 @@ async function notifyManager(sig, text) {
   if (!want || Date.now() - (NOTIFIED.get(sig) || 0) < 3600e3) return;
   NOTIFIED.set(sig, Date.now());
   try {
-    const m = (await listSessions()).find(x => x.canType && String(x.title || '').includes(want));
+    // 有好幾個同名的：只通知最近用的那一個（跟開機接回挑同一個）
+    const rows = (await listSessions()).filter(x => x.canType && String(x.title || '').includes(want));
+    const best = (await pickManagers(rows.map(x => ({ key: x.key, cwd: x[listCwd] || '', seen: x.mtime || 0 }))))[0];
+    const m = best && rows.find(x => x.key === best.key);
     if (!m) return console.log('通知管理視窗：找不到標題含「' + want + '」的對話');
     const r = await deliver(m.key, '【BridgeCLI 自動回報】' + text);
     console.log('通知管理視窗', m.key, JSON.stringify(r));
@@ -1480,12 +1586,15 @@ async function newTask(acct, section, text, opt = {}) {
   pendWhat.set(name, a.label + (text ? '・' + String(text).replace(/\s+/g, ' ').slice(0, 12) + (String(text).length > 12 ? '…' : '') : ''));
   (async () => {
     try {
-      let asking = 0;
+      let asking = 0, resumePick = '';
+      const resuming = (opt.args || []).some(x => /^(-r|--resume|-c|--continue)(=|$)/.test(String(x)));
       for (let i = 0; i < 90 + asking; i++) {
         await sleep(1000);
         try { await run(TMUX, ['-S', t.sock, 'has-session', '-t', name]); } catch { throw new Error("can't find session"); }
         // Codex 一開就跳更新提示：自動按 Esc 跳過（不選 Update），不算在問人
         if (a.provider === 'codex' && await skipCodexUpdate(t)) { pending.set(name, { state: '跳過 Codex 更新提示', at: Date.now() }); continue; }
+        // 接回舊對話：Claude 問要從摘要還是整段接回 → 照設定自動選（預設摘要），不算在問人
+        if (a.provider === 'claude' && resuming) { const pick = await answerResumeChoice(t); if (pick) { resumePick = pick; pending.set(name, { state: RESUME_NOTE_TEXT[pick] + '中', at: Date.now() }); continue; } }
         const scr0 = await capture(t, 30);
         // 在問人（信任資料夾、要不要允許…）：網頁卡片上直接看畫面、按選項；等人按的時間不算逾時（最多等 30 分鐘）
         const askNow = /trust|信任/i.test(scr0) || WAIT_RE.test(scr0.split('\n').slice(-16).join('\n'));
@@ -1510,10 +1619,32 @@ async function newTask(acct, section, text, opt = {}) {
         const scr = await capture(t, 30);
         // CLI 更新後偶爾先跳一頁新功能說明（底下寫 Enter to continue · Esc to close），不關掉就一直卡著
         if (!found && /Esc to close/i.test(scr) && !/trust|信任/i.test(scr)) { await tm(t, ['send-keys', '-t', t.pane, 'Escape']).catch(() => {}); continue; }
+        // 停在「這段對話是別的帳號開的」：這是帳號登入的選擇，程式不替人選；標成在問人，不算開好
+        if (otherAcctScreen(scr)) {
+          const ri = (opt.args || []).findIndex(x => /^(-r|--resume)$/.test(String(x))), rsid = ri >= 0 ? String(opt.args[ri + 1] || '') : '';
+          const own = !opt.ownerRetried && rsid ? await resumeAcctFor(acct, rsid, cwd).catch(() => '') : '';
+          if (own) { // 關掉自己剛開的這個（沒按任何選項），改用開它的帳號重開；這邊的狀態跟著新開的那個走
+            console.log('接回對話跳「別的帳號開的」，改用開它的帳號重開', rsid, acct, '→', own);
+            pending.set(name, { state: (opt.label ? opt.label + '：' : '') + '改用開它的帳號（' + ACCOUNTS[own].label + '）重開中', at: Date.now() });
+            await killManaged(t).catch(() => {});
+            const r2 = await newTask(own, section, text, { ...opt, ownerRetried: true });
+            for (let k = 0; k < 200; k++) {
+              await sleep(1000);
+              const p2 = pending.get(r2.name);
+              if (p2 && (p2.state === '好了' || /開不起來|沒好|看畫面/.test(p2.state || ''))) { pending.set(name, { ...p2, at: Date.now() }); return; }
+            }
+            pending.set(name, { state: '改用開它的帳號重開，還沒好，按「看畫面」看它卡在哪', ask: true, at: Date.now() });
+            return;
+          }
+          if (asking < 1800) asking++;
+          pending.set(name, { state: '這段對話是別的帳號開的，Claude 在問要退出、換登入還是複製一份，按「看畫面」自己選', ask: true, at: Date.now() });
+          continue;
+        }
         if (found && i >= 2) {
           await sleep(1500);
           if (text) await paste(t, text);
           const j = JSON.parse(fs.readFileSync(path.join(ACCTS[acct].cfg, 'sessions', found + '.json'), 'utf8'));
+          if (resumePick) resumeNoteAdd(`${acct}:${j.sessionId}`, resumePick);
           pending.set(name, { state: '好了', key: `${acct}:${j.sessionId}`, at: Date.now() });
           if (opt.assignSec) await editSecs({ op: 'assign', key: `${acct}:${j.sessionId}`, name: opt.assignSec }).catch(() => { });
           return;
@@ -1570,7 +1701,8 @@ async function closeTask(s, key, force = false) {
     await paste(s.t, (s.codex || s.gemini) ? '/quit' : '/exit');
     if (!s.schedule) setTimeout(() => killManaged(s.t).catch(() => {}), 4000);
   }
-  queue.delete(key);
+  for (const m of queue.get(key) || []) qDone(key, m.id, 'dropped'); // 自己按收起：排隊的字不送了，網頁把字還回輸入框
+  queue.delete(key); saveQueue();
   forgetLive(key); // 使用者自己收的：重開機後不用接回
 }
 
@@ -1642,7 +1774,7 @@ function checkWaking() {
     if (p?.state === '好了') {
       WAKING.delete(key);
       if (p.key && p.key !== key) { // 接回後換了對話編號：紀錄和排隊的字跟過去
-        if (queue.has(key)) { queue.set(p.key, [...(queue.get(p.key) || []), ...queue.get(key)]); queue.delete(key); }
+        if (queue.has(key)) { for (const m of queue.get(key)) qDone(key, m.id, 'moved'); queue.set(p.key, [...(queue.get(p.key) || []), ...queue.get(key)]); queue.delete(key); saveQueue(); }
         delete LIVE[key]; saveLive();
       }
       continue;
@@ -1712,9 +1844,7 @@ async function wakeSession(key, text = '', acct = '') {
   if (!w && !e?.sleep) throw new Error('這個對話不是睡著的');
   if (w) { // 已經在叫了：字先排隊，開好再送
     if (!text) return { name: w.name, waking: true };
-    const m = { id: crypto.randomBytes(4).toString('hex'), text, at: Date.now() };
-    if (!queue.has(key)) queue.set(key, []);
-    queue.get(key).push(m);
+    const m = qPush(key, text);
     return { queued: m.id, waking: true };
   }
   const who = acct && ACCTS[acct] && e.kind === 'claude' ? acct : e.acct;
@@ -1722,20 +1852,85 @@ async function wakeSession(key, text = '', acct = '') {
   if (why) { e.why = why; saveLive(); throw new Error(why); }
   const flags = Array.isArray(e.args) ? e.args : [];
   const args = e.kind === 'gemini' ? [...flags, '--conversation=' + e.sid] : e.kind === 'codex' ? [...flags, 'resume', e.sid] : [...flags, '-r', e.sid];
+  // 前面還有排隊沒送的（伺服器重開前排的）：這句也排在後面，開好照順序送，不插隊
+  let queued = '';
+  if (text && (queue.get(key) || []).length) { queued = qPush(key, text).id; text = ''; }
   const r = await newTask(who, '', text, { cwd: e.cwd, args, label: '叫醒' });
   if (e.kind === 'gemini') resumedGemini.set(r.name, e.sid);
   if (e.kind === 'codex') resumedCodex.set(r.name, e.sid);
   WAKING.set(key, { name: r.name, at: Date.now() });
   delete e.why; saveLive();
-  return { ...r, woke: true };
+  return { ...r, woke: true, ...(queued ? { queued } : {}) };
 }
-// 開機後自動接回管理視窗：已經有一個開著就不再開；有好幾個睡著的，接最近用的那個
+// ① Claude 2.1.347 起，接回「別的帳號開的」對話會先跳「This session belongs to another account」（退出／換登入／複製到目前帳號），沒人選就一直卡著。
+//    幾個帳號的對話存檔可以放在同一個資料夾（projects 連到同一處），存檔裡 type: session-owner 記著是哪個帳號開的。
+//    （不是每段都會跳：實測有的帳號接別人開的照常開，有的才跳，所以平常照原本的帳號接，不先換。）
+//    真的跳了這個畫面：程式不替人選任何一項，只把自己剛開的這個視窗關掉，改用存檔記的那個帳號重開一次；
+//    找不到開的人、那個帳號現在不能用、或換了還是跳，就停在那個畫面標成「在問人」，由人自己選。
+function acctUuid(a) {
+  try { return JSON.parse(fs.readFileSync(a.loginFile, 'utf8')).oauthAccount?.accountUuid || ''; } catch { return ''; }
+}
+function lastOwnerIn(text) {
+  let uuid = '';
+  for (const l of String(text || '').split('\n')) {
+    if (!l.includes('"session-owner"')) continue;
+    try { const d = JSON.parse(l); if (d.type === 'session-owner' && d.accountUuid) uuid = String(d.accountUuid); } catch { }
+  }
+  return uuid;
+}
+async function sessionOwnerUuid(file) {
+  try {
+    const tail = lastOwnerIn(await readTail(file, 512e3));
+    if (tail) return tail;
+    const st = await fsp.stat(file);
+    return st.size > 512e3 && st.size < 80e6 ? lastOwnerIn(await fsp.readFile(file, 'utf8')) : '';
+  } catch { return ''; }
+}
+async function ownerAcct(file) {
+  const uuid = file ? await sessionOwnerUuid(file) : '';
+  if (!uuid) return '';
+  const hit = Object.values(ACCOUNTS).find(a => a.provider === 'claude' && available(a) && ACCTS[a.id] && acctUuid(a) === uuid);
+  return hit?.id || '';
+}
+// 跳了「別的帳號開的」之後改用哪個帳號：存檔記的開的人能開、有登入才算，不然回空字串（不換）
+async function resumeAcctFor(want, sid, cwd) {
+  const f = ACCTS[want] && sessionId.test(sid || '') ? await transcriptPath(want, sid, cwd) : null;
+  const own = await ownerAcct(f);
+  if (!own || own === want) return '';
+  const a = ACCOUNTS[own];
+  if (!canLaunch(a) || !acctLoggedIn(a)) return '';
+  return own;
+}
+// ② 標題含 managerTitle 的對話可能有好幾個（例如換過帳號的舊那個和新那個）。接回和通知都只挑「最近用的」那一個：
+//    看對話存檔裡最後一句話的時間；讀不到就用最後看到的時間；一樣就照代號排，結果固定。
+async function lastUsedAt(acct, sid, cwd) {
+  try {
+    if (!ACCTS[acct] || !sessionId.test(sid || '')) return 0;
+    const f = await transcriptPath(acct, sid, cwd);
+    if (!f) return 0;
+    const lines = (await readTail(f, 512e3)).split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      if (!/"type":"(user|assistant)"/.test(lines[i])) continue;
+      try { const t = Date.parse(JSON.parse(lines[i]).timestamp || ''); if (t) return t; } catch { }
+    }
+  } catch { }
+  return 0;
+}
+async function pickManagers(cands) { // cands: [{ key, cwd, seen }] → 最近用的排最前面
+  const scored = await Promise.all(cands.map(async c => {
+    const [acct, sid] = String(c.key).split(':');
+    return { ...c, used: (await lastUsedAt(acct, sid, c.cwd)) || c.seen || 0 };
+  }));
+  return scored.sort((a, b) => (b.used - a.used) || String(a.key).localeCompare(String(b.key)));
+}
+// 開機後自動接回管理視窗：已經有一個開著就不再開；有好幾個睡著的，只接最近用的那個（接不回來才換下一個）
 async function wakeManagers() {
   const want = CFG.notify?.managerTitle;
   if (!want) return;
   const all = await listSessions();
   if (all.some(x => x.canType && String(x.title || '').includes(want))) return;
-  const cand = Object.entries(LIVE).filter(([, e]) => e.sleep && String(e.title || '').includes(want)).sort((a, b) => (b[1].seen || 0) - (a[1].seen || 0));
+  const cand = (await pickManagers(Object.entries(LIVE).filter(([, e]) => e.sleep && String(e.title || '').includes(want))
+    .map(([key, e]) => ({ key, cwd: e.cwd, seen: e.seen || e.sleep || 0 })))).map(c => [c.key]);
   for (const [key] of cand) {
     try { const r = await wakeSession(key); console.log('重開機後自動接回管理視窗', key, r.name); return; }
     catch (err) { console.log('管理視窗接不回來', key, err.message); }
@@ -2746,8 +2941,11 @@ function send(res, code, obj, headers = {}) {
   res.end(body);
 }
 async function body(req) {
-  let s = '';
-  for await (const c of req) { s += c; if (s.length > 200_000) throw new Error('太長'); }
+  // 以前一塊一塊轉成字再接（s += c），中文剛好被切在兩塊中間就變亂碼 → 先把位元組收齊，最後一次轉成字
+  const chunks = []; let n = 0;
+  for await (const c of req) { n += c.length; if (n > 800_000) throw new Error('太長'); chunks.push(c); } // 20 萬字 × 最多 4 位元組
+  const s = Buffer.concat(chunks).toString('utf8');
+  if (s.length > 200_000) throw new Error('太長');
   return s ? JSON.parse(s) : {};
 }
 // ---------- 自動壓縮設定（Claude） ----------
@@ -2791,6 +2989,22 @@ const compactSet = b => withCfgLock(async () => {
 const b_key = u => u.searchParams.get('key');
 const pendT = new Map();
 const KEYS = { '1': '1', '2': '2', '3': '3', esc: 'Escape', enter: 'Enter', up: 'Up', down: 'Down', tab: 'Tab', btab: 'BTab' };
+// 連點「允許」會多允許一件（第二下按到下一個權限，或變成下一句開頭多一個「1」）
+// → 網頁讀選項時一起拿「這一題的指紋」，按的時候帶回來；伺服器送鍵前重抓畫面比指紋，不一樣（換題了、已經沒在問）就不送。
+// 指紋＝最下面那組選項＋上面同一框裡的字（指令、檔名、問句），游標 ❯ 在哪不算；選項下面的狀態列也不算（會跳動）
+function askSig(scr) {
+  const lines = String(scr || '').replace(/\s+$/, '').split('\n').slice(-30);
+  if (!WAIT_RE.test(lines.slice(-16).join('\n'))) return '';
+  const opt = l => /^[\s│|]*[❯>›]?\s*\d[.)]\s+\S/.test(l);
+  let last = -1;
+  for (let i = lines.length - 1; i >= 0; i--) if (opt(lines[i]) || /^\s*[❯›]\s+\S/.test(lines[i])) { last = i; break; }
+  if (last < 0) last = lines.length - 1;
+  let first = last;
+  while (first > 0 && last - first < 14 && !/^\s*[╭┌]|^\s*[─━]{10,}/.test(lines[first - 1])) first--;
+  const body = lines.slice(first, last + 1).map(l => l.replace(/[❯›]/g, ' ').replace(/^(\s*[│|]?\s*)>(\s)/, '$1 $2').replace(/[│|╭╮╰╯┌┐└┘─━]/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  return body.length ? crypto.createHash('sha1').update(body.join('\n')).digest('hex').slice(0, 16) : '';
+}
+const KEYLOCK = new Map(), ANSWERED = new Map(); // 同一個對話的按鍵一個一個來；剛答過的那一題（指紋、時間）
 const CMDS = new Set(['/model opus', '/model sonnet', '/model haiku', '/model', '/compact', '/clear', '/usage', '/status', '/context', ...EFFORTS.map(e => '/effort ' + e),
   ...COMPACT_WINDOWS.map(w => '/autocompact ' + w)]); // 加 /effort 五級、/autocompact（壓縮時機）
 // 現在的權限模式：讀終端機最下面那行
@@ -2871,6 +3085,32 @@ async function usage() {
 
 // ---------- 排隊訊息 ----------
 const queue = new Map(); // key -> [{id, text, at}]
+// 排隊的字以前只放在記憶體，伺服器重開就不見；對話關掉時巡查也會直接丟掉，畫面還寫「已送出」
+// → 排隊的字存進 data/queue.json，重開後讀回來；對話關掉時留著，接回／叫醒開好後補送。
+// QDONE 記「排隊的字最後怎麼了」（送出 sent／收回 unqueued／丟掉 dropped），給網頁分辨：送出的才寫「已送出」，其他的把字還回輸入框
+const QUEUEF = path.join(DATA, 'queue.json');
+const QDONE = new Map(); // key -> [{ id, how, at }]
+{
+  const d = readJSON(QUEUEF, {});
+  for (const [k, arr] of Object.entries(d.q || {})) { const ok = Array.isArray(arr) ? arr.filter(m => m && m.id && typeof m.text === 'string') : []; if (ok.length) queue.set(k, ok); }
+  for (const [k, arr] of Object.entries(d.done || {})) if (Array.isArray(arr)) QDONE.set(k, arr);
+}
+function saveQueue() {
+  const now = Date.now(), done = {};
+  for (const [k, arr] of QDONE) { const keep = arr.filter(x => now - x.at < 10 * 60e3); if (keep.length) done[k] = keep; else QDONE.delete(k); }
+  try { writeJSONAtomic(QUEUEF, { q: Object.fromEntries([...queue].filter(([, a]) => a.length)), done }); } catch (e) { console.error('排隊的字存不進去', e.message); }
+}
+function qDone(key, id, how) {
+  if (!QDONE.has(key)) QDONE.set(key, []);
+  QDONE.get(key).push({ id, how, at: Date.now() });
+}
+function qPush(key, text) {
+  const m = { id: crypto.randomBytes(4).toString('hex'), text, at: Date.now() };
+  if (!queue.has(key)) queue.set(key, []);
+  queue.get(key).push(m);
+  saveQueue();
+  return m;
+}
 const CLOSING = new Map(); // key -> 按關閉的時間（清單標「關閉中」）
 const BUSY_RE = /esc to interrupt|Working \(/i;
 
@@ -3611,17 +3851,20 @@ function touchSchedule(key) {
 
 async function flushQueues() {
   for (const [key, arr] of queue) {
-    if (!arr.length) { queue.delete(key); continue; }
+    if (!arr.length) { queue.delete(key); saveQueue(); continue; }
     if (WAKING.has(key)) continue; // 叫醒中：開好了才送
     const s = await findSession(key).catch(() => null);
-    if (!s?.t) { if (s && !s.j) queue.delete(key); continue; }
+    // 對話關掉了（或重開機後還睡著）：字留著，接回／叫醒開好再送（以前這裡直接丟掉）
+    if (!s?.t) continue;
     if (launching(s.t)) continue; // 開新對話的第一句還沒送完
     await skipCodexUpdate(s.t);
     const scr = await capture(s.t, 14);
     const busyBlocks = s.codex || s.gemini || s.schedule; // Claude 忙的時候也能插話（12/9），只要不是停在選單
     if ((busyBlocks && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr)) || (s.schedule ? scheduledWait(scr) : WAIT_RE.test(scr))) continue;
     const m = arr.shift();
-    await paste(s.t, m.text).catch(e => console.error('排隊送出失敗', e.message));
+    try { await paste(s.t, m.text); qDone(key, m.id, 'sent'); }
+    catch (e) { arr.unshift(m); console.error('排隊送出失敗', e.message); } // 沒送進去：放回最前面，下一輪再送
+    saveQueue();
   }
 }
 
@@ -3697,8 +3940,7 @@ async function checkSpawns() {
     else {
       const txt = (await fsp.readFile(out, 'utf8')).trim();
       const msg = `（你這邊分出去做的〈${j.task.slice(0, 40)}〉做完了，下面是它交回來的結論。看完用一兩句跟${CFG.delegation?.userLabel || '使用者'}講重點，再接著原本的事。）\n\n${txt.slice(0, 3000)}${txt.length > 3000 ? '\n…（太長截斷）' : ''}\n\n全文：${out}`;
-      if (!queue.has(j.parent)) queue.set(j.parent, []);
-      queue.get(j.parent).push({ id: crypto.randomBytes(4).toString('hex'), text: msg, at: Date.now() });
+      qPush(j.parent, msg);
       j.state = '已排進原本那個對話';
       console.log('分出去做 結論送回', j.parent, n);
     }
@@ -4331,10 +4573,16 @@ http.createServer(async (req, res) => {
       const name = String(u.searchParams.get('name') || 'file').replace(/[\/\\:\0]/g, '_').slice(-80);
       const dir = UPLOADS;
       await fsp.mkdir(dir, { recursive: true });
-      const dest = path.join(dir, `${stamp()}-${name}`);
       const chunks = []; let n = 0;
       for await (const c of req) { n += c.length; if (n > 30e6) return send(res, 413, { error: '檔案太大（上限 30MB）' }); chunks.push(c); }
-      await fsp.writeFile(dest, Buffer.concat(chunks));
+      // 檔名只到秒，同一秒傳兩個同名檔，後一個蓋掉前一個 → 已經有就在時間後面加 -2、-3…，不蓋掉
+      const buf = Buffer.concat(chunks), st = stamp();
+      let dest;
+      for (let i = 1; ; i++) {
+        dest = path.join(dir, `${st}${i > 1 ? '-' + i : ''}-${name}`);
+        try { await fsp.writeFile(dest, buf, { flag: 'wx' }); break; }
+        catch (e) { if (e.code !== 'EEXIST' || i > 999) throw e; }
+      }
       return send(res, 200, { path: dest });
     }
     if (u.pathname === '/api/old') {
@@ -4399,7 +4647,17 @@ http.createServer(async (req, res) => {
       if (LIVE[b.key]?.sleep) { try { return send(res, 200, await wakeSession(b.key, '', String(b.acct || ''))); } catch (e) { return send(res, 400, { error: e.message }); } }
       const [source, sid] = String(b.key).split(':');
       if (!sessionId.test(sid || '')) return send(res, 400, { error: '對話代號不對' });
-      const row = (await oldSessions(new Set())).find(x => x.key === b.key);
+      let row = (await oldSessions(new Set())).find(x => x.key === b.key);
+      // 幾個帳號共用對話存檔時，舊對話清單只列第一個帳號；
+      // 第二、第三個帳號開的對話 /exit 後按「接回」送來的是那個帳號的代號 → 清單對不到，一直說「清單過期」。
+      // 對不到時直接用那個帳號找存檔（共用的也找得到），照存檔裡的資料夾接回；帳號照網頁送來的（＝原本開它的那個）
+      if (!row && ACCTS[source] && ACCOUNTS[source]?.provider === 'claude') {
+        const f = await transcriptPath(source, sid);
+        let cwd = '';
+        if (f) try { cwd = jsonStr(await readTail(f, 1024 * 1024), 'cwd', false) || ''; } catch { }
+        if (!cwd) cwd = LIVE[b.key]?.cwd || '';
+        if (f && cwd) row = { key: b.key, kind: 'claude', cwd };
+      }
       if (!row) return send(res, 400, { error: '清單過期了，重新整理再按一次' });
       const targets = row.kind === 'claude' ? await claudeResumeTargets(source, sid, row.cwd) : row.resumeAccounts;
       const acct = b.acct || targets[0];
@@ -4409,6 +4667,8 @@ http.createServer(async (req, res) => {
       const result = await newTask(acct, '', '', { cwd: row.cwd, args, label: '重開對話' });
       if (kind === 'gemini') resumedGemini.set(result.name, sid);
       if (kind === 'codex') resumedCodex.set(result.name, sid);
+      // 關掉前排隊沒送出的字（這個對話、或同一段對話用別的帳號代號排的）跟著接回：開好後自動補送
+      for (const k of new Set([b.key, ...queue.keys()])) if (k.split(':')[1] === sid && (queue.get(k) || []).length) WAKING.set(k, { name: result.name, at: Date.now() });
       return send(res, 200, result);
     }
     if (u.pathname === '/api/links') {
@@ -4486,7 +4746,7 @@ http.createServer(async (req, res) => {
       const arr = queue.get(b.key) || [];
       const i = arr.findIndex(m => m.id === b.id);
       if (i < 0) return send(res, 400, { error: '已經送出去了，收不回來' });
-      arr.splice(i, 1);
+      arr.splice(i, 1); qDone(b.key, b.id, 'unqueued'); saveQueue();
       return send(res, 200, { ok: true });
     }
     // 12/9：設定改了（例如電腦控制剛打開）要重開才吃得到。只給本機用：閒著的終端機對話先離開，再在同一個資料夾接著同一段對話。
@@ -4559,7 +4819,7 @@ http.createServer(async (req, res) => {
       while (all.filter(x => x.r === 'me' || x.r === 'ai').length < 60 && bytes < fsz && bytes < 48 * 1024 * 1024) { bytes *= 4; all = await rd(file, bytes); }
       const files = s.codex ? [...(all.files || [])].slice(-50) : s.gemini ? [] : await changedFiles(file);
       const lk = CHAINS.links[b_key(u)];
-      const items = all.slice(-150).map(({ mid, ...x }) => lk && isSwitchPrompt(x, lk) ? { ...x, sw: 1 } : x);
+      const items = withResumeNotes(b_key(u), all.slice(-150).map(({ mid, ...x }) => lk && isSwitchPrompt(x, lk) ? { ...x, sw: 1 } : x));
       if (s.gemini && s.t) { const qt = gQuota(await capture(s.t, 40)); if (qt && items.length && items[items.length - 1].r === 'me') items.push({ r: 'ai', t: '⚠ ' + qt, ts: new Date().toISOString(), err: 'quota' }); }
       // 12/15 Codex：存檔沒記到錯誤、畫面上有「■ …」（額度用完等）→ 一樣放進對話、紅字
       if (s.codex && s.t && items.length && items[items.length - 1].r === 'me') { const sc = await capture(s.t, 40), et = BUSY_RE.test(sc) ? '' : codexScreenErr(sc); if (et) items.push({ r: 'ai', t: et, ts: new Date().toISOString(), err: /額度/.test(et) ? 'quota' : 'error' }); }
@@ -4567,6 +4827,10 @@ http.createServer(async (req, res) => {
       let scr = '';
       if (s.t) { scr = await capture(s.t, s.schedule ? 18 : 14); wait = s.schedule ? scheduledWait(scr) : WAIT_RE.test(scr); }
       const status = s.gemini ? (s.t ? (GEM_BUSY.test(scr) ? 'busy' : 'idle') : 'gone') : s.codex ? (s.t ? (BUSY_RE.test(scr) ? 'busy' : 'idle') : 'gone') : (s.j?.status || 'gone');
+      // 建議下一句：只有 Claude、在終端機裡、沒在跑、沒在問人、沒有排隊時才讀（Codex、Gemini 沒有這種建議）
+      let suggest = '';
+      if (s.t && !s.codex && !s.gemini && status !== 'busy' && !wait && !BUSY_RE.test(scr) && !(queue.get(b_key(u)) || []).length)
+        try { suggest = promptSuggestion((await tm(s.t, ['capture-pane', '-p', '-e', '-t', s.t.pane])).stdout); } catch { }
       const handoffTargets = [];
       if (!s.t && s.j?.entrypoint === 'claude-desktop' && usableDir(s.j.cwd)) {
         const targets = Object.values(ACCOUNTS).filter(a => fromDesktopFor(a));
@@ -4576,7 +4840,7 @@ http.createServer(async (req, res) => {
       const model = (s.codex || s.gemini) ? '' : await lastModel(file);
       const effort = (s.codex || s.gemini) ? '' : await lastEffort(file);
       const zz = !s.t && LIVE[b_key(u)]?.sleep; // 睡著的：可以打字（送出會叫醒）
-      return send(res, 200, { items, files, handoffTargets, model, modelName: modelLabel(model), effort, queue: (queue.get(b_key(u)) || []).map(({ id, text }) => ({ id, text })), pins: msgPinsOf(b_key(u)), alive: !!s.j || !!(s.schedule && s.t), canType: !!s.t || !!zz, wait, status: zz ? 'sleep' : status, mode: s.t ? modeOf(scr) : '', title: s.schedule ? '' : s.j?.name || '', prev: lk?.prev || '' });
+      return send(res, 200, { items, files, handoffTargets, model, modelName: modelLabel(model), effort, queue: (queue.get(b_key(u)) || []).map(({ id, text }) => ({ id, text })), qdone: (QDONE.get(b_key(u)) || []).map(({ id, how }) => ({ id, how })), pins: msgPinsOf(b_key(u)), alive: !!s.j || !!(s.schedule && s.t), canType: !!s.t || !!zz, wait, status: zz ? 'sleep' : status, mode: s.t ? modeOf(scr) : '', title: s.schedule ? '' : s.j?.name || '', prev: lk?.prev || '', suggest });
     }
     // CLI 分頁換成真終端機
     // 畫面：一直把 tmux 現在的畫面（含顏色、游標位置）推給網頁；按鍵：網頁每按一個鍵就原封不動送進 tmux
@@ -4631,7 +4895,8 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/screen') {
       const s = await findSession(u.searchParams.get('key'));
       if (!s?.t) return send(res, 400, { error: '這個對話不在終端機裡' });
-      return send(res, 200, { text: await capture(s.t, 300) });
+      const text = await capture(s.t, 300);
+      return send(res, 200, { text, ask: askSig(text) });
     }
     // 對話裡程式碼區塊的「執行」：直接在電腦上跑（不經過對話），回傳輸出
     if (u.pathname === '/api/run' && req.method === 'POST') {
@@ -4683,8 +4948,23 @@ http.createServer(async (req, res) => {
       const s = await findSession(b.key);
       if (!s?.t || !KEYS[b.k]) return send(res, 400, { error: '不能按' });
       touchSchedule(b.key);
-      await tm(s.t, ['send-keys', '-t', s.t.pane, KEYS[b.k]]);
-      return send(res, 200, { ok: true });
+      if (typeof b.ask !== 'string' || !b.ask) { await tm(s.t, ['send-keys', '-t', s.t.pane, KEYS[b.k]]); return send(res, 200, { ok: true }); }
+      // 帶了指紋（回答它在問的那一題）：同一個對話一次只處理一下，比過指紋才送
+      const k = String(b.key), prev = KEYLOCK.get(k) || Promise.resolve();
+      const job = prev.then(async () => {
+        const last = ANSWERED.get(k);
+        if (last && last.sig === b.ask && Date.now() - last.at < 4000) return { code: 409, error: '剛剛已經回答過這一題了，等畫面更新再按' };
+        const now = askSig(await capture(s.t, 300));
+        if (!now) return { code: 409, error: '它已經沒在問了' };
+        if (now !== b.ask) return { code: 409, error: '它問的已經換成別的了，先看清楚再按' };
+        await tm(s.t, ['send-keys', '-t', s.t.pane, KEYS[b.k]]);
+        if (/^\d$/.test(b.k) || b.k === 'enter') ANSWERED.set(k, { sig: b.ask, at: Date.now() });
+        return { code: 200 };
+      });
+      const tail = job.catch(() => {});
+      KEYLOCK.set(k, tail);
+      const r = await job.finally(() => { if (KEYLOCK.get(k) === tail) KEYLOCK.delete(k); });
+      return r.code === 200 ? send(res, 200, { ok: true }) : send(res, r.code, { error: r.error, changed: true });
     }
     if (u.pathname === '/api/chain') return send(res, 200, { segs: await chainSegs(String(u.searchParams.get('key') || '')) });
     if (u.pathname === '/api/switch/preview') return send(res, 200, await switchPreview(u.searchParams.get('key'), String(u.searchParams.get('to') || '')));
@@ -4717,12 +4997,17 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/new' && req.method === 'POST') {
       const b = await body(req);
       const acct = String(b.acct || '') || defaultAccount(), section = String(b.section || '');
-      // 連按防重複：同帳號、同資料夾，還在開或剛開完 10 秒內再送，回同一個結果，不再開第二個
-      const dupKey = acct + '\n' + section, prev = newInflight.get(dupKey);
-      if (prev && (!prev.done || Date.now() - prev.done < 10000)) return send(res, 200, { ...(await prev.p), dup: true });
-      const job = { p: newTask(acct, section, String(b.text || '').trim()), done: 0 };
+      // 連按防重複：同帳號、同資料夾、同一句，還在開或剛開完 10 秒內再送，回同一個結果，不再開第二個
+      // 以前不看字，10 秒內開第二件不同的事會直接帶回第一件、第二件的字不見 → 字不同就另開
+      // 上一次已經開失敗了（開不起來）就不算重複，馬上可以重開
+      const text = String(b.text || '').trim();
+      for (const [k, j] of newInflight) if (j.done && Date.now() - j.done > 60e3) newInflight.delete(k); // 字放進代號後會越積越多，舊的清掉
+      const dupKey = acct + '\n' + section + '\n' + text, prev = newInflight.get(dupKey);
+      const prevFailed = prev?.r?.name && /開不起來|沒好|失敗/.test(pending.get(prev.r.name)?.state || '');
+      if (prev && !prevFailed && (!prev.done || Date.now() - prev.done < 10000)) return send(res, 200, { ...(await prev.p), dup: true });
+      const job = { p: newTask(acct, section, text), done: 0, r: null };
       newInflight.set(dupKey, job);
-      job.p.then(() => { job.done = Date.now(); }, () => { if (newInflight.get(dupKey) === job) newInflight.delete(dupKey); });
+      job.p.then(r => { job.r = r; job.done = Date.now(); }, () => { if (newInflight.get(dupKey) === job) newInflight.delete(dupKey); });
       return send(res, 200, await job.p);
     }
     send(res, 404, { error: 'not found' });

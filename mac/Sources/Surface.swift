@@ -18,9 +18,11 @@ struct IslandScene: Equatable {
 
 // 展開後的按鈕。index 指 board.items 第幾個。
 enum IslandControl: Equatable {
-    case allow, deny, open(Int), stop(Int), row(Int), dismiss
+    case allow, deny, open(Int), stop(Int), row(Int), dismiss, prev, next
     var label: String {
         switch self {
+        case .prev: "‹"
+        case .next: "›"
         case .allow: "允許"
         case .deny: "拒絕"
         case .open: "打開對話"
@@ -81,13 +83,21 @@ enum Surface {
     // ── 收合：左耳頭像＋短名字，右耳顏色標籤 ──
     static func earWidth(_ s: IslandScene) -> CGFloat {
         guard let item = s.board.primary else { return Island.wing }
-        let name = min(max(textWidth(IslandName.short(item.avatar.title), 12, bold: true), 24), 84)
+        // 能左右切的時候：寬度不看現在這一個的名字和標籤長短，
+        // 一律用最寬的算，膠囊和展開面板就不會一切換就變寬變窄，‹ › 停在同一個地方。
+        let fixed = s.board.canStep
+        let name = fixed ? 84 : min(max(textWidth(IslandName.short(item.avatar.title), 12, bold: true), 24), 84)
         let left = 8 + 20 + 6 + name + 10
-        let more = s.board.remaining > 0 ? 4 + textWidth("+\(s.board.remaining)", 11, bold: true) : 0
-        let right = 10 + 8 + 6 + textWidth(s.board.mode.tag, 12, bold: true) + more + 10
+        let moreText = fixed ? "\(s.board.queue.count)/\(s.board.queue.count)" : Surface.more(s.board)
+        let more = moreText.isEmpty ? 0 : 4 + textWidth(moreText, 11, bold: true)
+        let tag = fixed ? IslandMode.allCases.map { textWidth($0.tag, 12, bold: true) }.max() ?? 0 : textWidth(s.board.mode.tag, 12, bold: true)
+        let right = 10 + 8 + 6 + tag + more + 10
         return max(Island.wing, left, right).rounded(.up)
     }
     static func compactWidth(_ s: IslandScene) -> CGFloat { s.notch + earWidth(s) * 2 }
+    // 右耳標籤後面的小字：能左右切就寫「2/8」，不然照舊「+N」。
+    static func more(_ b: IslandBoard) -> String { b.position ?? (b.remaining > 0 ? "+\(b.remaining)" : "") }
+    static let arrowSize: CGFloat = 28
 
     // ── 展開：每一塊的位置（左上角原點） ──
     struct Layout {
@@ -112,6 +122,12 @@ enum Surface {
         var L = Layout(width: W, height: 0)
         var y = s.bar + 10
         L.header = y
+        // 能切的時候，標題列右邊放 ‹ ›（不在跑的那種）。
+        if s.board.canStep, s.board.mode != .working {
+            let a = arrowSize, top = y + 3
+            L.controls.append((.prev, CGRect(x: W - pad - a * 2 - 8, y: top, width: a, height: a)))
+            L.controls.append((.next, CGRect(x: W - pad - a, y: top, width: a, height: a)))
+        }
         y += 42
         let white = CGColor(gray: 0.98, alpha: 1), muted = CGColor(gray: 0.72, alpha: 1)
         func buttons(_ list: [IslandControl]) {
@@ -147,7 +163,8 @@ enum Surface {
             let canAllow = s.approvalLoaded && s.approval?.allowKey != nil && item?.canType == true
             if !canAllow {
                 let text = !s.approvalLoaded ? "讀取 CLI 在問什麼…" : s.approval == nil ? "讀不到它在問什麼，打開對話看清楚再決定。"
-                    : "內容沒有完整顯示，打開對話看清楚再決定。"
+                    : s.approval?.blockedChoice.map { "第一項是「\($0)」，不是單純允許。" }
+                    ?? "內容沒有完整顯示，打開對話看清楚再決定。"
                 L.note = (y, text); y += 22
             }
             y += 4
@@ -293,7 +310,7 @@ enum Surface {
                     avatar(item.avatar,left+8,s.bar/2-10,20,nil,badge:IslandName.badge(item.avatar.title))
                     text(IslandName.short(item.avatar.title),left+34,s.bar/2,ear-34-8,12,ink,bold:true)
                     box(right+10,s.bar/2-4,8,8,4,tag)
-                    let more = s.board.remaining > 0 ? "+\(s.board.remaining)" : ""
+                    let more = Surface.more(s.board)
                     let tw = Surface.textWidth(mode.tag,12,bold:true)
                     text(mode.tag,right+24,s.bar/2,tw+2,12,tag,bold:true)
                     if !more.isEmpty { text(more,right+24+tw+4,s.bar/2,ear-24-tw-4,11,muted,bold:true) }
@@ -312,12 +329,14 @@ enum Surface {
                 text("\(n) 個對話在跑",x0,L.header+10,cw,14,ink,bold:true)
                 text("點一列打開，按「停止」叫它停下",x0,L.header+28,cw,12,muted)
             } else if let item = s.board.primary {
+                let tw = cw - 40 - (s.board.canStep ? Surface.arrowSize * 2 + 16 : 0)
                 avatar(item.avatar,x0,L.header+2,30,nil,badge:IslandName.badge(item.avatar.title))
-                text(item.avatar.title,x0+40,L.header+10,cw-40,14,ink,bold:true)
+                text(item.avatar.title,x0+40,L.header+10,tw,14,ink,bold:true)
                 let st = mode.status
                 let sw = Surface.textWidth(st,12,bold:true)
                 text(st,x0+40,L.header+28,sw+2,12,tag,bold:true)
-                if s.board.remaining > 0 { text("　還有 \(s.board.remaining) 件",x0+40+sw,L.header+28,cw-40-sw,12,muted) }
+                if s.board.canStep { text("　第 \(s.board.index + 1) 個／共 \(s.board.queue.count) 個",x0+40+sw,L.header+28,tw-sw,12,muted) }
+                else if s.board.remaining > 0 { text("　還有 \(s.board.remaining) 件",x0+40+sw,L.header+28,tw-sw,12,muted) }
             }
             for b in L.body {
                 for (i,l) in b.lines.enumerated() { put(l,b.x,b.y+b.lineH*CGFloat(i)+b.lineH/2,13) }
@@ -349,6 +368,11 @@ enum Surface {
                 if case .row = ctl { continue }
                 let hovered = hover == i
                 let primary = ctl == .allow
+                if ctl == .prev || ctl == .next {
+                    box(r.minX,r.minY,r.width,r.height,r.height/2,tint(ink,hovered ? 0.24 : 0.12))
+                    text(ctl.label,r.minX,r.midY-1,r.width,17,ink,bold:true,center:true)
+                    continue
+                }
                 let fill: CGColor = primary ? Surface.cg(.yellow) : ctl.isStop ? tint(red,hovered ? 0.55 : 0.38) : tint(ink,hovered ? 0.24 : 0.14)
                 box(r.minX,r.minY,r.width,r.height,9,fill)
                 text(ctl.label,r.minX,r.midY,r.width,13,primary ? CGColor(gray:0.08,alpha:1) : ink,bold:true,center:true)

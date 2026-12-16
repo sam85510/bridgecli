@@ -28,6 +28,7 @@ export function defaultState() {
     switchPreview: null, // 換家預覽（沒設就回「權限和工具都一樣」）
     // 對話延續：每個對話自己的訊息（沒設就用 items）、前一段是誰、/api/chain 回的前面幾段、收進接續那列的、換家時要做什麼
     itemsBy: {}, prevOf: {}, chains: {}, folded: [], onSwitch: null,
+    msgsBy: {}, onResume: null, // 關掉的對話接回：某對話的 /api/msgs 改哪些欄位、按接回時回什麼
   };
 }
 
@@ -56,9 +57,12 @@ export async function startFakeApi(state = defaultState()) {
       case '/api/list': return json({ list: state.list, folded: state.folded || [], pending: state.pending || [], notes: state.notes || [], lpins: (state.lpins?.all || []).map(p => ({ ...p, scope: 'all' })), now: Date.now(), order: ['ws'] });
       case '/api/chain': return json({ segs: (state.chains || {})[u.searchParams.get('key')] || [] });
       case '/api/switch': return json(state.onSwitch ? state.onSwitch(body, state) : { name: 'sw-1' });
-      case '/api/msgs': return json({ prev: (state.prevOf || {})[u.searchParams.get('key')] || '', items: (state.itemsBy || {})[u.searchParams.get('key')] || state.items, files: [], handoffTargets: [], queue: state.queue, pins: state.pins[u.searchParams.get('key')] || [], alive: true, canType: true, wait: false, status: state.status, mode: '', title: '', model: state.model, modelName: state.modelName, effort: state.effort });
-      case '/api/screen': return json({ text: 'ready\n> ' });
-      case '/api/send': return json(state.onSend ? state.onSend(body, state) : { ok: true });
+      case '/api/msgs': return json({ prev: (state.prevOf || {})[u.searchParams.get('key')] || '', items: (state.itemsBy || {})[u.searchParams.get('key')] || state.items, files: [], handoffTargets: [], queue: state.queue, pins: state.pins[u.searchParams.get('key')] || [], alive: true, canType: true, wait: false, status: state.status, mode: '', title: '', model: state.model, modelName: state.modelName, effort: state.effort, ...((state.msgsBy || {})[u.searchParams.get('key')] || {}) }); // msgsBy：某個對話改回傳的欄位（例 alive:false 模擬已經關了）
+      case '/api/screen': return json(state.screen || { text: 'ready\n> ' }); // state.screen：{ text, ask }（權限選單和它的指紋）
+      case '/api/key': { const r = state.onKey ? state.onKey(body, state) : { ok: true }; return json(r, r?.code || (r?.error ? 400 : 200)); } // 按鍵回什麼（例 409 題目換了）
+      case '/api/new': { const r = state.onNew ? state.onNew(body, state) : { name: 'new-1' }; return json(r, r?.error ? 400 : 200); } // 開新對話回什麼
+      case '/api/send': { const r = state.onSend ? state.onSend(body, state) : { ok: true }; return json(r, r?.error ? 400 : 200); } // 回 error 就當 400（模擬「不能從這裡打字」）
+      case '/api/resume': { const r = state.onResume ? state.onResume(body, state) : { name: 'resume-1' }; return json(r, r?.error ? 400 : 200); }
       case '/api/msgpins': {
         const k = body?.key, l = (state.pins[k] || []).filter(p => p.id !== body.id);
         if (body?.on) l.push({ id: body.id, r: body.r, t: body.t, ts: body.ts, at: Date.now() });
@@ -86,7 +90,7 @@ export async function startFakeApi(state = defaultState()) {
       case '/api/clis': return json({ list: [], role: null });
       case '/api/usage': return json({ usage: state.usage || [] });
       case '/api/sections': return json({ sections: ['ws'] });
-      case '/api/cmds': return json({ official: [], mine: [] });
+      case '/api/cmds': return json(state.cmds || { official: [], mine: [] }); // state.cmds：指令清單（測斜線清單）
       case '/api/stt': state.sttCount++; return json({ text: '段' + state.sttCount });
       case '/api/file': {
         const p = u.searchParams.get('p'), f = state.files[p];

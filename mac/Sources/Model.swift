@@ -114,7 +114,8 @@ enum Island {
         return CGRect(x: x, y: s.frame.maxY - size.height, width: w, height: size.height)
     }
     // 選單列圖示旁的數字：0 不顯示。
-    static func menuTitle(_ count: Int) -> String { count > 0 ? " \(count)" : "" }
+    // 膠囊正在顯示時不重複秀數字；沒有瀏海、或膠囊關掉時才靠選單列的數字。
+    static func menuTitle(_ count: Int, pillShown: Bool = false) -> String { count > 0 && !pillShown ? " \(count)" : "" }
 }
 
 struct Avatar: Equatable {

@@ -63,7 +63,9 @@ enum IslandName {
         let task = title.split(whereSeparator: { $0 == "｜" || $0 == "|" }).first.map(String.init) ?? title
         var words = task.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         // 開頭的「符號＋號碼」（★2、△3、🔧5）拿掉；整個都是符號就保留原字。
-        if words.count > 1, let first = words.first, !first.contains(where: { $0.isLetter }) || first.unicodeScalars.first?.properties.isEmojiPresentation == true {
+        // 只認「符號開頭、後面只接號碼」那種；開頭本來就是數字（911、12/25、3 個）要留著。
+        if words.count > 1, let first = words.first,
+           first.range(of: #"^[^\p{L}\p{N}]+[0-9]*$"#, options: .regularExpression) != nil {
             words.removeFirst()
         }
         let s = words.joined(separator: " ").trimmingCharacters(in: .whitespaces)
@@ -80,9 +82,31 @@ struct IslandBoard: Equatable {
     var mode: IslandMode
     var items: [IslandItem]
     var total: Int
+    // 膠囊左右切換，一次看一個。queue＝可以切的那一排（在跑的不算，照急的排）；index＝現在看第幾個。
+    var queue: [IslandItem] = []
+    var index = 0
     var remaining: Int { max(0, total - items.count) }
     var primary: IslandItem? { items.first }
+    var canStep: Bool { queue.count > 1 }
+    // 膠囊右耳、展開標題用的「2/8」
+    var position: String? { canStep ? "\(index + 1)/\(queue.count)" : nil }
     static let idle = IslandBoard(mode: .idle, items: [], total: 0)
+
+    // 改看 queue 裡的某一個（找不到就照舊看最急的）。
+    func focused(on pick: Avatar.Destination?) -> IslandBoard {
+        guard canStep, let pick, let i = queue.firstIndex(where: { $0.avatar.destination == pick }) else { return self }
+        var b = self
+        b.index = i
+        b.mode = queue[i].mode
+        b.items = [queue[i]]
+        return b
+    }
+    // 往左（-1）往右（+1）切，頭尾接起來。回傳切過去那一個是誰。
+    func step(_ delta: Int) -> Avatar.Destination? {
+        guard canStep else { return nil }
+        let n = queue.count
+        return queue[((index + delta) % n + n) % n].avatar.destination
+    }
     static let workingLimit = 3
 
     // replied：剛做完、還沒看的對話代號；dismissed：按過「知道了」的錯誤。
@@ -120,7 +144,10 @@ struct IslandBoard: Equatable {
         guard let top = all.map(\.0.mode).min() else { return .idle }
         let same = all.filter { $0.0.mode == top }.sorted { $0.1 > $1.1 }.map(\.0)
         let shown = top == .working ? Array(same.prefix(workingLimit)) : [same[0]]
-        return IslandBoard(mode: top, items: shown, total: all.count)
+        // 可以切的：在跑以外的，照急的排、同一級新的在前（跟上面挑最急那個同一套，第一個就是 shown[0]）。
+        let queue = top == .working ? [] : all.filter { $0.0.mode != .working }
+            .sorted { $0.0.mode != $1.0.mode ? $0.0.mode < $1.0.mode : $0.1 > $1.1 }.map(\.0)
+        return IslandBoard(mode: top, items: shown, total: all.count, queue: queue, index: 0)
     }
     // 選單列數字照舊：等你的（等允許＋在問你）。
     static func waitingCount(_ inbox: Inbox) -> Int { inbox.summary.count }
@@ -151,11 +178,22 @@ struct ApprovalPrompt: Equatable {
     var truncated = false
     static let maxDetail = 6
 
-    // 第一個選項是 Yes／Allow 才按 1；其他一律不給允許。
+    // 第一個選項是「只答應這一次」的 Yes／Allow 才按 1。
+    // 「Yes, and auto-accept edits」「Yes, and don't ask again」「Allow always」這種會變成以後都不問，一律不給允許。
+    static let plainYes: Set<String> = ["yes", "allow", "allow once", "yes, allow once", "yes, proceed", "proceed", "approve", "approve once"]
+    static func isPlainYes(_ label: String) -> Bool {
+        let l = label.replacingOccurrences(of: #"\s*\((y|enter|return|↵)\)\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: ".。")).lowercased()
+        return plainYes.contains(l)
+    }
     var allowKey: String? {
-        guard !truncated, let first = options.first, first.digit == "1",
-              first.label.range(of: #"^(yes|allow)\b"#, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
+        guard !truncated, let first = options.first, first.digit == "1", Self.isPlainYes(first.label) else { return nil }
         return "1"
+    }
+    // 看得完整、但第一項不是單純 Yes：把那一項的字給膠囊寫出來。
+    var blockedChoice: String? {
+        guard !truncated, let first = options.first, allowKey == nil else { return nil }
+        return first.label
     }
     // 拒絕：有「No」那一項（1～3）就按它的數字，沒有就按 Esc（CLI 寫的 esc to cancel）。
     var denyKey: String {
@@ -186,7 +224,7 @@ struct ApprovalPrompt: Equatable {
             s.replacingOccurrences(of: #"[│┃╭╮╰╯]"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
         }
         // 最後一段選項（從下面往上找）
-        let optionRE = try! NSRegularExpression(pattern: #"^[\s│|]*[❯›>]?\s*(\d)[.)]\s+(.+?)\s*[│|]?\s*$"#)
+        let optionRE = try! NSRegularExpression(pattern: #"^[\s│|]*[❯›>●]?\s*(\d)[.)]\s+(.+?)\s*[│|]?\s*$"#)
         func option(_ s: String) -> ApprovalPrompt.Option? {
             let ns = s as NSString
             guard let m = optionRE.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
@@ -381,5 +419,32 @@ struct IslandClient {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
             return msg ?? "伺服器回 \(code)"
         } catch { return "連不到 BridgeCLI 伺服器" }
+    }
+}
+
+// 在膠囊上用觸控板左右滑、或滾輪：累積到一格就切一個，一次手勢只切一次（不會一滑跳好幾個）。
+struct SwipeStepper {
+    static let threshold: CGFloat = 24      // 觸控板（精確捲動）要滑多少點
+    static let cooldown: TimeInterval = 0.35  // 滾輪一格一格：隔這麼久才再切
+    private var sum: CGFloat = 0
+    private var fired = false
+    private var last: TimeInterval = -1
+    // dx、dy：系統給的捲動量；precise：觸控板；ended：手勢結束（手指離開）。回傳 -1、0、+1。
+    mutating func feed(dx: CGFloat, dy: CGFloat, precise: Bool, ended: Bool, now: TimeInterval) -> Int {
+        defer { if ended { sum = 0; fired = false } }
+        let d = abs(dx) >= abs(dy) ? dx : dy
+        guard d != 0 else { return 0 }
+        if !precise {
+            guard now - last >= Self.cooldown else { return 0 }
+            last = now
+            return d < 0 ? 1 : -1
+        }
+        guard !fired else { return 0 }
+        sum += d
+        guard abs(sum) >= Self.threshold else { return 0 }
+        fired = true
+        let r = sum < 0 ? 1 : -1
+        sum = 0
+        return r
     }
 }

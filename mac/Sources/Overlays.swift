@@ -20,7 +20,10 @@ final class Overlays {
     private(set) var pills: [Int: IslandPanel] = [:]
     var pill: IslandPanel? { pills.keys.min().flatMap { pills[$0] } }
     private(set) var count = 0
-    private(set) var board = IslandBoard.idle
+    // 伺服器給的整排；pick＝使用者用左右切到哪一個（nil＝看最急的）。board＝現在畫出來的那一個。
+    private(set) var source = IslandBoard.idle
+    private(set) var pick: Avatar.Destination?
+    var board: IslandBoard { source.focused(on: pick) }
     private var waitingBoard: IslandBoard?   // 打字時先不換內容，打完再換
     private(set) var hover = HoverMachine()
     private var hoverTimer: DispatchWorkItem?
@@ -39,7 +42,9 @@ final class Overlays {
     var replied: ((String) -> Void)?       // 送出回覆或打開：這則算看過了
     var refresh: (() -> Void)?             // 按了之後叫 App 早一點重讀清單
     // 等你數變了就通知（選單列圖示的數字用）。
-    var counted: ((Int) -> Void)?
+    var counted: ((Int, Bool) -> Void)?
+    private var reportedPill: Bool?
+    var pillShown: Bool { !pills.isEmpty }
     var screens: () -> [ScreenGeometry] = { NSScreen.screens.map(ScreenGeometry.init) }
     var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     // 設定頁的三個開關。改了馬上重畫，不用重開 App。
@@ -51,11 +56,14 @@ final class Overlays {
     }
 
     func update(board next: IslandBoard, count: Int) {
-        if self.count != count { self.count = count; counted?(count) }
+        if self.count != count { self.count = count; reportedPill = pillShown; counted?(count, pillShown) }
         if editing { waitingBoard = next; return }
-        guard next != board else { if expandedScreen != nil { loadDetail(force: true) }; return }
-        let keyChanged = next.primary?.key != board.primary?.key || next.mode != board.mode
-        board = next
+        guard next != source else { if expandedScreen != nil { loadDetail(force: true) }; return }
+        let before = board
+        source = next
+        // 切到的那一個不在了（處理完、關掉）：回到最急的。
+        if let p = pick, board.primary?.avatar.destination != p { pick = nil }
+        let keyChanged = board.primary?.key != before.primary?.key || board.mode != before.mode
         if keyChanged { notice = nil }
         if board.mode == .idle { hover.collapse(); expandedScreen = nil }
         drawPills()
@@ -145,11 +153,13 @@ final class Overlays {
             let f = Island.frame(on: all[i], size: Surface.island(s).size)
             panel.apply(s, frame: f, reduceMotion: reduceMotion())
         }
+        if reportedPill != pillShown { reportedPill = pillShown; counted?(count, pillShown) }
     }
     private func makePanel(_ i: Int) -> IslandPanel {
         let p = IslandPanel()
         p.onPointer = { [weak self] inside in self?.pointer(inside, screen: i) }
         p.onControl = { [weak self] c in self?.perform(c) }
+        p.onStep = { [weak self] d in self?.step(d) }
         p.onSubmit = { [weak self] text in self?.submit(text) }
         p.onCancel = { [weak self] in self?.collapseNow() }
         p.onKey = { [weak self, weak p] key in
@@ -185,7 +195,7 @@ final class Overlays {
             p.orderFrontRegardless()
         }
         if case .activate(let pid) = back { NSRunningApplication(processIdentifier: pid)?.activate() }
-        if let b = waitingBoard { waitingBoard = nil; board = b; if board.mode == .idle { expandedScreen = nil; hover.collapse() } }
+        if let b = waitingBoard { waitingBoard = nil; source = b; if let p = pick, board.primary?.avatar.destination != p { pick = nil }; if board.mode == .idle { expandedScreen = nil; hover.collapse() } }
     }
 
     // ── 按鈕 ──
@@ -193,9 +203,19 @@ final class Overlays {
         notice = (text, ProcessInfo.processInfo.systemUptime)
         drawPills()
     }
+    // 左右切換（箭頭、觸控板左右滑、滾輪）。打字時不切，免得回覆送錯對話。
+    func step(_ delta: Int) {
+        guard !editing, delta != 0, let dest = board.step(delta) else { return }
+        pick = dest
+        notice = nil
+        drawPills()
+        if expandedScreen != nil { loadDetail(force: true) }
+    }
     func perform(_ c: IslandControl) {
         let items = board.items
         switch c {
+        case .prev: step(-1)
+        case .next: step(1)
         case .open(let i), .row(let i):
             guard items.indices.contains(i) else { return }
             let a = items[i].avatar

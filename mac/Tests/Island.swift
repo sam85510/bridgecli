@@ -121,6 +121,11 @@ func runIslandTests() {
 check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭是 emoji＋號碼也拿掉")
     check(IslandName.short("校對｜Claude") == "校對" && IslandName.badge("校對｜Claude") == "校對" && IslandName.badge("") == "對話", "中文名字、空名字")
     check(IslandName.short("★ 動態島") == "動態島" && IslandName.short("ws-9d") == "ws-9d", "只有一個字也不砍光")
+    // 只拿掉主線符號和它後面的號碼，開頭本來就是數字的要留著。
+    check(IslandName.short("2048 小遊戲") == "2048 小遊戲", "短名：開頭數字（2048）不吃掉")
+    check(IslandName.short("12/25 Holiday video｜Editor") == "12/25 Holiday video", "短名：開頭日期不吃掉")
+    check(IslandName.short("3 個方案 比較") == "3 個方案 比較" && IslandName.badge("3 個方案 比較") == "3個", "短名：開頭數字留著、頭像也照留")
+    check(IslandName.short("△3 修膠囊") == "修膠囊" && IslandName.short("🔧12 改網頁｜Frontend") == "改網頁" && IslandName.short("● 等你") == "等你", "短名：主線符號＋號碼照樣拿掉")
     let tags = [IslandMode.approval, .question, .failed, .working, .replied].map { ($0.tag, $0.color) }
     check(tags.map(\.0) == ["等允許", "等你", "出錯", "在跑", "回覆了"], "右耳標籤字")
     check(tags.map(\.1) == [.yellow, .blue, .red, .green, .blue], "顏色：黃＝等允許、藍＝等你／回覆了、紅＝出錯、綠＝在跑")
@@ -146,24 +151,24 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     let approveBoard = IslandBoard.build(list([row("a", "wait", 1)]), replied: none, dismissed: none)
     var sc = IslandScene(board: approveBoard, expanded: true, notch: 187, bar: 32, approval: prompt, approvalLoaded: true)
     var L = Surface.layout(sc)
-    check(L.controls.map(\.0) == [.open(0), .deny, .allow] && L.box != nil && L.note == nil && L.input == nil, "展開等允許：在問什麼＋允許、拒絕、打開對話")
+    check(L.controls.map { $0.0 } == [.open(0), .deny, .allow] && L.box != nil && L.note == nil && L.input == nil, "展開等允許：在問什麼＋允許、拒絕、打開對話")
     check(L.width >= 380 && L.controls.allSatisfy { CGRect(x: 0, y: 0, width: L.width, height: L.height).contains($0.1) }, "按鈕都在展開範圍裡")
     check(L.controls.last?.1.maxX == L.width - Surface.pad, "允許在最右邊")
     sc.approvalLoaded = false
-    check(Surface.layout(sc).controls.map(\.0) == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀取") == true, "還沒讀到畫面：只給打開對話")
+    check(Surface.layout(sc).controls.map { $0.0 } == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀取") == true, "還沒讀到畫面：只給打開對話")
     sc.approvalLoaded = true; sc.approval = nil
-    check(Surface.layout(sc).controls.map(\.0) == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀不到") == true, "讀不到在問什麼：只給打開對話")
+    check(Surface.layout(sc).controls.map { $0.0 } == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀不到") == true, "讀不到在問什麼：只給打開對話")
     var cut = prompt!; cut.truncated = true
     sc.approval = cut
-    check(Surface.layout(sc).controls.map(\.0) == [.open(0)] && Surface.layout(sc).note?.text.contains("沒有完整") == true, "截斷時不給允許，只給打開對話")
+    check(Surface.layout(sc).controls.map { $0.0 } == [.open(0)] && Surface.layout(sc).note?.text.contains("沒有完整") == true, "截斷時不給允許，只給打開對話")
     let pendScene = IslandScene(board: IslandBoard.build(list([], pending: #"[{"name":"p1","what":"新","ask":true,"at":3}]"#), replied: none, dismissed: none),
                                 expanded: true, notch: 187, bar: 32, approval: prompt, approvalLoaded: true)
-    check(Surface.layout(pendScene).controls.map(\.0) == [.open(0)], "不能從這裡打字的（新視窗）：不給允許")
+    check(Surface.layout(pendScene).controls.map { $0.0 } == [.open(0)], "不能從這裡打字的（新視窗）：不給允許")
 
     let qBoard = IslandBoard.build(list([row("q", "ask", 1)]), replied: none, dismissed: none)
     sc = IslandScene(board: qBoard, expanded: true, notch: 187, bar: 32, reply: "第一行\n第二行\n第三行\n第四行")
     L = Surface.layout(sc)
-    check(L.input != nil && L.controls.map(\.0) == [.open(0)] && L.body.first?.lines.count == 4, "展開等你回：回覆前幾行＋輸入框＋打開對話")
+    check(L.input != nil && L.controls.map { $0.0 } == [.open(0)] && L.body.first?.lines.count == 4, "展開等你回：回覆前幾行＋輸入框＋打開對話")
     check(!L.input!.intersects(L.controls[0].1) && L.input!.maxX < L.controls[0].1.minX, "輸入框和按鈕不重疊")
     sc.reply = (1...9).map { "第 \($0) 行" }.joined(separator: "\n")
     check(Surface.layout(sc).body.first?.lines.count == ReplyText.maxLines, "回覆太長：最多 4 行")
@@ -173,10 +178,10 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     check(Surface.layout(IslandScene(board: roBoard, expanded: true, notch: 187, bar: 32)).input == nil, "不能打字的對話：沒有輸入框")
     let fBoard = IslandBoard.build(list([row("f", "idle", 300)], notes: errNote), replied: none, dismissed: none)
     L = Surface.layout(IslandScene(board: fBoard, expanded: true, notch: 187, bar: 32))
-    check(L.controls.map(\.0) == [.open(0), .dismiss] && !(L.body.first?.lines.isEmpty ?? true), "展開出錯：錯誤那句＋打開對話、知道了")
+    check(L.controls.map { $0.0 } == [.open(0), .dismiss] && !(L.body.first?.lines.isEmpty ?? true), "展開出錯：錯誤那句＋打開對話、知道了")
     let wBoard = IslandBoard.build(list([row("w1", "busy", 1), row("w2", "busy", 4, type: false), row("w3", "busy", 3), row("w4", "busy", 2)]), replied: none, dismissed: none)
     L = Surface.layout(IslandScene(board: wBoard, expanded: true, notch: 187, bar: 32))
-    check(L.rows.count == 3 && L.controls.map(\.0) == [.row(0), .row(1), .stop(1), .row(2), .stop(2)] && L.footer != nil, "展開在跑：最多 3 列，能打字的才有停止，還有 N 件")
+    check(L.rows.count == 3 && L.controls.map { $0.0 } == [.row(0), .row(1), .stop(1), .row(2), .stop(2)] && L.footer != nil, "展開在跑：最多 3 列，能打字的才有停止，還有 N 件")
     check(zip(L.controls, L.controls.dropFirst()).allSatisfy { !$0.0.1.intersects($0.1.1) || $0.0.0 == $0.1.0 }, "點一列和停止不重疊")
     check(IslandControl.stop(0).label == "停止" && IslandControl.open(0).label == "打開對話" && IslandControl.dismiss.label == "知道了", "按鈕字")
     let note = IslandScene(board: approveBoard, expanded: true, notch: 187, bar: 32, approval: prompt, approvalLoaded: true, notice: "CLI 的畫面變了")
@@ -197,6 +202,32 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     check(ApprovalPrompt.parse("❯ hello\n Do you want to proceed?\n ❯ 1. Yes\n   2. No")?.truncated == true, "上面沒有分隔線（不知道從哪開始）：算截斷")
     check(ApprovalPrompt.parse("一般的回覆，沒有選單") == nil, "沒有選單：不是權限畫面")
     check(ApprovalPrompt.parse(screen(["   echo hi"], options: [" ❯ 1. Yes", "   2. Yes, always", "   3. Maybe", "   4. No"]))?.denyKey == "esc", "No 在第 4 項：拒絕改按 Esc")
+    // 第一項不是單純的 Yes（會變成以後都不問），不給「允許」。
+    let plan = ApprovalPrompt.parse(screen(["   計畫內容"], question: " Would you like to proceed?", options: [" ❯ 1. Yes, and auto-accept edits", "   2. Yes, and manually approve edits", "   3. No, keep planning"]))
+    check(plan != nil && plan?.truncated == false && plan?.allowKey == nil, "計畫畫面：第一項是「Yes, and auto-accept edits」，不給允許")
+    check(plan?.blockedChoice == "Yes, and auto-accept edits", "計畫畫面：膠囊寫出第一項是什麼")
+    check(ApprovalGuard.key(allow: false, shown: plan, now: plan) == nil, "計畫畫面：拒絕也不從膠囊送")
+    check(ApprovalPrompt.parse(screen(["   echo hi"], options: [" ❯ 1. Yes, and bypass permissions", "   2. No"]))?.allowKey == nil, "第一項是「Yes, and bypass permissions」：不給允許")
+    check(ApprovalPrompt.parse(screen(["   echo hi"], options: [" ❯ 1. Yes, and don't ask again this session", "   2. No"]))?.allowKey == nil, "第一項是「以後不再問」：不給允許")
+    check(ApprovalPrompt.parse(screen(["   echo hi"], options: [" ❯ 1. Yes, always", "   2. No"]))?.allowKey == nil, "第一項是「Yes, always」：不給允許")
+    check(ApprovalPrompt.parse(screen(["   echo hi"], options: [" ❯ 1. Allow all edits during this session", "   2. No"]))?.allowKey == nil, "第一項是「這段都允許」：不給允許")
+    check(ApprovalPrompt.parse(screen(["   echo hi"]))?.blockedChoice == nil, "單純 Yes：不用另外寫")
+    // Codex 的選單
+    let codex = ApprovalPrompt.parse(screen(["   $ rm -rf build"], question: " Would you like to run the following command?", options: [" › 1. Yes, proceed (y)", "   2. Yes, and don't ask again for this command (a)", "   3. No, and tell Codex what to do differently (esc)"]))
+    check(codex?.allowKey == "1" && codex?.denyKey == "3", "Codex：「Yes, proceed」是只這一次，給允許")
+    check(ApprovalPrompt.parse(screen(["   $ rm -rf build"], question: " Would you like to run the following command?", options: [" › 1. Yes, and don't ask again for this command (a)", "   2. No (esc)"]))?.allowKey == nil, "Codex：第一項是「以後不再問」，不給允許")
+    // Gemini 的選單（選到的那項前面是 ●）
+    let gemini = ApprovalPrompt.parse(screen(["   rm -rf build"], question: " Allow execution of: 'rm'?", options: [" ● 1. Yes, allow once", "   2. Yes, allow always", "   3. No, suggest changes (esc)"]))
+    check(gemini?.options.map(\.digit) == ["1", "2", "3"] && gemini?.allowKey == "1" && gemini?.denyKey == "3", "Gemini：抓得到 ● 那項，「allow once」給允許")
+    check(ApprovalPrompt.parse(screen(["   rm -rf build"], question: " Allow execution of: 'rm'?", options: [" ● 1. Allow once", "   2. Allow for this session", "   3. No"]))?.allowKey == "1", "Gemini 舊版：「Allow once」給允許")
+    check(ApprovalPrompt.parse(screen(["   rm -rf build"], question: " Allow execution of: 'rm'?", options: [" ● 1. Yes, allow always", "   2. No (esc)"]))?.allowKey == nil, "Gemini：第一項是「allow always」，不給允許")
+    // 膠囊畫面：第一項不是單純 Yes 時只有「打開對話」，還把那一項寫出來
+    let planBoard = IslandBoard.build(list([row("p", "wait", 1)]), replied: none, dismissed: none)
+    var planScene = IslandScene(board: planBoard, expanded: true, notch: 187, bar: 32)
+    planScene.approval = plan; planScene.approvalLoaded = true
+    let planLayout = Surface.layout(planScene)
+    check(planLayout.controls.map { $0.0 } == [IslandControl.open(0)], "計畫畫面：膠囊只給「打開對話」")
+    check(planLayout.note?.1.contains("Yes, and auto-accept edits") == true, "計畫畫面：膠囊寫出第一項的字")
     // 送之前再抓一次，一樣才按
     check(ApprovalGuard.key(allow: true, shown: prompt, now: prompt) == "1" && ApprovalGuard.key(allow: false, shown: prompt, now: prompt) == "3", "畫面沒變：允許 1、拒絕 3")
     check(ApprovalGuard.key(allow: true, shown: prompt, now: bash) == nil, "畫面換成別的問題：不按")
@@ -298,4 +329,69 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     check(overlaySrc.contains("Island.screens(all, prefs: prefs, active: board.mode != .idle)"), "App 用「有沒有事」決定顯示")
     let mainSrc = (try? String(contentsOfFile: "Sources/main.swift", encoding: .utf8)) ?? ""
     check(mainSrc.contains("notifications.deliver(events)") && mainSrc.contains("IslandBoard.build(inbox"), "系統通知照常、膠囊用清單算最急的一件")
+    // ── 膠囊左右切換，一次看一個 ──
+    var c = IslandBoard.build(five, replied: ["r"], dismissed: none)
+    check(c.queue.map { $0.key ?? "" } == ["a", "q", "f", "r"], "切換：在跑以外照急的排（等允許→等你→出錯→回覆了）")
+    check(c.primary?.key == "a" && c.index == 0 && c.position == "1/4", "切換：一開始看最急的，顯示 1/4")
+    let toQ = c.step(1)
+    var fc = c.focused(on: toQ)
+    check(fc.primary?.key == "q" && fc.mode == .question && fc.position == "2/4" && fc.items.count == 1, "切換：往右切到第 2 個，模式跟著那一個")
+    check(c.focused(on: c.step(-1)).primary?.key == "r", "切換：最前面再往左，接到最後一個")
+    fc = c.focused(on: fc.step(2))
+    check(fc.primary?.key == "r", "切換：往右切兩個")
+    check(c.focused(on: .chat("不存在")) == c, "切換：切到的不在了，回到最急的")
+    let one = IslandBoard.build(list([row("q", "ask", 1)]), replied: none, dismissed: none)
+    check(!one.canStep && one.step(1) == nil && one.position == nil, "切換：只有一個不能切、不顯示 1/1")
+    let runs = IslandBoard.build(w4, replied: none, dismissed: none)
+    check(runs.queue.isEmpty && !runs.canStep, "切換：全部都在跑，照舊列三個，不切")
+    c = IslandBoard.build(list([row("w", "busy", 9), row("q1", "ask", 1), row("q2", "ask", 5)]), replied: none, dismissed: none)
+    check(c.queue.map { $0.key ?? "" } == ["q2", "q1"], "切換：在跑的不排進去；同一級新的在前")
+    // 膠囊和展開
+    let scC = IslandScene(board: IslandBoard.build(five, replied: ["r"], dismissed: none), notch: 187, bar: 32)
+    check(Surface.more(scC.board) == "1/4", "切換：右耳寫 1/4，不再寫 +N")
+    var exC = scC; exC.expanded = true
+    let ctl = Surface.layout(exC).controls.map { $0.0 }
+    check(ctl.contains(IslandControl.prev) && ctl.contains(IslandControl.next), "切換：展開後標題列有 ‹ ›")
+    // 切到名字長短、狀態不同的每一個，‹ › 的位置和面板寬都要一樣。
+    let mixed = IslandBoard.build(list([row("a", "wait", 9, title: "🔧1 短｜J"),
+        row("b", "ask", 8, title: "🔧2 一個非常非常非常非常非常長的對話名稱寫不完會被截短｜Claude"),
+        row("c", "ask", 7, title: "🔧3 中等長度的名字｜Atlas"),
+        row("d", "idle", 6, title: "🔧4 錯｜Leo", err: "quota", last: "額度用完")]), replied: none, dismissed: none)
+    func arrows(_ b: IslandBoard, _ expanded: Bool, notch: CGFloat) -> [CGRect] {
+        let sc = IslandScene(board: b, expanded: expanded, notch: notch, bar: 32)
+        let L = Surface.layout(sc)
+        let screen = ScreenGeometry(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 0, width: 1512, height: 950), safeTop: notch > 0 ? 32 : 0, left: notch > 0 ? CGSize(width: 662, height: 32) : nil, right: notch > 0 ? CGSize(width: 662, height: 32) : nil)
+        let f = Island.frame(on: screen, size: CGSize(width: L.width, height: L.height))
+        return [CGRect(x: f.minX, y: 0, width: L.width, height: 0)] + L.controls.filter { $0.0 == IslandControl.prev || $0.0 == IslandControl.next }.map { $0.1.offsetBy(dx: f.minX, dy: 0) }
+    }
+    for notch: CGFloat in [187, 0] {
+        var seenRects: [[CGRect]] = []
+        var seenCompact: [CGFloat] = []
+        var cur: Avatar.Destination? = nil
+        for _ in 0..<mixed.queue.count {
+            let b = mixed.focused(on: cur)
+            seenRects.append(arrows(b, true, notch: notch))
+            seenCompact.append(Surface.compactWidth(IslandScene(board: b, notch: notch, bar: 32)))
+            cur = b.step(1)
+        }
+        check(seenRects.count == 4 && Set(seenRects.map { "\($0)" }).count == 1 && seenRects[0].count == 3,
+              "切換：名字長短、狀態不同的 4 個，展開後 ‹ › 位置和面板位置都一樣（\(notch > 0 ? "有瀏海" : "沒瀏海")）")
+        check(Set(seenCompact).count == 1, "切換：收合的膠囊寬度也不變（\(notch > 0 ? "有瀏海" : "沒瀏海")）")
+    }
+    let exOne = IslandScene(board: one, expanded: true, notch: 187, bar: 32)
+    check(!Surface.layout(exOne).controls.map { $0.0 }.contains(IslandControl.prev), "切換：只有一個時不出箭頭")
+    let exRun = IslandScene(board: runs, expanded: true, notch: 187, bar: 32)
+    check(!Surface.layout(exRun).controls.map { $0.0 }.contains(IslandControl.next), "切換：在跑那種不出箭頭")
+    // 觸控板左右滑、滾輪
+    var sw = SwipeStepper()
+    check(sw.feed(dx: -10, dy: 0, precise: true, ended: false, now: 0) == 0, "滑動：還沒滑夠不切")
+    check(sw.feed(dx: -20, dy: 0, precise: true, ended: false, now: 0.01) == 1, "滑動：往左滑夠了切下一個")
+    check(sw.feed(dx: -80, dy: 0, precise: true, ended: false, now: 0.02) == 0, "滑動：同一次手勢只切一次")
+    _ = sw.feed(dx: 0, dy: 0, precise: true, ended: true, now: 0.03)
+    check(sw.feed(dx: 30, dy: 0, precise: true, ended: false, now: 0.1) == -1, "滑動：手指放開再往右滑，切前一個")
+    var wheel = SwipeStepper()
+    check(wheel.feed(dx: 0, dy: -1, precise: false, ended: false, now: 1) == 1 && wheel.feed(dx: 0, dy: -1, precise: false, ended: false, now: 1.1) == 0
+          && wheel.feed(dx: 0, dy: 1, precise: false, ended: false, now: 1.5) == -1, "滾輪：一格切一個，太快的不算")
+    let ovSrc2 = (try? String(contentsOfFile: "Sources/Overlays.swift", encoding: .utf8)) ?? ""
+    check(ovSrc2.contains("guard !editing, delta != 0"), "切換：打字時不切（免得回覆送錯對話）")
 }

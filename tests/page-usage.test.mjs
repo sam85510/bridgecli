@@ -24,7 +24,10 @@ for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) test(`用�
     await page.waitFor(`document.querySelectorAll('#usage .uring').length === 3`, { what: '用量圓環出現' });
     const strip = await page.eval(`[...document.querySelectorAll('#usage .u')].map(u => u.textContent)`);
     assert.deepEqual(strip, ['43Work', '100Personal', '92Codex 2']);
-    assert.equal(await page.eval(`document.querySelector('#usage .uring:nth-child(1)') && document.querySelectorAll('#usage .uring.hi').length`), 2);
+    // 越用越紅：用得越多，圓環和數字越紅（紅色成分越高、藍色越低）
+    const rgb = await page.eval(`[...document.querySelectorAll('#usage .uring em')].map(e => { const c = document.createElement('canvas').getContext('2d'); c.fillStyle = getComputedStyle(e).color; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data].slice(0, 3); })`);
+    assert.ok(rgb[1][0] > rgb[2][0] && rgb[2][0] > rgb[0][0], '紅色跟著用量變多：' + JSON.stringify(rgb));
+    assert.ok(rgb[1][2] < rgb[0][2], '用完的比 43% 的藍色少：' + JSON.stringify(rgb));
     await page.eval(`document.getElementById('usage').click()`);
     await page.waitFor(`document.getElementById('usageSheet').classList.contains('show')`, { what: '總覽打開' });
     const cards = await page.eval(`[...document.querySelectorAll('#ugrid .ucard')].map(c => c.innerText.replace(/\\s+/g, ' ').trim())`);

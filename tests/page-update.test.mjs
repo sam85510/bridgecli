@@ -45,8 +45,8 @@ async function open({ width = 390, height = 844, mobile = true, dark = false, ht
   return { api, page, async done() { await page.close(); await api.close(); } };
 }
 
-test('bridge-note 有寫、一句話（150 字內）、不是 12/15 前那句舊的', () => {
-  assert.ok(NOTE.length > 0 && NOTE.length <= 150, `bridge-note 一句話（現在 ${NOTE.length} 字：${NOTE}）`);
+test('bridge-note 有寫、一件一行（400 字內）、不是舊的那句', () => {
+  assert.ok(NOTE.length > 0 && NOTE.length <= 400, `bridge-note 一句一件、用；分開（現在 ${NOTE.length} 字：${NOTE}）`);
   assert.ok(!NOTE.includes('看畫面'), '不是之前一直沒改的那句');
   assert.match(HTML, /每次發版都要改下面這句 bridge-note/, '頁首有提醒發版要改的註解');
 });
@@ -74,7 +74,8 @@ test('note 變了：重新整理後跳一張「已更新」卡，整句寫完不
     try {
       const note = o.html ? LONG : NOTE;
       await page.waitFor(`!!document.getElementById('updnote')`, { what: name + ' 跳已更新' });
-      assert.equal(await page.eval(`document.querySelector('#updnote small').textContent`), note, '整句寫完');
+      { const parts = note.split(/[；;。]\s*/).map(x => x.trim()).filter(Boolean); const lis = await page.eval(`[...document.querySelectorAll('#updnote small li')].map(l => l.textContent)`);
+        if (parts.length > 1) assert.deepEqual(lis, parts, '一件一行列點、整句寫完'); else assert.equal(await page.eval(`document.querySelector('#updnote small').textContent`), note, '整句寫完'); }
       await sleep(400);
       const g = await page.eval(`(() => { const e = document.getElementById('updnote'), s = e.querySelector('small'), r = e.getBoundingClientRect(), cs = getComputedStyle(s); return { l: r.left, r: r.right, ws: cs.whiteSpace, to: cs.textOverflow, clip: s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1 }; })()`);
       const w = o.width || 390;
@@ -105,7 +106,7 @@ test('頁面檔換新版：底部條寫「有新版本」＋完整說明＋重�
       await page.eval(`document.dispatchEvent(new Event('visibilitychange'))`);
       await page.waitFor(`!document.getElementById('updbar').hidden`, { what: name + ' 條出現' });
       assert.equal(await page.eval(`document.querySelector('#updbar b').textContent`), '有新版本');
-      assert.equal(await page.eval(`document.querySelector('#updbar small').textContent`), LONG, '條上寫完整的說明');
+      { const parts = LONG.split(/[；;。]\s*/).map(x => x.trim()).filter(Boolean); if (parts.length > 1) assert.deepEqual(await page.eval(`[...document.querySelectorAll('#updbar small li')].map(l => l.textContent)`), parts, '條上一件一行寫完整'); else assert.equal(await page.eval(`document.querySelector('#updbar small').textContent`), LONG, '條上寫完整的說明'); }
       assert.equal(await page.eval(`(() => { const s = document.querySelector('#updbar small'); return s.scrollHeight > s.clientHeight + 1 || s.scrollWidth > s.clientWidth + 1; })()`), false, '說明沒被切掉');
       assert.equal(await page.eval(`document.querySelector('#updbar button').textContent`), '重新整理');
       await sleep(400); // 滑上來的動畫

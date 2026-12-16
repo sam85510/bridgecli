@@ -38,7 +38,7 @@ final class App: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         overlays.open = { [weak self] avatar in self?.show(avatar) }
         settings.openWebLogin = { [weak self] id in self?.main.openLogin(id) }
-        overlays.counted = { [weak self] count in self?.showCount(count) }
+        overlays.counted = { [weak self] count, pill in self?.showCount(count, pillShown: pill) }
         let client = IslandClient(base: Server.local, session: feed.session)
         overlays.link = IslandLink(screen: { await client.screen($0) }, reply: { await client.reply($0) },
                                    command: { await client.command($0) })
@@ -156,9 +156,9 @@ final class App: NSObject, NSApplicationDelegate {
         status.menu = menu
     }
     // 選單列圖示旁的等你數（沒有瀏海的螢幕預設不掛膠囊，就靠這個）。0 只留圖示。
-    func showCount(_ count: Int) {
+    func showCount(_ count: Int, pillShown: Bool = false) {
         guard let button = status?.button else { return }
-        button.title = Island.menuTitle(count)
+        button.title = Island.menuTitle(count, pillShown: pillShown)
         button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
         button.toolTip = count > 0 ? "BridgeCLI　\(count) 個對話在等你" : "BridgeCLI"
         button.setAccessibilityLabel(button.toolTip)

@@ -34,6 +34,7 @@ final class IslandPanel: NSPanel, NSTextFieldDelegate {
     var onCancel: (() -> Void)?
     var onPointer: ((Bool) -> Void)?
     var onKey: ((Bool) -> Void)?
+    var onStep: ((Int) -> Void)?           // 左右滑、滾輪：-1 前一個、+1 下一個
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
     // 瀏海膠囊要蓋在選單列那一條上，不讓系統把它往下推到選單列下面。
@@ -61,6 +62,7 @@ final class IslandPanel: NSPanel, NSTextFieldDelegate {
         root.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         root.pointer = { [weak self] inside in self?.onPointer?(inside) }
         root.moved = { [weak self] p in self?.trackHover(p) }
+        root.stepped = { [weak self] d in self?.onStep?(d) }
         for v in [compactArt, expandedArt] {
             v.background = false
             v.wantsLayer = true
@@ -248,4 +250,13 @@ final class IslandRoot: NSView {
     override func mouseExited(with event: NSEvent) { pointer?(false); moved?(NSPoint(x: -1, y: -1)) }
     override func mouseMoved(with event: NSEvent) { moved?(convert(event.locationInWindow, from: nil)) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    // 觸控板左右滑、滾輪：切前一個／下一個（慣性那段不算）。
+    var stepped: ((Int) -> Void)?
+    private var swipe = SwipeStepper()
+    override func scrollWheel(with event: NSEvent) {
+        guard event.momentumPhase.isEmpty else { return }
+        let d = swipe.feed(dx: event.scrollingDeltaX, dy: event.scrollingDeltaY, precise: event.hasPreciseScrollingDeltas,
+                           ended: event.phase.contains(.ended) || event.phase.contains(.cancelled), now: event.timestamp)
+        if d != 0 { stepped?(d) }
+    }
 }
