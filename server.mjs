@@ -39,6 +39,8 @@ const DEFAULTS = {
     chrome: 'auto',
     // 接回舊對話時 Claude 問「從摘要接著做／整段接回」：'summary'＝自動選摘要（預設）、'full'＝自動選整段、'off'＝不替你選
     resumeChoice: 'summary',
+    // 換家、叫醒、重開機後接回的對話，原本開著遠端控制（/remote-control）的自動再打開一次；管理視窗（notify.managerTitle）一律打開。預設關
+    autoRemoteControl: false,
   },
   codex: { enabled: 'auto', id: 'codex', command: 'codex', args: [], home: null },
   gemini: { enabled: 'auto', id: 'gemini', command: 'agy', args: [], brainDir: '~/.gemini/antigravity-cli/brain' },
@@ -921,6 +923,24 @@ const hidden = j => (j.kind && j.kind !== 'interactive') ||
 const listPane = Symbol('tmux pane');
 const originalKey = Symbol('對話存檔代號');
 const listPid = Symbol('CLI 程序'), listCwd = Symbol('工作資料夾'); // 記活對話（重開機後接回）用
+const listRc = Symbol('遠端控制'); // 畫面上遠端控制有沒有開：true／false／null（看不到底下那行，不知道）
+// 遠端控制（Claude 的 /remote-control）：開著時，輸入框底下那行（權限模式那行）最右邊會多一個「/rc」。
+// 只看最後幾行的底列；對話內容裡引用到的字不算（接回的對話會把以前的訊息印在畫面上）。
+function rcState(scr) {
+  const tail = String(scr || '').split('\n').map(l => l.replace(/\s+$/, '')).filter(Boolean).slice(-4);
+  if (tail.some(l => !/^\s*[❯>]/.test(l) && /(^|\s)\/rc$/.test(l))) return true;
+  if (tail.some(l => /shift\+tab to cycle|for shortcuts/i.test(l))) return false;
+  return null;
+}
+const autoRC = () => CFG.claude?.autoRemoteControl === true;
+const isManagerTitle = t => !!CFG.notify?.managerTitle && String(t || '').includes(CFG.notify.managerTitle);
+// 開好了：畫面上還沒開著才送一次 /remote-control（回傳有沒有送）
+async function rcEnsure(t) {
+  const scr = await capture(t, 14).catch(() => '');
+  if (rcState(scr) === true) return false;
+  await paste(t, '/remote-control');
+  return true;
+}
 // 清單一列的字：最後一句（不算工具）、摘要成一行；第一句使用者的話當標題
 const lastTalkOf = items => [...items].reverse().find(i => i.r !== 'tool');
 const lastLine = talk => talk ? (talk.r === 'me' ? '你：' : '') + summary(talk.t, 80) : '';
@@ -1011,11 +1031,11 @@ async function listSessions() {
         mtime = Math.max(mtime, (await fsp.stat(file)).mtimeMs);
       } catch { }
     }
-    let wait = false;
-    if (t) wait = WAIT_RE.test((await capture(t, 14)).split('\n').slice(-14).join('\n'));
+    let wait = false, rc = null;
+    if (t) { const scr14 = await capture(t, 14); wait = WAIT_RE.test(scr14.split('\n').slice(-14).join('\n')); rc = rcState(scr14); }
     const section = sectionOf(j.cwd);
     return {
-      [listPane]: t, [listPid]: j.pid, [listCwd]: j.cwd, key: `${acct}:${j.sessionId}`, acct, kind: 'claude', acctLabel: ACCTS[acct].label,
+      [listPane]: t, [listPid]: j.pid, [listCwd]: j.cwd, [listRc]: rc, key: `${acct}:${j.sessionId}`, acct, kind: 'claude', acctLabel: ACCTS[acct].label,
       title: renameWant()[j.sessionId] || (j.name && !/^[\w.-]+-\d+$/.test(j.name) ? j.name : '') || named || firstMe.replace(/\s+/g, ' ') || j.name || '（還沒取名）', section,
       status: wait ? 'wait' : (j.status === 'busy' ? 'busy' : ask ? 'ask' : 'idle'),
       canType: !!t, where: t ? '終端機' : (j.entrypoint === 'claude-desktop' ? '桌面 App' : '其他'),
@@ -1642,6 +1662,8 @@ async function newTask(acct, section, text, opt = {}) {
         }
         if (found && i >= 2) {
           await sleep(1500);
+          // 遠端控制：原本開著的（或管理視窗）接回後自動再打開；畫面上已經開著就不送。先開再送第一句，免得它忙起來
+          if (opt.rc && autoRC()) { try { if (await rcEnsure(t)) await sleep(2500); } catch (e) { console.warn('自動開遠端控制：' + e.message); } }
           if (text) await paste(t, text);
           const j = JSON.parse(fs.readFileSync(path.join(ACCTS[acct].cfg, 'sessions', found + '.json'), 'utf8'));
           if (resumePick) resumeNoteAdd(`${acct}:${j.sessionId}`, resumePick);
@@ -1749,6 +1771,7 @@ async function recordLive(all) {
     const cwd = x[listCwd] || old?.cwd || '';
     LIVE[x.key] = {
       acct, sid, kind: x.kind, cwd, title: x.title, section: x.section || '', seen: now, since: old?.since || now, pid,
+      ...(x.kind === 'claude' ? { rc: typeof x[listRc] === 'boolean' ? x[listRc] : !!old?.rc } : {}), // 遠端控制有沒有開（看不到底列時沿用上次的）
       args: old && old.pid === pid && Array.isArray(old.args) ? old.args : (pid ? await launchFlags(pid, ACCOUNTS[acct]) : []),
     };
   }
@@ -1855,7 +1878,7 @@ async function wakeSession(key, text = '', acct = '') {
   // 前面還有排隊沒送的（伺服器重開前排的）：這句也排在後面，開好照順序送，不插隊
   let queued = '';
   if (text && (queue.get(key) || []).length) { queued = qPush(key, text).id; text = ''; }
-  const r = await newTask(who, '', text, { cwd: e.cwd, args, label: '叫醒' });
+  const r = await newTask(who, '', text, { cwd: e.cwd, args, label: '叫醒', rc: e.kind === 'claude' && (e.rc === true || isManagerTitle(e.title)) });
   if (e.kind === 'gemini') resumedGemini.set(r.name, e.sid);
   if (e.kind === 'codex') resumedCodex.set(r.name, e.sid);
   WAKING.set(key, { name: r.name, at: Date.now() });
@@ -2769,7 +2792,7 @@ ${ch.mode === 'summary' ? `全文太長（超過約 ${Math.round(SWITCH_LIMIT / 
 `);
   const one = s => String(s || '').replace(/\s+/g, ' ').trim();
   const prompt = `請用繁體中文。這個對話是從〈${one(title).slice(0, 40)}〉換到你這邊接著做的（先後在 ${route}）。到目前為止的全部對話（共 ${ch.count} 則${ch.mode === 'summary' ? '，較早的是摘要' : ''}）放在這個檔：${f}，請整份讀完（長就分段讀）。換過來後跟原本不同：${diffs.length ? diffs.join('；') : '權限和工具都一樣'}。${more ? '換過來時交代：' + one(more).slice(0, 300) + '。' : ''}${ch.lastMe ? `${who}最後說的是「${one(ch.lastMe).slice(0, 120)}」。` : ''}讀完用兩三句跟${who}說你接到哪、下一步要做什麼，等他說好再動手。`;
-  const r = await newTask(p.to.id, '', prompt, { cwd, label: '換家' });
+  const r = await newTask(p.to.id, '', prompt, { cwd, label: '換家', rc: LIVE[b.key]?.rc === true || me?.[listRc] === true || isManagerTitle(title) || isManagerTitle(me?.title) });
   CHAINS.pending[r.name] = { prev: b.key, at: Date.now(), from: p.from.label, to: p.to.label, title, ticket: f };
   try { saveChains(); } catch (err) { console.error('chains.json 寫不進去', err.message); }
   return { ...r, ticket: f, mode: ch.mode, count: ch.count };
@@ -3081,6 +3104,231 @@ async function usage() {
   });
   usageCache = { at: Date.now(), data };
   return data;
+}
+
+// ---------- 用量明細（哪個時段用最多、各帳號、各模型、用在哪個資料夾） ----------
+// Claude／Codex／Gemini 各一塊：三家單位不同，不加總。不算「省了多少錢」。
+// 份量（加權用量）＝輸入（沒快取的）＋輸出＋寫入快取＋讀取快取×0.1（讀快取很便宜，打一折）。
+// 讀各家存在這台電腦的紀錄檔：每個檔記住讀到哪（offset），下次只讀新加的那段；整份結果快取 3 分鐘（config usage.detailCacheSeconds）。
+// 大檔只讀最後 UD_MAX_FILE 位元組；一次最多看 UD_MAX_FILES 個檔；讀一陣子就讓出一下，不卡住別的要求。
+const UD_TTL = (Number(CFG.usage.detailCacheSeconds) || 180) * 1000, UD_MAX_FILE = 256 * 1024 * 1024, UD_MAX_FILES = 20000, UD_KEEP_H = 31 * 24;
+const udFiles = new Map(); // 檔案 → { size, mtime, offset, st（讀到一半的狀態）, recs: [[id, 小時, 帳號, 模型, 資料夾, 份量]] }
+const udCache = new Map(); // 天數 → { at, data }
+const udJobs = new Map();
+let udChain = Promise.resolve();
+const UD_OTHER = '別的視窗派的';
+const UD_TMP = /^(\/private)?\/tmp\/|^(\/private)?\/var\/folders\/|\/scratchpad\//;
+function udFolder(cwd) {
+  if (!cwd || typeof cwd !== 'string') return '（不明）';
+  const under = (base, p) => { const r = path.relative(base, p); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : null; };
+  if (ROOT && cwd === ROOT) return '（工作區最上層）';
+  const r = ROOT && under(ROOT, cwd);
+  if (r) return r.split(path.sep)[0];
+  if (UD_TMP.test(cwd.replace(/\/?$/, '/'))) return UD_OTHER;
+  if (cwd === HOME) return '（家目錄）';
+  const h = under(HOME, cwd);
+  if (h) return '~/' + h.split(path.sep)[0];
+  return path.basename(cwd) || cwd;
+}
+// 別的視窗派的工作（暫存資料夾、對不到資料夾）：用第一句交代粗分
+function udKind(text) {
+  const s = String(text || '');
+  if (/審|稿|review|校對|檢查/i.test(s)) return '審稿';
+  if (/查|搜尋|研究|資料|search|research/i.test(s)) return '查資料';
+  return '其他';
+}
+const udYield = () => new Promise(r => setImmediate(r));
+// 從 start 讀到 end，只把含關鍵字的完整行解成字串交給 onLine；回傳最後一個完整行之後的位置
+async function udRead(file, start, end, skipFirst, kws, onLine) {
+  let base = start, rest = null, n = 0, first = skipFirst;
+  if (end <= start) return start;
+  for await (const chunk of fs.createReadStream(file, { start, end: end - 1, highWaterMark: 1 << 20 })) {
+    const buf = rest ? Buffer.concat([rest, chunk]) : chunk;
+    let from = 0, i;
+    while ((i = buf.indexOf(10, from)) !== -1) {
+      if (first) first = false;
+      else if (i > from) {
+        const line = buf.subarray(from, i);
+        if (kws.some(k => line.includes(k))) onLine(line.toString('utf8'));
+      }
+      from = i + 1;
+    }
+    base += from; rest = from < buf.length ? buf.subarray(from) : null;
+    if (++n % 4 === 0) await udYield();
+  }
+  return base;
+}
+async function udScan(file, kws, parse, init) {
+  let st; try { st = await fsp.stat(file); } catch { return null; }
+  let c = udFiles.get(file);
+  if (c && c.size === st.size && c.mtime === st.mtimeMs) return c;
+  if (!c || st.size < c.offset) c = { offset: 0, st: {}, recs: [] };
+  let start = c.offset, skip = false;
+  if (st.size - start > UD_MAX_FILE) { start = st.size - UD_MAX_FILE; skip = true; }
+  try { c.offset = await udRead(file, start, st.size, skip, kws, line => parse(line, c, init)); } catch { return udFiles.get(file) || null; }
+  c.size = st.size; c.mtime = st.mtimeMs;
+  const old = Math.floor(Date.now() / 3600e3) - UD_KEEP_H;
+  if (c.recs.length && c.recs[0][1] < old) c.recs = c.recs.filter(r => r[1] >= old);
+  udFiles.set(file, c);
+  return c;
+}
+// 找出某資料夾底下（最多 depth 層）最近 cut 之後改過的 .jsonl
+async function udWalk(dir, depth, cut, out, match = n => n.endsWith('.jsonl')) {
+  let names; try { names = await fsp.readdir(dir, { withFileTypes: true }); } catch { return out; }
+  for (const d of names) {
+    if (out.length >= UD_MAX_FILES) break;
+    const full = path.join(dir, d.name);
+    if (d.isDirectory()) { if (depth > 0) await udWalk(full, depth - 1, cut, out, match); }
+    else if (match(d.name)) { try { const st = await fsp.stat(full); if (st.isFile() && st.mtimeMs >= cut) out.push(full); } catch { } }
+  }
+  return out;
+}
+const udNum = v => Number(v) || 0;
+// Claude：assistant 那行的 message.usage；session-owner 那行之後的用量算給那個帳號
+function udClaudeLine(line, c) {
+  let x; try { x = JSON.parse(line); } catch { return; }
+  if (x.type === 'session-owner') { if (x.accountUuid) c.st.owner = String(x.accountUuid); return; }
+  const m = x.message, u = m?.usage;
+  if (x.type !== 'assistant' || !u || !x.timestamp || m.model === '<synthetic>') return;
+  const t = Date.parse(x.timestamp); if (!t) return;
+  const w = udNum(u.input_tokens) + udNum(u.output_tokens) + udNum(u.cache_creation_input_tokens) + udNum(u.cache_read_input_tokens) * 0.1;
+  if (w > 0) c.recs.push([m.id || x.uuid || null, Math.floor(t / 3600e3), c.st.owner || '', String(m.model || '?'), udFolder(x.cwd), w]);
+}
+// Codex：token_count 的 last_token_usage（input_tokens 內含 cached_input_tokens）；同一個總數重複出現只算一次
+function udCodexLine(line, c, acct) {
+  let x; try { x = JSON.parse(line); } catch { return; }
+  const p = x.payload || {};
+  if (x.type === 'session_meta') { if (p.cwd) c.st.cwd = p.cwd; return; }
+  if (x.type === 'turn_context') { if (p.model) c.st.model = p.model; if (p.cwd && !c.st.cwd) c.st.cwd = p.cwd; return; }
+  if (x.type !== 'event_msg' || p.type !== 'token_count') return;
+  const u = p.info?.last_token_usage; if (!u) return;
+  const tot = p.info?.total_token_usage?.total_tokens;
+  if (tot != null && tot === c.st.tot) return;
+  c.st.tot = tot;
+  const t = Date.parse(x.timestamp); if (!t) return;
+  const cached = udNum(u.cached_input_tokens), w = Math.max(0, udNum(u.input_tokens) - cached) + udNum(u.output_tokens) + udNum(u.cache_write_input_tokens) + cached * 0.1;
+  if (w > 0) c.recs.push([null, Math.floor(t / 3600e3), acct, String(c.st.model || '?'), udFolder(c.st.cwd), w]);
+}
+// Gemini（agy）：transcript_full.jsonl 每行的 input_tokens／output_tokens／cache_read_tokens；第一句交代留著分類
+function udGemLine(line, c, acct) {
+  let x; try { x = JSON.parse(line); } catch { return; }
+  if (x.type === 'USER_INPUT') { if (c.st.first == null) c.st.first = String(x.content || '').replace(/<\/?USER_REQUEST>/g, '').slice(0, 400); return; }
+  if (x.input_tokens == null) return;
+  const t = Date.parse(x.created_at); if (!t) return;
+  const inp = udNum(x.input_tokens), cr = udNum(x.cache_read_tokens), w = Math.max(0, inp - cr) + udNum(x.output_tokens) + cr * 0.1;
+  if (w > 0) c.recs.push([null, Math.floor(t / 3600e3), acct, String(x.model || '?'), null, w]);
+}
+// 把一堆紀錄整理成畫面要的：週幾×小時、每天各帳號、各帳號／模型／資料夾占比
+function udBuild(rows, days, series) {
+  const now = new Date(), heat = Array.from({ length: 7 }, () => Array(24).fill(0));
+  const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1);
+  const dayList = Array.from({ length: days }, (_, i) => { const d = new Date(day0.getFullYear(), day0.getMonth(), day0.getDate() + i); return { d: `${d.getMonth() + 1}/${d.getDate()}`, wd: '日一二三四五六'[d.getDay()], v: {} }; });
+  const acc = new Map(), mod = new Map(), fol = new Map();
+  const add = (m, k, w) => m.set(k, (m.get(k) || 0) + w);
+  let total = 0;
+  for (const r of rows) {
+    const t = new Date(r.h * 3600e3);
+    if (t < day0) continue;
+    const di = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - day0) / 864e5);
+    if (di < 0 || di >= days) continue;
+    heat[(t.getDay() + 6) % 7][t.getHours()] += r.w;
+    dayList[di].v[r.acct] = (dayList[di].v[r.acct] || 0) + r.w;
+    add(acc, r.acct, r.w); add(mod, r.model, r.w); add(fol, r.folder, r.w); total += r.w;
+  }
+  let peak = null;
+  heat.forEach((row, d) => row.forEach((w, h) => { if (w > 0 && (!peak || w > peak.w)) peak = { d, h, w }; }));
+  const top = (m, n) => { const l = [...m].sort((a, b) => b[1] - a[1]).map(([name, w]) => ({ name, w })); if (l.length <= n) return l; const rest = l.slice(n - 1).reduce((s, x) => s + x.w, 0); return [...l.slice(0, n - 1), { name: '其他', w: rest, rest: true }]; };
+  const seen = [...acc.keys()];
+  return { total, heat, peak, days: dayList, series: [...series.filter(s => seen.includes(s)), ...seen.filter(s => !series.includes(s))], accts: top(acc, 8), models: top(mod, 8), folders: top(fol, 12) };
+}
+async function udClaude(cut) {
+  const accts = Object.values(ACCTS).filter(a => a.enabled !== false && a.cfg);
+  const byUuid = new Map(); for (const a of accts) { const u = acctUuid(a); if (u && !byUuid.has(u)) byUuid.set(u, a.label); }
+  const dirs = new Map(); // 真正的 projects 資料夾 → 預設算給誰（副帳的 projects 常連到主帳同一份，只讀一次）
+  for (const a of accts) { const p = path.join(a.cfg, 'projects'); let real; try { real = fs.realpathSync(p); } catch { continue; } if (!dirs.has(real)) dirs.set(real, a.label); }
+  const rows = [], seen = new Set();
+  for (const [dir, def] of dirs) {
+    for (const f of await udWalk(dir, 3, cut, [])) {
+      const c = await udScan(f, [Buffer.from('"usage"'), Buffer.from('"session-owner"')], udClaudeLine);
+      if (!c) continue;
+      for (const [id, h, owner, model, folder, w] of c.recs) {
+        if (id) { if (seen.has(id)) continue; seen.add(id); } // 同一則回覆會分好幾行寫、接回的對話也可能抄一份，照訊息編號只算一次
+        rows.push({ h, acct: (owner && byUuid.get(owner)) || def, model, folder, w });
+      }
+    }
+  }
+  return { rows, series: accts.map(a => a.label) };
+}
+async function udCodex(cut) {
+  const rows = [], homes = new Set(), labels = [];
+  for (const a of ofKind('codex')) {
+    if (a.enabled === false) continue;
+    const s = path.join(codexHomeOf(a), 'sessions'); let real; try { real = fs.realpathSync(s); } catch { continue; }
+    if (homes.has(real)) continue; homes.add(real); labels.push(a.label);
+    for (const f of await udWalk(real, 4, cut, [])) {
+      const c = await udScan(f, [Buffer.from('"token_count"'), Buffer.from('"session_meta"'), Buffer.from('"turn_context"')], udCodexLine, a.label);
+      if (c) for (const [, h, acct, model, folder, w] of c.recs) rows.push({ h, acct, model, folder, w });
+    }
+  }
+  return { rows, series: labels };
+}
+async function udGemini(cut) {
+  const rows = [], brains = new Set(), labels = [];
+  for (const a of ofKind('gemini')) {
+    if (a.enabled === false) continue;
+    const brain = gemBrain(a); let real; try { real = fs.realpathSync(brain); } catch { continue; }
+    if (brains.has(real)) continue; brains.add(real); labels.push(a.label);
+    // 對話編號 → 在哪個資料夾開的（agy 自己的 history.jsonl）
+    const ws = new Map();
+    try {
+      const hf = path.join(path.dirname(brain), 'history.jsonl'), st = await fsp.stat(hf);
+      for (const l of (await readTail(hf, Math.min(st.size, 20e6))).split('\n')) { if (!l.includes('conversationId')) continue; try { const d = JSON.parse(l); if (d.conversationId && d.workspace) ws.set(d.conversationId, d.workspace); } catch { } }
+    } catch { }
+    let ids; try { ids = await fsp.readdir(real); } catch { continue; }
+    for (const id of ids.slice(0, UD_MAX_FILES)) {
+      const f = path.join(real, id, '.system_generated', 'logs', 'transcript_full.jsonl');
+      try { if ((await fsp.stat(f)).mtimeMs < cut) continue; } catch { continue; }
+      const c = await udScan(f, [Buffer.from('"input_tokens"'), Buffer.from('"USER_INPUT"')], udGemLine, a.label);
+      if (!c) continue;
+      let folder = ws.has(id) ? udFolder(ws.get(id)) : UD_OTHER;
+      if (folder === UD_OTHER) folder = UD_OTHER + '・' + udKind(c.st.first);
+      for (const [, h, acct, model, , w] of c.recs) rows.push({ h, acct, model, folder, w });
+    }
+  }
+  return { rows, series: labels };
+}
+async function udCompute(days) {
+  const cut = Date.now() - (days + 1) * 864e5;
+  const out = [];
+  const parts = [
+    ['claude', 'Claude', udClaude, Object.keys(ACCTS).length > 0, ''],
+    ['codex', 'Codex', udCodex, ofKind('codex').some(a => a.enabled !== false && usableDir(path.join(codexHomeOf(a), 'sessions'))), ''],
+    ['gemini', 'Gemini', udGemini, ofKind('gemini').some(a => a.enabled !== false && usableDir(gemBrain(a))), '這台電腦上的紀錄，可能比額度頁算的少'],
+  ];
+  for (const [id, label, fn, on, note] of parts) {
+    if (!on) continue;
+    try { const { rows, series } = await fn(cut); out.push({ id, label, note, ...udBuild(rows, days, series) }); }
+    catch (e) { out.push({ id, label, note, error: '讀不到紀錄：' + e.message, ...udBuild([], days, []) }); }
+  }
+  return { days, at: Date.now(), providers: out };
+}
+function udStart(days) {
+  if (!udJobs.has(days)) {
+    const job = udChain = udChain.catch(() => {}).then(() => udCompute(days))
+      .then(data => { udCache.set(days, { at: Date.now(), data }); return data; })
+      .finally(() => udJobs.delete(days));
+    udJobs.set(days, job);
+  }
+  return udJobs.get(days);
+}
+// 有算好的（3 分鐘內）直接給；舊的先給舊的、背景重算；第一次算最多等 waitMs，算不完回 pending 讓網頁等一下再問
+async function usageDetail(days, waitMs = 15000) {
+  const c = udCache.get(days);
+  if (c && Date.now() - c.at < UD_TTL) return c.data;
+  const job = udStart(days);
+  if (c) return c.data;
+  const r = await Promise.race([job.catch(() => null), sleep(waitMs).then(() => null)]);
+  return r || { pending: true, days };
 }
 
 // ---------- 排隊訊息 ----------
@@ -4206,6 +4454,7 @@ function capabilities() {
     stt: !!sttPython(),
     sttInfo: sttState(),
     usage: usageSources().length > 0,
+    usageDetail: true, // 用量明細（點用量圓環 → 明細）
     tickets: ticketDir() ? { accountIds: ticketIds, defaultAccountId: ticketIds.includes(TICKETS.defaultAccountId)
       ? TICKETS.defaultAccountId : ticketIds[0] || null, help: TICKETS.help || (TICKET_BUILTIN ? '聊完說「寫交接」，結論會自動傳回主視窗。' : '') } : null,
     push: !!push,
@@ -4552,6 +4801,7 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/secs' && req.method === 'POST') { try { return send(res, 200, await editSecs(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
     if (u.pathname === '/api/usage') return send(res, 200, { usage: await usage() });
+    if (u.pathname === '/api/usage-detail') return send(res, 200, await usageDetail(u.searchParams.get('days') === '30' ? 30 : 7));
     if (u.pathname === '/api/stt/warm' && req.method === 'POST') { if (sttPython()) { clearTimeout(sttIdle); sttWorker(); sttIdle = setTimeout(() => { if (!sttWait.size) sttProc?.kill(); }, (Number(CFG.stt.idleMinutes) || 10) * 60000); } return send(res, 200, { ok: !!sttPython() }); }
     if (u.pathname === '/api/stt' && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: '不收外站' });

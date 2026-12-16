@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="關掉的對話換成一顆「接回這個對話」，按了接著聊、打到一半的字會留著；接回時 Claude 問要不要從摘要接著做，會自動選摘要；用量圓環越用越紅；Claude 有建議下一句時，輸入框上方多一顆按鈕，點了只填進去、不送出；送出 /exit 或 /quit 前會先問一次；管理視窗重開後只接回最近用的那一個；回答權限、切換對話、草稿、上傳、排隊送出等 21 個會出錯的地方修好了；更新說明改成一件一行">
+<meta name="bridge-note" content="關掉的對話換成一顆「接回這個對話」，按了接著聊、打到一半的字會留著；接回時 Claude 問要不要從摘要接著做，會自動選摘要；用量圓環越用越紅；Claude 有建議下一句時，輸入框上方多一顆按鈕，點了只填進去、不送出；送出 /exit 或 /quit 前會先問一次；管理視窗重開後只接回最近用的那一個；回答權限、切換對話、草稿、上傳、排隊送出等 21 個會出錯的地方修好了；更新說明改成一件一行；點用量圓環多了用量明細：哪個時段用最多、各帳號、各模型、用在哪個資料夾，Codex、Gemini 也看得到；換家、重開後接回的對話，原本開著遠端控制的會自動再打開">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <style>
 :root{
@@ -1236,6 +1236,72 @@ html.kbon .sheet .go{position:static;box-shadow:none}
 .ucard .sub{font-size:13px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
 .utag{font-size:13px;font-weight:700;border-radius:6px;padding:1px 8px;color:var(--accent);background:var(--accent-soft)}
 .utag.mid{color:var(--warn);background:var(--warn-soft)}.utag.hi{color:var(--hot);background:var(--hot-soft)}
+/* 用量明細：點用量圓環 → 總覽 → 明細。電腦版一個畫面裝完（各區自己捲），手機一次一塊 */
+:root{--ud1:#1a7ae6;--ud2:#8b5cf6;--ud3:#e8833a;--ud4:#14a39a;--ud5:#d6457a;--ud6:#7a8796}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--ud1:#6db4ff;--ud2:#b49cff;--ud3:#ffa463;--ud4:#45d0c4;--ud5:#ff7fae;--ud6:#9aa6b4}}
+:root[data-theme="dark"]{--ud1:#6db4ff;--ud2:#b49cff;--ud3:#ffa463;--ud4:#45d0c4;--ud5:#ff7fae;--ud6:#9aa6b4}
+.udopen:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:52px;border:1px solid var(--line);border-radius:14px;background:var(--card);color:var(--fg);font-size:16px;padding:8px 14px;text-align:left}
+.udopen b{font-weight:600}.udopen small{display:block;font-size:14px;color:var(--muted);margin-top:2px}.udopen .go2{color:var(--accent);font-size:22px;line-height:1}
+#udSheet{height:min(88dvh,calc(var(--vvh,100dvh) - 8px));overflow:hidden;gap:10px;padding-bottom:calc(12px + env(safe-area-inset-bottom))}
+#udSheet .vhead .bk{font-size:16px}
+.udbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.udtabs,.uddays,.udsecs{display:flex;gap:4px;background:var(--seg-track);border-radius:12px;padding:3px}
+.udtabs button,.uddays button,.udsecs button{border:0;background:none;color:var(--fg);font-size:16px;min-height:40px;padding:0 14px;border-radius:9px;white-space:nowrap;transition:background .2s,box-shadow .2s}
+.udtabs button.on,.uddays button.on,.udsecs button.on{background:var(--seg-face);box-shadow:var(--seg-shadow);font-weight:600}
+.uddays{margin-left:auto}
+.udsecs{overflow-x:auto;scrollbar-width:none}.udsecs::-webkit-scrollbar{display:none}.udsecs button{flex:1 0 auto;padding:0 10px}
+.udbody{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.udbody.anim>*{animation:up .24s ease}
+.udsum{font-size:16px;color:var(--muted);margin:0 0 10px}
+.udsum b{color:var(--fg)}
+.udgrid{display:flex;flex-direction:column;gap:12px}
+.udcard{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;min-height:0}
+.udcard h3{margin:0;font-size:17px;font-weight:600}
+.udpeak{margin:0;font-size:16px}.udpeak b{color:var(--accent)}
+.udhm{display:grid;grid-template-columns:28px repeat(24,1fr);gap:3px;align-items:center;font-size:16px;color:var(--muted)}
+.udhm .hx{grid-column:span 3;font-size:16px;line-height:1.2}
+.udhm .wd{font-size:16px;text-align:center}
+.udhm i{display:block;aspect-ratio:1;max-height:30px;border-radius:4px;background:color-mix(in oklch,var(--ud1) var(--a),var(--line))}
+.udhm i.pk{outline:2px solid var(--hot);outline-offset:1px}
+.udbars{display:flex;align-items:flex-end;gap:6px;height:180px;padding-top:6px}
+.udbars .col{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;gap:4px}
+.udbars .stk{display:flex;flex-direction:column-reverse;border-radius:6px 6px 2px 2px;overflow:hidden;min-height:2px;transform-origin:bottom;animation:udgrow .4s ease}
+.udbars .stk span{display:block}
+.udbars .lb{font-size:16px;color:var(--muted);text-align:center;white-space:nowrap;height:22px}
+@keyframes udgrow{from{transform:scaleY(0)}to{transform:none}}
+.udleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:16px;color:var(--muted)}
+.udleg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--c);margin-right:6px}
+.udlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px}
+.udlist li{display:grid;grid-template-columns:24px 1fr auto;gap:2px 8px;align-items:baseline;font-size:16px}
+.udlist .n{color:var(--muted);font-variant-numeric:tabular-nums}
+.udlist .nm{min-width:0;overflow-wrap:anywhere}
+.udlist b{font-weight:600;font-variant-numeric:tabular-nums}
+.udlist .udb{grid-column:2/4;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.udlist .udb i{display:block;height:100%;width:var(--w);background:var(--c,var(--ud1));border-radius:3px;transform-origin:left;animation:udgrowx .4s ease}
+@keyframes udgrowx{from{transform:scaleX(0)}to{transform:none}}
+.udnote{font-size:16px;color:var(--muted);margin:0}
+.udempty{font-size:16px;color:var(--muted);text-align:center;padding:40px 0}
+/* 手機：一次一塊（下面那排切換） */
+@media (max-width:899px){
+  .udgrid>.udcard,.udside>.udcard{display:none}
+  .udside{display:contents}
+  .udgrid[data-show="heat"] [data-sec="heat"],.udgrid[data-show="day"] [data-sec="day"],.udgrid[data-show="acct"] [data-sec="acct"],.udgrid[data-show="model"] [data-sec="model"],.udgrid[data-show="folder"] [data-sec="folder"]{display:flex;animation:up .22s ease}
+  .udhm{grid-template-columns:22px repeat(24,1fr);gap:2px}.udhm i{aspect-ratio:auto;height:18px;border-radius:3px}.udhm .hx{grid-column:span 6}.udhm .hx.m3{display:none}
+}
+/* 電腦：寬的面板，左邊時段＋每天，右邊帳號／模型／資料夾，各區自己捲，整頁不往下拉 */
+@media (min-width:900px){
+  #udSheet{left:50%;right:auto;margin-left:0;width:min(1180px,calc(100vw - 48px));height:min(820px,calc(100dvh - 48px));max-height:none;transform:translate(-50%,calc(100% + 60px))}
+  #udSheet.show{transform:translate(-50%,0)}
+  .udsecs{display:none}
+  .udbody{overflow:hidden;display:flex;flex-direction:column}
+  .udgrid{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.75fr) minmax(280px,1fr);grid-template-rows:auto minmax(0,1fr);gap:14px}
+  .udgrid>[data-sec="heat"]{grid-column:1;grid-row:1}
+  .udgrid>[data-sec="day"]{grid-column:1;grid-row:2}
+  .udside>.udcard{flex:none}
+  .udside{grid-column:2;grid-row:1/3;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:14px;overscroll-behavior:contain}
+  .udbars{flex:1;height:auto;min-height:120px}
+}
+@media (prefers-reduced-motion:reduce){.udbody.anim>*,.udbars .stk,.udlist .udb i{animation:none}}
 </style>
 </head>
 <body>
@@ -1455,6 +1521,13 @@ html.kbon .sheet .go{position:static;box-shadow:none}
 <div class="sheet" id="usageSheet" role="dialog" aria-label="用量總覽">
   <div class="vhead"><h2>用量總覽</h2><span class="uat" id="uAt"></span><button class="done" data-close="1">完成</button></div>
   <div class="ugrid" id="ugrid"></div>
+  <button class="udopen" id="udOpen" type="button" hidden><span><b>用量明細</b><small>哪個時段用最多、各帳號、各模型、用在哪</small></span><span class="go2">›</span></button>
+</div>
+<div class="sheet" id="udSheet" role="dialog" aria-label="用量明細">
+  <div class="vhead"><button class="bk" data-udback="1">‹ 總覽</button><h2>用量明細</h2><span class="uat" id="udAt"></span><button class="done" data-close="1">完成</button></div>
+  <div class="udbar"><div class="udtabs" id="udTabs" role="tablist"></div><div class="uddays" id="udDays"><button data-days="7" class="on">7 天</button><button data-days="30">30 天</button></div></div>
+  <div class="udsecs" id="udSecs"><button data-sec="heat" class="on">時段</button><button data-sec="day">每天</button><button data-sec="acct">帳號</button><button data-sec="model">模型</button><button data-sec="folder">資料夾</button></div>
+  <div class="udbody" id="udBody"></div>
 </div>
 <div class="sheet" id="viewSheet" role="dialog" aria-label="設定">
   <div class="vhead"><h2>設定</h2><button class="done" data-close="1">完成</button></div>
@@ -3187,7 +3260,7 @@ $('#secSel').onchange = () => { try { localStorage.setItem('bsec', $('#secSel').
 $('#sheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) sheet(false); });
 $('#cmdSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) { e.stopPropagation(); cmdSheet(false); } }, true);
 $('#spawnSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) spawnSheet(false); if (e.target.closest('[data-back]')) { spawnSheet(false); $('#cmdBtn').click(); } });
-$('#mask').onclick = () => { sheet(false); cmdSheet(false); spawnSheet(false); viewSheet(false); ['secSheet', 'moveSheet', 'loginSheet', 'slashSheet', 'roleSheet', 'notesSheet', 'usageSheet'].forEach(id => sh(id, false)); };
+$('#mask').onclick = () => { sheet(false); cmdSheet(false); spawnSheet(false); viewSheet(false); ['secSheet', 'moveSheet', 'loginSheet', 'slashSheet', 'roleSheet', 'notesSheet', 'usageSheet', 'udSheet'].forEach(id => sh(id, false)); clearTimeout(UD.timer); };
 function slashOff() { if ($('#slashSheet').classList.contains('show')) sh('slashSheet', false); }
 function sh(id, show) {
   // 面板打開時記一筆上一頁，手機按返回只關面板；用按鈕關掉的不倒退（那筆留著，再按返回照常往回）
@@ -3787,13 +3860,78 @@ function paintUsageSheet() {
 }
 function setUsageOpen(open) {
   if (!open && !$('#usageSheet').classList.contains('show')) return;
-  if (open) paintUsageSheet();
+  if (open) { paintUsageSheet(); $('#udOpen').hidden = !CAPS.usageDetail; }
   sh('usageSheet', open);
   $('#usage').setAttribute('aria-expanded', String(open));
 }
 $('#usageSheet').addEventListener('click', e => { if (e.target.closest('[data-close]')) setUsageOpen(false); });
 $('#usage').onclick = () => setUsageOpen(true);
 $('#udet').onclick = e => { if (e.target.closest('.uclose')) setUsageOpen(false); };
+// 用量明細：哪個時段用最多、每天各帳號、各模型、用在哪個資料夾（Claude／Codex／Gemini 各一塊，單位不同不加總）
+const UD = { data: null, days: 7, tab: 'claude', sec: 'heat', timer: null };
+const UDC = ['--ud1', '--ud2', '--ud3', '--ud4', '--ud5', '--ud6'];
+const WDN = '一二三四五六日';
+function udFmt(w) { return w >= 1e8 ? (w / 1e8).toFixed(w >= 1e9 ? 0 : 1) + ' 億' : w >= 1e4 ? Math.round(w / 1e4).toLocaleString() + ' 萬' : String(Math.round(w)); }
+function udPct(w, t) { if (!t) return '0%'; const p = 100 * w / t; return (p >= 10 || p === 0 ? Math.round(p) : p < 1 ? p.toFixed(1) : p.toFixed(1).replace(/\.0$/, '')) + '%'; }
+function udList(l, total, colorOf) {
+  if (!l.length) return '<p class="udnote">沒有紀錄</p>';
+  return '<ol class="udlist">' + l.map((x, i) => { const p = udPct(x.w, total); return `<li><span class="n">${i + 1}</span><span class="nm">${esc(x.name)}</span><b>${p}</b><span class="udb"><i style="--w:${Math.max(1, 100 * x.w / (total || 1))}%${colorOf ? ';--c:var(' + colorOf(x.name) + ')' : ''}"></i></span></li>`; }).join('') + '</ol>';
+}
+function udPaint(anim) {
+  const b = $('#udBody'); if (!b) return;
+  const d = UD.data;
+  if (!d || d.pending) { $('#udTabs').innerHTML = ''; b.innerHTML = '<div class="udempty">正在讀紀錄，第一次約 10～30 秒…</div>'; return; }
+  const ps = d.providers || [];
+  if (!ps.find(p => p.id === UD.tab)) UD.tab = ps[0]?.id || 'claude';
+  $('#udTabs').innerHTML = ps.map(p => `<button role="tab" data-ud="${p.id}" class="${p.id === UD.tab ? 'on' : ''}" aria-selected="${p.id === UD.tab}">${esc(p.label)}</button>`).join('');
+  $('#udDays').querySelectorAll('button').forEach(x => x.classList.toggle('on', +x.dataset.days === UD.days));
+  $('#udSecs').querySelectorAll('button').forEach(x => x.classList.toggle('on', x.dataset.sec === UD.sec));
+  const n = new Date(d.at || Date.now()); $('#udAt').textContent = `${String(n.getHours()).padStart(2, '0')}:${String(n.getMinutes()).padStart(2, '0')} 算的`;
+  const p = ps.find(x => x.id === UD.tab);
+  if (!p) { b.innerHTML = '<div class="udempty">這台電腦沒有可以算的紀錄</div>'; return; }
+  const col = name => UDC[Math.max(0, p.series.indexOf(name)) % UDC.length];
+  const max = Math.max(0, ...p.heat.flat());
+  const ticks = Array.from({ length: 8 }, (_, i) => `<span class="hx${i % 2 ? ' m3' : ''}">${i * 3}</span>`).join('');
+  const hm = `<span></span>${ticks}` + p.heat.map((row, di) => `<span class="wd">${WDN[di]}</span>` + row.map((w, h) => `<i class="${p.peak && p.peak.d === di && p.peak.h === h ? 'pk' : ''}" style="--a:${max ? Math.round(8 + 92 * w / max) : 0}%" title="週${WDN[di]} ${h} 點：${udPct(w, p.total)}"></i>`).join('')).join('');
+  const dmax = Math.max(0, ...p.days.map(x => Object.values(x.v).reduce((s, v) => s + v, 0)));
+  const every = p.days.length > 10 ? 5 : 1;
+  const bars = p.days.map((x, i) => { const t = Object.values(x.v).reduce((s, v) => s + v, 0); return `<div class="col" title="${x.d}（${x.wd}）：${udPct(t, p.total)}"><div class="stk" style="height:${dmax ? Math.max(t ? 1 : 0, 100 * t / dmax) : 0}%">${p.series.filter(s => x.v[s]).map(s => `<span style="flex:${x.v[s]};background:var(${col(s)})"></span>`).join('')}</div><span class="lb">${(p.days.length - 1 - i) % every ? '' : x.d}</span></div>`; }).join('');
+  const peak = p.peak ? `最忙：<b>週${WDN[p.peak.d]} ${p.peak.h} 點</b>` : '這段時間沒有紀錄';
+  b.innerHTML = `<p class="udsum">${UD.days} 天共 <b>${udFmt(p.total)}</b>（加權用量：輸入＋輸出＋寫入快取＋讀取快取打一折）${p.note ? '・' + esc(p.note) : ''}${p.error ? '・' + esc(p.error) : ''}</p>
+  <div class="udgrid" data-show="${UD.sec}">
+    <section class="udcard" data-sec="heat"><h3>哪個時段用最多</h3><p class="udpeak" id="udPeak">${peak}</p><div class="udhm">${hm}</div></section>
+    <section class="udcard" data-sec="day"><h3>每天用量</h3><div class="udbars">${bars}</div><div class="udleg">${p.series.map(s => `<span style="--c:var(${col(s)})">${esc(s)}</span>`).join('')}</div></section>
+    <div class="udside">
+      <section class="udcard" data-sec="acct"><h3>各帳號</h3>${udList(p.accts, p.total, col)}</section>
+      <section class="udcard" data-sec="model"><h3>各模型</h3>${udList(p.models, p.total)}</section>
+      <section class="udcard" data-sec="folder"><h3>用在哪個資料夾</h3>${udList(p.folders, p.total)}</section>
+    </div>
+  </div>`;
+  b.classList.toggle('anim', !!anim);
+}
+async function udLoad() {
+  clearTimeout(UD.timer);
+  const days = UD.days;
+  try {
+    const j = await api('/api/usage-detail?days=' + days, null, 25000);
+    if (days !== UD.days) return;
+    const was = UD.data; UD.data = j; udPaint(!was || was.pending || was.days !== j.days);
+    if (j.pending && $('#udSheet').classList.contains('show')) UD.timer = setTimeout(udLoad, 3000);
+  } catch (e) { if (!UD.data || UD.data.pending) $('#udBody').innerHTML = `<div class="udempty">${esc(e.message)}</div>`; }
+}
+function udOpen(open) {
+  if (open) { if (UD.data && UD.data.days !== UD.days) UD.data = null; udPaint(true); udLoad(); }
+  else clearTimeout(UD.timer);
+  sh('udSheet', open);
+}
+$('#udOpen').onclick = () => { setUsageOpen(false); udOpen(true); };
+$('#udSheet').addEventListener('click', e => {
+  if (e.target.closest('[data-close]')) return udOpen(false);
+  if (e.target.closest('[data-udback]')) { udOpen(false); return setUsageOpen(true); }
+  const t = e.target.closest('[data-ud]'); if (t) { UD.tab = t.dataset.ud; return udPaint(true); }
+  const s = e.target.closest('[data-sec]'); if (s && s.parentElement.id === 'udSecs') { UD.sec = s.dataset.sec; return udPaint(false); }
+  const dy = e.target.closest('[data-days]'); if (dy && +dy.dataset.days !== UD.days) { UD.days = +dy.dataset.days; UD.data = null; udPaint(true); udLoad(); }
+});
 
 // 停止、指令
 $('#stopBtn').onclick = async () => { if (!confirm('叫它停下手上的事？（對話不會不見）')) return; try { await api('/api/key', { key: CUR.key, k: 'esc' }); setTimeout(() => loadMsgs(false), 800); } catch (e) { alert(e.message); } };

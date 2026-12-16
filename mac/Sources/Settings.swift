@@ -107,8 +107,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     func show() {
         providerTick = 0
         refresh()
-        window.makeKeyAndOrderFront(nil)
+        // 從膠囊齒輪、Dock 右鍵點進來時 App 可能不在前景：先叫到前景，再把設定視窗放到最前面。
         NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         timer?.invalidate()
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.refresh() } }
         RunLoop.main.add(t, forMode: .common)

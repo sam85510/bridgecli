@@ -34,6 +34,12 @@ enum Server {
 }
 
 // 一個螢幕的幾何資料。從 NSScreen 讀出來，排版規則只吃這份，離線測試才測得到。
+// 設定入口的字（膠囊展開後的齒輪、Dock 圖示右鍵）。
+enum SettingsEntry {
+    static let gear = "設定"
+    static let dockMenu = "設定…"
+}
+
 struct ScreenGeometry: Equatable {
     var frame: CGRect
     var visible: CGRect
@@ -107,10 +113,11 @@ enum Island {
     }
     static func screens(_ all: [ScreenGeometry], prefs: IslandPrefs, count: Int) -> [Int] { screens(all, prefs: prefs, active: count > 0) }
     // 膠囊外框：以瀏海（沒有就螢幕頂中間）為中心、頂端貼齊螢幕頂；寬不小於瀏海，不超出螢幕。
-    static func frame(on s: ScreenGeometry, size: CGSize) -> CGRect {
+    // shift：外框中心從瀏海中心往右挪多少（讓位：右邊放不下時膠囊只長在左邊，shift 是負的）。
+    static func frame(on s: ScreenGeometry, size: CGSize, shift: CGFloat = 0) -> CGRect {
         let a = s.anchor
         let w = min(max(size.width, a.width), s.frame.width)
-        let x = min(max(a.midX - w / 2, s.frame.minX), s.frame.maxX - w)
+        let x = min(max(a.midX + shift - w / 2, s.frame.minX), s.frame.maxX - w)
         return CGRect(x: x, y: s.frame.maxY - size.height, width: w, height: size.height)
     }
     // 選單列圖示旁的數字：0 不顯示。

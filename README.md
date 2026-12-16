@@ -10,8 +10,8 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.4 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
-| 2 | Mac App | **v0.4.2 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 1 | Web (server + phone page) | **v0.9.5 Beta** | Used daily on macOS by the author. Automated tests and clean-machine install checks pass on macOS (with Claude Code, and with only Codex installed). Linux is not tested regularly. |
+| 2 | Mac App | **v0.4.3 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
 ## Features
@@ -27,7 +27,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Push notifications** — get notified when a session finishes, asks you something, or waits for a permission decision.
 - **File upload** — send a file (up to 30 MB) from the phone to the computer and reference it in a session.
 - **Terminal sessions too** — sessions you start in a normal terminal with `bridgecli-run` show up on the phone as well.
-- **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page.
+- **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page. Tap the usage ring, then **Usage details** to see, for the last 7 or 30 days, which hours you use most (weekday × hour heat map), daily use per account, and the share by account, model and workspace folder — for Claude, Codex and Gemini separately (their units differ, so they are not added together). Numbers come from each tool's local session logs; Gemini may show less than its quota page.
 - **Claude in Chrome** — sessions started from the phone get `--chrome` automatically when the Claude in Chrome extension is installed.
 - **Auto-compact from the menu** — in a Claude session, the small menu at the top right can turn auto-compact on or off and set when it compacts (auto, 200K, 350K, 500K, 1M). Turning it on or off changes that account's Claude Code settings file, so it applies to every Claude session using that file (including ones started on the computer); the menu says which accounts are affected, and the file is backed up first (last 20 kept). The compact point is sent to the session as `/autocompact` and changes that account's current model; if the session is busy, it takes effect once it is idle. If you turn auto-compact off, a full session stops until you compact it yourself.
 - **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
@@ -94,6 +94,7 @@ Other top‑level fields and their defaults (see `DEFAULTS` in `server.mjs`):
 | `claude.accounts` | `[{ "id": "claude", "label": "Claude", "command": "claude", "configDir": null }]` (`configDir` null = `CLAUDE_CONFIG_DIR` or `~/.claude`) |
 | `claude.chrome` | `"auto"` — add `--chrome` when Claude in Chrome is installed; `true` always, `false` never |
 | `claude.resumeChoice` | `"summary"` — when Claude asks how to resume a long session, pick "Resume from summary"; `"full"` picks the full session, `"off"` leaves it to you |
+| `claude.autoRemoteControl` | `false` — `true`: after switching provider, waking a sleeping session, or rejoining after a restart, a Claude session that had Remote Control (`/remote-control`) on gets it turned on again (with `true`, the manager window from `notify.managerTitle` always gets it); nothing is sent if the screen already shows it on |
 | `codex` | `{ "enabled": "auto", "command": "codex", "home": null }` (`home` null = `CODEX_HOME` or `~/.codex`) |
 | `gemini` | `{ "enabled": "auto", "command": "agy", "brainDir": "~/.gemini/antigravity-cli/brain" }` |
 | `push` | `{ "enabled": "auto" }` |
@@ -276,14 +277,18 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - Using a different ticket folder: set `BRIDGECLI_HANDOFF_DIR` for the main window and set `handoff.tickets` to `{ "format": "markdown-sidecar", "directory": "<same absolute path>" }` in BridgeCLI's config, then restart both.
 - `"handoff": { "tickets": null }` turns the feature off. Setting `handoff.tickets.launchArgv` (with `format` and an existing `directory`) replaces the built-in behaviour with your own command; BridgeCLI then neither sends the first prompt nor delivers conclusions.
 
-## Mac App (v0.4.2 Beta)
+### Rule checkup skill (optional)
+
+`skills/rule-checkup` is a Claude Code skill that measures what your sessions load at start (CLAUDE.md files, rules, plugin and skill descriptions, memory), finds repeated or conflicting rules, oversized files, and plugins or skills you have not used recently (14 days by default), and proposes savings with before/after numbers. It only reads until you approve a specific change; every change is backed up and can be restored. Install with `python3 skills/rule-checkup/scripts/install.py`, then type `/rule-checkup` in a new Claude Code session. Details: [skills/rule-checkup/README.md](skills/rule-checkup/README.md).
+
+## Mac App (v0.4.3 Beta)
 
 The Mac App gives you:
 
 - **one native window** that opens the same web page;
 - **a background helper** that keeps the server running;
 - **macOS notifications** when a session finishes, waits for you, or hits an error (click one to open that session);
-- **a notch pill** (Dynamic Island style) next to the notch that shows the most urgent session, and a waiting count next to the menu bar icon. Hover the pill to expand it: when the permission prompt can be read in full, you can press **Allow / Deny** right from the notch (otherwise only Open is shown, and the screen is checked again before any key is sent), type a reply, or stop a running session. These **really send keys to the CLI**; if you don't want that, turn it off in Settings › 動態島 (Dynamic Island) by unchecking the first box. On screens without a notch the pill appears at the top center only if "show on external displays" is on;
+- **a notch pill** (Dynamic Island style) next to the notch that shows the most urgent session, and a waiting count next to the menu bar icon. Hover the pill to expand it: when the permission prompt can be read in full, you can press **Allow / Deny** right from the notch (otherwise only Open is shown, and the screen is checked again before any key is sent), type a reply, or stop a running session. These **really send keys to the CLI**; if you don't want that, turn it off in Settings › 動態島 (Dynamic Island) by unchecking the first box. If menu bar icons from other apps leave too little room, the pill narrows (icon + colour dot + count) or grows only to the left, so it never covers them. The expanded pill has a gear that opens Settings; Settings is also in the Dock icon's right-click menu (設定…), in case the menu bar icon is hidden by the notch. On screens without a notch the pill appears at the top center only if "show on external displays" is on;
 - **a Providers section in Settings** that shows whether Claude (each account), Codex and Gemini are installed and signed in, with install instructions or a Sign in button that opens Terminal. Extra Codex and Gemini accounts get their own row; signing one of them in, or "Add account…" (加帳號…), opens the account login page in the main window;
 - **permissions granted once** (Full Disk Access, see below) that the CLIs it starts also get.
 
@@ -388,8 +393,8 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.4 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
-| 2 | Mac App | **v0.4.2 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島，左右切換對話）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.5 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試和「乾淨電腦安裝」檢查都通過（有裝 Claude Code 的、只裝 Codex 的都測過）。Linux 沒有固定在測。 |
+| 2 | Mac App | **v0.4.3 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島，左右切換對話）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
 ### 功能
@@ -405,7 +410,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **推播通知**：對話做完、在問你、或在等你允許時跳通知。
 - **上傳檔案**：手機傳檔案到電腦（上限 30 MB），在對話裡引用。
 - **終端機開的也看得到**：在一般終端機用 `bridgecli-run` 開的對話，手機也看得到。
-- **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。
+- **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。點用量圓環再按「用量明細」，可以看最近 7 天或 30 天：哪個時段用最多（週幾×小時熱力圖）、每天各帳號用多少、各帳號／模型／資料夾占比；Claude、Codex、Gemini 各一塊（單位不同，不加總）。數字來自各工具存在電腦上的對話紀錄；Gemini 可能比額度頁算的少。
 - **Claude in Chrome**：裝了 Claude in Chrome 擴充，手機開的對話自動帶 `--chrome`。
 - **右上角選單設定自動壓縮**：在 Claude 對話右上角的小選單，可以開關自動壓縮、設定什麼時候壓縮（自動、200K、350K、500K、1M）。開關改的是這個帳號的 Claude Code 設定檔，用同一份設定檔的對話（包括電腦上開的）都會一起改；選單上會寫清楚影響哪些帳號，改之前會先備份設定檔（留最近 20 份）。壓縮時機是送 `/autocompact` 給對話，改的是目前這個模型；對話正在跑時，要等它閒下來才會改。關掉自動壓縮後，對話滿了會停住，要自己按壓縮。
 - **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
@@ -453,6 +458,10 @@ node server.mjs
 最小的 `config.json` 範例和其他欄位預設值，見上面英文段的程式碼區塊和表格（欄位名稱相同）。
 
 Codex、Gemini 的指令在 `PATH` 找得到就自動出現；設 `"enabled": false` 可隱藏。
+
+| 設定 | 預設 | 說明 |
+|---|---|---|
+| `claude.autoRemoteControl` | `false` | 設 `true`：換家、叫醒、重開後接回的 Claude 對話，原本開著遠端控制（`/remote-control`）的會自動再打開一次；設 `true` 時，管理視窗（`notify.managerTitle`）不管原本有沒有開都會打開；畫面上已經開著就不送 |
 
 ### 手機連線
 
@@ -601,14 +610,18 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 - 想換交接單資料夾：主視窗那邊設 `BRIDGECLI_HANDOFF_DIR`，BridgeCLI 設定檔把 `handoff.tickets` 設成 `{ "format": "markdown-sidecar", "directory": "<同一個完整路徑>" }`，兩邊都重開。
 - 不要這個功能：`"handoff": { "tickets": null }`。設了 `handoff.tickets.launchArgv`（加上 `format` 和已經存在的 `directory`）就改用你自己的指令接單，BridgeCLI 不貼第一句、也不幫你傳結論。
 
-### Mac App（v0.4.2 Beta）
+#### 規則健檢技能（選裝）
+
+`skills/rule-checkup` 是一個 Claude Code 技能：量出每次開工會載入多少東西（CLAUDE.md、規則、外掛和技能說明、記憶），找出重複或互相打架的規則、太長的檔、最近沒用到的外掛和技能（預設 14 天），再列出可以省多少、前後對照。你對某一項說好之前只讀不改；每次修改都會先備份，可以還原。安裝：`python3 skills/rule-checkup/scripts/install.py`，開新的 Claude Code 對話打 `/rule-checkup`。說明：[skills/rule-checkup/README.md](skills/rule-checkup/README.md)。
+
+### Mac App（v0.4.3 Beta）
 
 Mac App 有這幾樣：
 
 - **一個原生視窗**，開的是同一個網頁；
 - **背景小幫手**，讓伺服器一直開著；
 - **macOS 系統通知**：對話做完、在等你、出錯時跳通知，點了直接打開那個對話；
-- **動態島（瀏海膠囊）**：貼在瀏海兩側，顯示最急的一個對話；選單列圖示旁也有等你數。滑過去會展開，權限詢問讀得完整時，**能從瀏海直接按「允許／拒絕」**（讀不完整只給「打開對話」；送鍵前會再比對一次畫面）、打字回覆、停止在跑的對話，**會真的送鍵給 CLI**；不想要可以在設定頁「動態島」關掉；沒有瀏海的螢幕，要勾「外接螢幕也顯示」才會出現在上方中間；
+- **動態島（瀏海膠囊）**：貼在瀏海兩側，顯示最急的一個對話；選單列圖示旁也有等你數。滑過去會展開，權限詢問讀得完整時，**能從瀏海直接按「允許／拒絕」**（讀不完整只給「打開對話」；送鍵前會再比對一次畫面）、打字回覆、停止在跑的對話，**會真的送鍵給 CLI**；不想要可以在設定頁「動態島」關掉；選單列右邊別的 App 圖示太多時，膠囊會自己收窄（只留記號、顏色點、件數），或只往左邊長，不會蓋住那些圖示；膠囊展開後有齒輪可以開設定，Dock 圖示按右鍵也有「設定…」，選單列圖示被瀏海擋住時也找得到；沒有瀏海的螢幕，要勾「外接螢幕也顯示」才會出現在上方中間；
 - **設定頁「供應商」**：看 Claude（每個帳號）、Codex、Gemini 有沒有裝、有沒有登入；沒裝給安裝說明，沒登入按「登入」會打開終端機跑登入指令。Codex、Gemini 多加的帳號一個帳號一列，按那一列的「登入」或「加帳號…」會打開主視窗的帳號登入頁；
 - **權限授權一次**（完整磁碟取用，見下面），它開的 CLI 也一起拿到。
 

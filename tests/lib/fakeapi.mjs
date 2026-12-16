@@ -89,6 +89,7 @@ export async function startFakeApi(state = defaultState()) {
       case '/api/unqueue': state.queue = state.queue.filter(q => q.id !== body?.id); return json({ ok: true });
       case '/api/clis': return json({ list: [], role: null });
       case '/api/usage': return json({ usage: state.usage || [] });
+      case '/api/usage-detail': return json(state.usageDetail ? state.usageDetail(Number(u.searchParams.get('days')) || 7, state) : { pending: true }); // 用量明細：state.usageDetail(days) 回罐頭資料
       case '/api/sections': return json({ sections: ['ws'] });
       case '/api/cmds': return json(state.cmds || { official: [], mine: [] }); // state.cmds：指令清單（測斜線清單）
       case '/api/stt': state.sttCount++; return json({ text: '段' + state.sttCount });

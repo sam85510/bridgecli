@@ -41,6 +41,8 @@ export async function launchChrome({ extraArgs = [] } = {}) {
       cdp.close();
       await Promise.race([new Promise(r => proc.once('exit', r)), sleep(3000)]);
       killTree(proc);
+      // Chrome 會順手帶起 GoogleUpdater／crashpad，它們接著 Chrome 的錯誤輸出（stderr）活很久；不放掉我們這端，整套測試跑完程序不會結束
+      try { proc.stderr?.destroy(); proc.unref(); } catch { }
       for (let i = 0; i < 10; i++) { try { fs.rmSync(profile, { recursive: true, force: true }); break; } catch { await sleep(200); } }
     },
   };

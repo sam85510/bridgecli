@@ -151,24 +151,24 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     let approveBoard = IslandBoard.build(list([row("a", "wait", 1)]), replied: none, dismissed: none)
     var sc = IslandScene(board: approveBoard, expanded: true, notch: 187, bar: 32, approval: prompt, approvalLoaded: true)
     var L = Surface.layout(sc)
-    check(L.controls.map { $0.0 } == [.open(0), .deny, .allow] && L.box != nil && L.note == nil && L.input == nil, "展開等允許：在問什麼＋允許、拒絕、打開對話")
+    check(L.controls.map { $0.0 }.filter { $0 != .settings } == [.open(0), .deny, .allow] && L.box != nil && L.note == nil && L.input == nil, "展開等允許：在問什麼＋允許、拒絕、打開對話")
     check(L.width >= 380 && L.controls.allSatisfy { CGRect(x: 0, y: 0, width: L.width, height: L.height).contains($0.1) }, "按鈕都在展開範圍裡")
     check(L.controls.last?.1.maxX == L.width - Surface.pad, "允許在最右邊")
     sc.approvalLoaded = false
-    check(Surface.layout(sc).controls.map { $0.0 } == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀取") == true, "還沒讀到畫面：只給打開對話")
+    check(Surface.layout(sc).controls.map { $0.0 }.filter { $0 != .settings } == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀取") == true, "還沒讀到畫面：只給打開對話")
     sc.approvalLoaded = true; sc.approval = nil
-    check(Surface.layout(sc).controls.map { $0.0 } == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀不到") == true, "讀不到在問什麼：只給打開對話")
+    check(Surface.layout(sc).controls.map { $0.0 }.filter { $0 != .settings } == [.open(0)] && Surface.layout(sc).note?.text.hasPrefix("讀不到") == true, "讀不到在問什麼：只給打開對話")
     var cut = prompt!; cut.truncated = true
     sc.approval = cut
-    check(Surface.layout(sc).controls.map { $0.0 } == [.open(0)] && Surface.layout(sc).note?.text.contains("沒有完整") == true, "截斷時不給允許，只給打開對話")
+    check(Surface.layout(sc).controls.map { $0.0 }.filter { $0 != .settings } == [.open(0)] && Surface.layout(sc).note?.text.contains("沒有完整") == true, "截斷時不給允許，只給打開對話")
     let pendScene = IslandScene(board: IslandBoard.build(list([], pending: #"[{"name":"p1","what":"新","ask":true,"at":3}]"#), replied: none, dismissed: none),
                                 expanded: true, notch: 187, bar: 32, approval: prompt, approvalLoaded: true)
-    check(Surface.layout(pendScene).controls.map { $0.0 } == [.open(0)], "不能從這裡打字的（新視窗）：不給允許")
+    check(Surface.layout(pendScene).controls.map { $0.0 }.filter { $0 != .settings } == [.open(0)], "不能從這裡打字的（新視窗）：不給允許")
 
     let qBoard = IslandBoard.build(list([row("q", "ask", 1)]), replied: none, dismissed: none)
     sc = IslandScene(board: qBoard, expanded: true, notch: 187, bar: 32, reply: "第一行\n第二行\n第三行\n第四行")
     L = Surface.layout(sc)
-    check(L.input != nil && L.controls.map { $0.0 } == [.open(0)] && L.body.first?.lines.count == 4, "展開等你回：回覆前幾行＋輸入框＋打開對話")
+    check(L.input != nil && L.controls.map { $0.0 }.filter { $0 != .settings } == [.open(0)] && L.body.first?.lines.count == 4, "展開等你回：回覆前幾行＋輸入框＋打開對話")
     check(!L.input!.intersects(L.controls[0].1) && L.input!.maxX < L.controls[0].1.minX, "輸入框和按鈕不重疊")
     sc.reply = (1...9).map { "第 \($0) 行" }.joined(separator: "\n")
     check(Surface.layout(sc).body.first?.lines.count == ReplyText.maxLines, "回覆太長：最多 4 行")
@@ -178,10 +178,10 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     check(Surface.layout(IslandScene(board: roBoard, expanded: true, notch: 187, bar: 32)).input == nil, "不能打字的對話：沒有輸入框")
     let fBoard = IslandBoard.build(list([row("f", "idle", 300)], notes: errNote), replied: none, dismissed: none)
     L = Surface.layout(IslandScene(board: fBoard, expanded: true, notch: 187, bar: 32))
-    check(L.controls.map { $0.0 } == [.open(0), .dismiss] && !(L.body.first?.lines.isEmpty ?? true), "展開出錯：錯誤那句＋打開對話、知道了")
+    check(L.controls.map { $0.0 }.filter { $0 != .settings } == [.open(0), .dismiss] && !(L.body.first?.lines.isEmpty ?? true), "展開出錯：錯誤那句＋打開對話、知道了")
     let wBoard = IslandBoard.build(list([row("w1", "busy", 1), row("w2", "busy", 4, type: false), row("w3", "busy", 3), row("w4", "busy", 2)]), replied: none, dismissed: none)
     L = Surface.layout(IslandScene(board: wBoard, expanded: true, notch: 187, bar: 32))
-    check(L.rows.count == 3 && L.controls.map { $0.0 } == [.row(0), .row(1), .stop(1), .row(2), .stop(2)] && L.footer != nil, "展開在跑：最多 3 列，能打字的才有停止，還有 N 件")
+    check(L.rows.count == 3 && L.controls.map { $0.0 }.filter { $0 != .settings } == [.row(0), .row(1), .stop(1), .row(2), .stop(2)] && L.footer != nil, "展開在跑：最多 3 列，能打字的才有停止，還有 N 件")
     check(zip(L.controls, L.controls.dropFirst()).allSatisfy { !$0.0.1.intersects($0.1.1) || $0.0.0 == $0.1.0 }, "點一列和停止不重疊")
     check(IslandControl.stop(0).label == "停止" && IslandControl.open(0).label == "打開對話" && IslandControl.dismiss.label == "知道了", "按鈕字")
     let note = IslandScene(board: approveBoard, expanded: true, notch: 187, bar: 32, approval: prompt, approvalLoaded: true, notice: "CLI 的畫面變了")
@@ -226,7 +226,7 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
     var planScene = IslandScene(board: planBoard, expanded: true, notch: 187, bar: 32)
     planScene.approval = plan; planScene.approvalLoaded = true
     let planLayout = Surface.layout(planScene)
-    check(planLayout.controls.map { $0.0 } == [IslandControl.open(0)], "計畫畫面：膠囊只給「打開對話」")
+    check(planLayout.controls.map { $0.0 }.filter { $0 != .settings } == [IslandControl.open(0)], "計畫畫面：膠囊只給「打開對話」")
     check(planLayout.note?.1.contains("Yes, and auto-accept edits") == true, "計畫畫面：膠囊寫出第一項的字")
     // 送之前再抓一次，一樣才按
     check(ApprovalGuard.key(allow: true, shown: prompt, now: prompt) == "1" && ApprovalGuard.key(allow: false, shown: prompt, now: prompt) == "3", "畫面沒變：允許 1、拒絕 3")
@@ -394,4 +394,92 @@ check(IslandName.short("🔧5 修登入頁｜前端") == "修登入頁", "開頭
           && wheel.feed(dx: 0, dy: 1, precise: false, ended: false, now: 1.5) == -1, "滾輪：一格切一個，太快的不算")
     let ovSrc2 = (try? String(contentsOfFile: "Sources/Overlays.swift", encoding: .utf8)) ?? ""
     check(ovSrc2.contains("guard !editing, delta != 0"), "切換：打字時不切（免得回覆送錯對話）")
+    // ── 讓位：膠囊收起時不蓋選單列右邊別的 App 的圖示 ──
+    let mbpR = ScreenGeometry(frame: CGRect(x: 0, y: 0, width: 1512, height: 982), visible: CGRect(x: 0, y: 0, width: 1512, height: 950),
+                              safeTop: 32, left: CGSize(width: 662.5, height: 32), right: CGSize(width: 662.5, height: 32))
+    let extR = ScreenGeometry(frame: CGRect(x: 1512, y: -200, width: 2560, height: 1440), visible: CGRect(x: 1512, y: -200, width: 2560, height: 1415))
+    // 視窗清單（CG 座標，主螢幕左上原點）：自己的膠囊、選單列本身（layer 24）、大視窗都不算圖示。
+    let wins = [MenuBarRoom.Window(number: 1, layer: 25, bounds: CGRect(x: 1000, y: 0, width: 30, height: 32)),
+                MenuBarRoom.Window(number: 2, layer: 25, bounds: CGRect(x: 620, y: 0, width: 280, height: 32)),   // 自己的膠囊
+                MenuBarRoom.Window(number: 3, layer: 24, bounds: CGRect(x: 0, y: 0, width: 1512, height: 32)),    // 選單列
+                MenuBarRoom.Window(number: 4, layer: 25, bounds: CGRect(x: 100, y: 100, width: 300, height: 200)), // 不是圖示
+                MenuBarRoom.Window(number: 5, layer: 0, bounds: CGRect(x: 1100, y: 0, width: 30, height: 32))]
+    let got = MenuBarRoom.icons(wins, skip: [2], primaryHeight: 982)
+    check(got == [CGRect(x: 1000, y: 950, width: 30, height: 32)], "讓位：只挑 layer 25 的小圖示、排除自己的膠囊，換成螢幕座標")
+    check(MenuBarRoom.room(on: mbpR, icons: got) == MenuBarRoom.Room(left: 662, right: 144), "讓位：瀏海右邊到最近的圖示留 6pt")
+    let hidden = CGRect(x: 700, y: 950, width: 30, height: 32)    // 系統藏到瀏海後面的
+    let lower = CGRect(x: 900, y: 600, width: 30, height: 32)     // 不在選單列那一條
+    check(MenuBarRoom.room(on: mbpR, icons: [hidden, lower]).right == 662, "讓位：瀏海後面藏起來的、不在選單列的圖示不算")
+    check(Surface.fit(IslandScene(board: one, notch: 187, bar: 32)).style == .full, "讓位：不知道圖示在哪（預覽、舊路）時照舊")
+
+    func pillFrame(_ b: IslandBoard, _ g: ScreenGeometry, icons: [CGRect]) -> (CGRect, IslandFit) {
+        var sc = IslandScene(board: b, notch: g.anchor.width, bar: g.bar)
+        sc.room = MenuBarRoom.room(on: g, icons: icons)
+        let fit = Surface.fit(sc)
+        return (Island.frame(on: g, size: Surface.island(sc).size, shift: fit.shift), fit)
+    }
+    let boards: [(String, IslandBoard)] = [("一件", one), ("可切換", mixed), ("在跑", runs)]
+    for (gname, g) in [("有瀏海", mbpR), ("沒瀏海", extR)] {
+        let a = g.anchor
+        for (bname, b) in boards {
+            var overlap = 0, uncovered = 0, styles: [IslandFit.Style] = []
+            // 最近的圖示從瀏海右邊 0pt 一路挪到 600pt 外
+            for d in stride(from: CGFloat(0), through: 600, by: 5) {
+                let icon = CGRect(x: a.maxX + d, y: g.frame.maxY - g.bar, width: 28, height: g.bar)
+                let more = CGRect(x: icon.maxX + 4, y: icon.minY, width: 40, height: g.bar)
+                let (f, fit) = pillFrame(b, g, icons: [icon, more])
+                if f.intersects(icon) || f.intersects(more) { overlap += 1 }
+                if g.notch != nil && (f.minX > a.minX + 0.5 || f.maxX < a.maxX - 0.5) { uncovered += 1 }
+                if styles.last != fit.style { styles.append(fit.style) }
+            }
+            check(overlap == 0, "讓位：圖示在 0～600pt 各種位置，收合的膠囊都不重疊（\(gname)、\(bname)）")
+            check(uncovered == 0, "讓位：膠囊一定蓋住整個瀏海（\(gname)、\(bname)）")
+            check(styles.first == .tuck && styles.last == .full, "讓位：越擠越窄（只長左邊→收窄→照舊），\(gname)、\(bname) 實際 \(styles)")
+        }
+    }
+    // 收窄：只留記號＋顏色點＋件數；只長左邊時外框右緣就是瀏海右緣。
+    let tight = CGRect(x: mbpR.notch!.maxX + 10, y: 950, width: 28, height: 32)
+    let (ft, fitT) = pillFrame(mixed, mbpR, icons: [tight])
+    check(fitT.style == .tuck && ft.maxX == mbpR.notch!.maxX && fitT.right == 0, "讓位：右邊只剩 10pt → 只長在左邊，右緣貼著瀏海")
+    let mid = CGRect(x: mbpR.notch!.maxX + 50, y: 950, width: 28, height: 32)
+    let (fm, fitM) = pillFrame(mixed, mbpR, icons: [mid])
+    check(fitM.style == .slim && fm.midX == mbpR.notch!.midX && fm.width < Surface.compactWidth(IslandScene(board: mixed, notch: 187, bar: 32)), "讓位：右邊剩 50pt → 收窄、還是以瀏海為中心")
+    // 箭頭位置固定照舊：同一個空間下，切到名字長短不同的每一個，收合寬度都一樣（用能用的最寬算）。
+    for d: CGFloat in [50, 110, 150, 400] {
+        var widths = Set<CGFloat>(), cur: Avatar.Destination? = nil
+        for _ in 0..<mixed.queue.count {
+            let b = mixed.focused(on: cur)
+            widths.insert(pillFrame(b, mbpR, icons: [CGRect(x: mbpR.notch!.maxX + d, y: 950, width: 28, height: 32)]).0.width)
+            cur = b.step(1)
+        }
+        check(widths.count == 1, "讓位：右邊剩 \(Int(d))pt 時左右切換，收合寬度不變")
+    }
+    // 名字截短那一段：寬度剛好用到能用的最寬。
+    let roomy = CGRect(x: mbpR.notch!.maxX + 110, y: 950, width: 28, height: 32)
+    let (fr, fitR) = pillFrame(mixed, mbpR, icons: [roomy])
+    check(fitR.style == .full && fr.maxX <= roomy.minX - MenuBarRoom.gap && fr.maxX >= roomy.minX - MenuBarRoom.gap - 1, "讓位：放得下標籤但放不下全名 → 名字截短、用到能用的最寬")
+    // 展開（滑過去）照舊以瀏海為中心，可以蓋過選單列，移開就收回。
+    var exR = IslandScene(board: mixed, expanded: true, notch: 187, bar: 32); exR.room = MenuBarRoom.Room(left: 600, right: 10)
+    check(Island.frame(on: mbpR, size: Surface.island(exR).size).midX == mbpR.notch!.midX && Surface.layout(exR).width == Surface.expandedWidth, "讓位：展開照舊置中、寬 380")
+    let ovSrc3 = (try? String(contentsOfFile: "Sources/Overlays.swift", encoding: .utf8)) ?? ""
+    check(ovSrc3.contains("CGWindowListCopyWindowInfo") && ovSrc3.contains("s.room = MenuBarRoom.room"), "讓位：App 真的讀選單列圖示並交給膠囊排版")
+    // ── 設定入口：膠囊展開後標題列一顆小齒輪 ──
+    for (name, sc) in [("等允許", IslandScene(board: IslandBoard.build(five, replied: ["r"], dismissed: none), expanded: true, notch: 187, bar: 32)),
+                       ("一件", IslandScene(board: one, expanded: true, notch: 187, bar: 32)),
+                       ("在跑", IslandScene(board: runs, expanded: true, notch: 187, bar: 32))] {
+        let L = Surface.layout(sc)
+        let gear = L.controls.first { $0.0 == .settings }?.1
+        let others = L.controls.filter { $0.0 != .settings && !{ if case .row = $0.0 { return true }; return false }($0) }.map(\.1)
+        check(gear != nil && gear!.maxX <= L.width - Surface.pad && gear!.minY >= sc.bar && gear!.maxY <= L.header + 42,
+              "設定入口：展開後標題列有小齒輪（\(name)）")
+        check(gear.map { g in others.allSatisfy { !$0.intersects(g) } } ?? false, "設定入口：齒輪不跟其他按鈕（‹ ›）重疊（\(name)）")
+    }
+    check(Surface.layout(IslandScene(board: one, notch: 187, bar: 32)).controls.isEmpty, "設定入口：收合時沒有齒輪（不多佔寬）")
+    let ovSrc4 = (try? String(contentsOfFile: "Sources/Overlays.swift", encoding: .utf8)) ?? ""
+    let mainSrc2 = (try? String(contentsOfFile: "Sources/main.swift", encoding: .utf8)) ?? ""
+    let setSrc = (try? String(contentsOfFile: "Sources/Settings.swift", encoding: .utf8)) ?? ""
+    check(ovSrc4.contains("case .settings:") && ovSrc4.contains("openSettings?()"), "設定入口：膠囊齒輪接到打開設定")
+    check(mainSrc2.contains("func applicationDockMenu") && mainSrc2.contains("SettingsEntry.dockMenu"), "設定入口：Dock 圖示右鍵有「設定…」")
+    check(setSrc.contains("NSApp.activate(ignoringOtherApps: true)") && setSrc.contains("makeKeyAndOrderFront"), "設定入口：打開設定會帶到最前面")
+
 }

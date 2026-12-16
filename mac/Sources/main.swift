@@ -42,6 +42,7 @@ final class App: NSObject, NSApplicationDelegate {
         let client = IslandClient(base: Server.local, session: feed.session)
         overlays.link = IslandLink(screen: { await client.screen($0) }, reply: { await client.reply($0) },
                                    command: { await client.command($0) })
+        overlays.openSettings = { [weak self] in self?.settings.show() }
         overlays.dismissError = { [weak self] id in self?.dismissed.insert(id); self?.rebuild() }
         overlays.replied = { [weak self] key in self?.replies.seen(key); self?.rebuild() }
         overlays.refresh = { [weak self] in
@@ -128,6 +129,14 @@ final class App: NSObject, NSApplicationDelegate {
         else { try? line.write(toFile: path, atomically: true, encoding: .utf8) }
     }
     @objc func showSettings() { settings.show() }
+    // Dock 圖示右鍵選單：加「設定…」（選單列圖示被瀏海或太多圖示擠掉時也找得到）。
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let m = NSMenu()
+        let a = NSMenuItem(title: SettingsEntry.dockMenu, action: #selector(showSettings), keyEquivalent: "")
+        a.target = self
+        m.addItem(a)
+        return m
+    }
     @objc func reloadMain() { main.reload() }
     // 點 Dock 圖示或再點一次 App 圖示：打開主視窗。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

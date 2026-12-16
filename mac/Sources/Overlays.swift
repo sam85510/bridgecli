@@ -41,6 +41,7 @@ final class Overlays {
     var dismissError: ((String) -> Void)?
     var replied: ((String) -> Void)?       // 送出回覆或打開：這則算看過了
     var refresh: (() -> Void)?             // 按了之後叫 App 早一點重讀清單
+    var openSettings: (() -> Void)?        // 展開後標題列的小齒輪
     // 等你數變了就通知（選單列圖示的數字用）。
     var counted: ((Int, Bool) -> Void)?
     private var reportedPill: Bool?
@@ -58,7 +59,7 @@ final class Overlays {
     func update(board next: IslandBoard, count: Int) {
         if self.count != count { self.count = count; reportedPill = pillShown; counted?(count, pillShown) }
         if editing { waitingBoard = next; return }
-        guard next != source else { if expandedScreen != nil { loadDetail(force: true) }; return }
+        guard next != source else { if expandedScreen != nil { loadDetail(force: true) } else { recheckIcons() }; return }
         let before = board
         source = next
         // 切到的那一個不在了（處理完、關掉）：回到最急的。
@@ -133,6 +134,7 @@ final class Overlays {
 
     func scene(for screen: Int, geometry g: ScreenGeometry) -> IslandScene {
         var s = IslandScene(board: board, expanded: expandedScreen == screen && board.mode != .idle, notch: g.anchor.width, bar: g.bar)
+        s.room = MenuBarRoom.room(on: g, icons: icons)
         if let key = board.primary?.key {
             if board.mode == .approval, approval?.key == key { s.approval = approval?.prompt; s.approvalLoaded = approval?.loaded ?? false }
             if board.mode == .question || board.mode == .replied, reply?.key == key { s.reply = reply?.text }
@@ -141,17 +143,43 @@ final class Overlays {
         return s
     }
 
+    // ── 讓位：選單列上別的 App 的小圖示 ──
+    // 每次畫膠囊前重讀一次（清單每 5 秒輪一次也會順便看圖示有沒有變）。自己的膠囊不算圖示；
+    // BridgeCLI 自己在選單列的圖示要算（也不能蓋）。
+    private(set) var icons: [CGRect] = []
+    var readIcons: (Set<Int>) -> [CGRect] = { skip in
+        let raw = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        let windows = raw.compactMap { d -> MenuBarRoom.Window? in
+            guard let layer = d[kCGWindowLayer as String] as? Int, layer == MenuBarRoom.statusLayer,
+                  let n = d[kCGWindowNumber as String] as? Int,
+                  let b = d[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return nil }
+            return MenuBarRoom.Window(number: n, layer: layer, bounds: r)
+        }
+        let primary = NSScreen.screens.first?.frame.height ?? 0
+        return MenuBarRoom.icons(windows, skip: skip, primaryHeight: primary)
+    }
+    private func ownWindows() -> Set<Int> { Set(pills.values.map(\.windowNumber)) }
+    // 圖示變了才重畫（給輪詢用）。
+    func recheckIcons() {
+        let now = readIcons(ownWindows())
+        if now != icons, !pills.isEmpty { drawPills() }
+    }
+
     // 螢幕換了（插拔外接螢幕、改解析度）也走這裡。
     func drawPills() {
         let all = screens()
+        icons = readIcons(ownWindows())
         let wanted = Set(Island.screens(all, prefs: prefs, active: board.mode != .idle))
         for (i, b) in pills where !wanted.contains(i) { b.orderOut(nil); pills[i] = nil }
         if let e = expandedScreen, !wanted.contains(e) { expandedScreen = nil; hover.collapse() }
         for i in wanted.sorted() {
             let panel = pills[i] ?? makePanel(i)
             let s = scene(for: i, geometry: all[i])
-            let f = Island.frame(on: all[i], size: Surface.island(s).size)
-            panel.apply(s, frame: f, reduceMotion: reduceMotion())
+            var flat = s; flat.expanded = false
+            let fit = Surface.fit(flat)
+            // 收合時照兩耳實際寬度放（只長在左邊時外框往左挪）；展開時照舊以瀏海為中心。
+            let f = Island.frame(on: all[i], size: Surface.island(s).size, shift: s.expanded ? 0 : fit.shift)
+            panel.apply(s, frame: f, compactX: all[i].anchor.minX - fit.left, reduceMotion: reduceMotion())
         }
         if reportedPill != pillShown { reportedPill = pillShown; counted?(count, pillShown) }
     }
@@ -222,6 +250,9 @@ final class Overlays {
             if let k = items[i].key { replied?(k) }
             collapseNow()
             open?(a)
+        case .settings:
+            collapseNow()
+            openSettings?()
         case .dismiss:
             guard let it = board.primary else { return }
             dismissError?(it.errorID)

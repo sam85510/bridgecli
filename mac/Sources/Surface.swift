@@ -13,14 +13,16 @@ struct IslandScene: Equatable {
     var reply: String? = nil              // 等你回／回覆了：最後一則回覆的前幾行
     var placeholder = false               // 預覽用：輸入框畫提示字（App 裡由真的輸入框畫）
     var notice: String? = nil             // 按了之後的結果（送不出去、畫面變了）
+    var room: MenuBarRoom.Room? = nil     // 瀏海左右還能長多寬（讓位給選單列別的圖示）；nil＝不限
     var shown: Bool { board.mode != .idle || expanded }
 }
 
 // 展開後的按鈕。index 指 board.items 第幾個。
 enum IslandControl: Equatable {
-    case allow, deny, open(Int), stop(Int), row(Int), dismiss, prev, next
+    case allow, deny, open(Int), stop(Int), row(Int), dismiss, prev, next, settings
     var label: String {
         switch self {
+        case .settings: SettingsEntry.gear
         case .prev: "‹"
         case .next: "›"
         case .allow: "允許"
@@ -80,7 +82,8 @@ enum Surface {
         return all.prefix(max - 1).map(\.line) + [CTLineCreateTruncatedLine(full, Double(width), .end, dots) ?? full]
     }
 
-    // ── 收合：左耳頭像＋短名字，右耳顏色標籤 ──
+    // ── 收合：左耳 BridgeCLI 記號＋短名字，右耳顏色標籤 ──
+    // 左耳原本的頭像換成 BridgeCLI 記號（同一格 20pt，寬度不變），一看就知道是 BridgeCLI。
     static func earWidth(_ s: IslandScene) -> CGFloat {
         guard let item = s.board.primary else { return Island.wing }
         // 能左右切的時候：寬度不看現在這一個的名字和標籤長短，
@@ -88,16 +91,71 @@ enum Surface {
         let fixed = s.board.canStep
         let name = fixed ? 84 : min(max(textWidth(IslandName.short(item.avatar.title), 12, bold: true), 24), 84)
         let left = 8 + 20 + 6 + name + 10
+        return max(Island.wing, left, rightNeed(s)).rounded(.up)
+    }
+    // 右耳（顏色點＋標籤＋「2/8」或「+N」）要的寬。
+    static func rightNeed(_ s: IslandScene) -> CGFloat {
+        let fixed = s.board.canStep
         let moreText = fixed ? "\(s.board.queue.count)/\(s.board.queue.count)" : Surface.more(s.board)
         let more = moreText.isEmpty ? 0 : 4 + textWidth(moreText, 11, bold: true)
         let tag = fixed ? IslandMode.allCases.map { textWidth($0.tag, 12, bold: true) }.max() ?? 0 : textWidth(s.board.mode.tag, 12, bold: true)
-        let right = 10 + 8 + 6 + tag + more + 10
-        return max(Island.wing, left, right).rounded(.up)
+        return 10 + 8 + 6 + tag + more + 10
     }
-    static func compactWidth(_ s: IslandScene) -> CGFloat { s.notch + earWidth(s) * 2 }
+    // full 最窄：名字最少留 24pt，右耳標籤要完整。
+    static func fullMin(_ s: IslandScene) -> CGFloat {
+        guard s.board.primary != nil else { return Island.wing }
+        return max(Island.wing, 8 + 20 + 6 + 24 + 10, rightNeed(s)).rounded(.up)
+    }
+    // 收窄時右耳的數字：有兩件以上才寫件數。
+    static func slimNumber(_ s: IslandScene) -> String { s.board.total > 1 ? "\(s.board.total)" : "" }
+    static let slimMark: CGFloat = 16
+    static func slimEar(_ s: IslandScene) -> CGFloat {
+        let n = slimNumber(s)
+        let nw = n.isEmpty ? 0 : 4 + textWidth(n, 11, bold: true)
+        return max(7 + slimMark + 7, 8 + 8 + nw + 8).rounded(.up)
+    }
+    static func tuckEar(_ s: IslandScene) -> CGFloat {
+        let n = slimNumber(s)
+        let nw = n.isEmpty ? 0 : 4 + textWidth(n, 11, bold: true)
+        return (7 + slimMark + 7 + 8 + nw + 9).rounded(.up)
+    }
+    // 兩耳怎麼放：放得下照舊；放不下先截短名字（能左右切時就用能用的最寬，切換時寬度不變）；
+    // 再不夠就收窄成記號＋顏色點＋件數；右邊連這個都放不下就只長在左邊。
+    static func fit(_ s: IslandScene) -> IslandFit {
+        let want = earWidth(s)
+        guard let room = s.room else { return IslandFit(style: .full, left: want, right: want) }
+        let r = min(room.left, room.right)
+        if want <= r { return IslandFit(style: .full, left: want, right: want) }
+        if r >= fullMin(s) { return IslandFit(style: .full, left: r, right: r) }
+        let slim = slimEar(s)
+        if r >= slim { return IslandFit(style: .slim, left: slim, right: slim) }
+        return IslandFit(style: .tuck, left: tuckEar(s), right: 0)
+    }
+    static func compactWidth(_ s: IslandScene) -> CGFloat { let f = fit(s); return s.notch + f.left + f.right }
+
+    // BridgeCLI 記號：藍到青綠的圓角方塊＋白色拱橋（跟 App 圖示同一個造型），r 是 y 往上的座標。
+    static func brandMark(_ c: CGContext, _ r: CGRect) {
+        c.saveGState()
+        c.addPath(CGPath(roundedRect: r, cornerWidth: r.width * 0.27, cornerHeight: r.height * 0.27, transform: nil))
+        c.clip()
+        let colors = [CGColor(red: 0.12, green: 0.56, blue: 1, alpha: 1), CGColor(red: 0, green: 0.88, blue: 0.78, alpha: 1)] as CFArray
+        if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
+            c.drawLinearGradient(g, start: CGPoint(x: r.minX, y: r.maxY), end: CGPoint(x: r.maxX, y: r.minY), options: [])
+        }
+        c.restoreGState()
+        c.saveGState()
+        c.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        c.setLineWidth(max(1.3, r.width * 0.1))
+        c.setLineCap(.round)
+        c.addArc(center: CGPoint(x: r.midX, y: r.minY + r.height * 0.31), radius: r.width * 0.27,
+                 startAngle: .pi * 20 / 180, endAngle: .pi * 160 / 180, clockwise: false)
+        c.strokePath()
+        c.restoreGState()
+    }
     // 右耳標籤後面的小字：能左右切就寫「2/8」，不然照舊「+N」。
     static func more(_ b: IslandBoard) -> String { b.position ?? (b.remaining > 0 ? "+\(b.remaining)" : "") }
     static let arrowSize: CGFloat = 28
+    static let gearSize: CGFloat = 24
 
     // ── 展開：每一塊的位置（左上角原點） ──
     struct Layout {
@@ -123,11 +181,16 @@ enum Surface {
         var y = s.bar + 10
         L.header = y
         // 能切的時候，標題列右邊放 ‹ ›（不在跑的那種）。
+        var gearRight = W - pad
         if s.board.canStep, s.board.mode != .working {
             let a = arrowSize, top = y + 3
             L.controls.append((.prev, CGRect(x: W - pad - a * 2 - 8, y: top, width: a, height: a)))
             L.controls.append((.next, CGRect(x: W - pad - a, y: top, width: a, height: a)))
+            gearRight = W - pad - a * 2 - 8 - 8
         }
+        // 標題列右邊一顆小齒輪，點了打開設定。
+        let g = gearSize
+        L.controls.append((.settings, CGRect(x: gearRight - g, y: y + 5, width: g, height: g)))
         y += 42
         let white = CGColor(gray: 0.98, alpha: 1), muted = CGColor(gray: 0.72, alpha: 1)
         func buttons(_ list: [IslandControl]) {
@@ -271,6 +334,7 @@ enum Surface {
             c.textPosition = CGPoint(x:x+dx,y:h-y-(CTFontGetAscent(f)-CTFontGetDescent(f))/2)
             CTLineDraw(l,c)
         }
+        func mark(_ x: CGFloat,_ y: CGFloat,_ d: CGFloat) { Surface.brandMark(c, CGRect(x:x,y:h-y-d,width:d,height:d)) }
         func arrow(_ x: CGFloat,_ y: CGFloat,_ dir: CGFloat) {
             c.setLineWidth(1.7)
             c.setLineJoin(.round)
@@ -303,11 +367,28 @@ enum Surface {
             // 收合那一條（展開時也在最上面那一條，跟瀏海同高）
             // 展開時收合那條淡掉（App 分兩層做；預覽整張畫時直接不畫）。
             if part == .compact || (part == nil && !(s.expanded && mode != .idle)) {
-                let ear = Surface.earWidth(s)
+                let fit = Surface.fit(s)
+                let ear = fit.left
                 let left = (width - Surface.compactWidth(s)) / 2
                 let right = left + ear + s.notch
-                if let item = s.board.primary {
-                    avatar(item.avatar,left+8,s.bar/2-10,20,nil,badge:IslandName.badge(item.avatar.title))
+                let mid = s.bar/2
+                if fit.style != .full {
+                    // 收窄（讓位給選單列別的圖示）：記號＋顏色點＋件數，細節滑過去展開才看。
+                    let sm = Surface.slimMark
+                    let dot = s.board.primary == nil ? tint(muted,0.6) : tag
+                    let n = Surface.slimNumber(s)
+                    let dx: CGFloat
+                    if fit.style == .slim {
+                        mark(left+(ear-sm)/2,mid-sm/2,sm)
+                        dx = right+8
+                    } else {
+                        mark(left+7,mid-sm/2,sm)
+                        dx = left+7+sm+7
+                    }
+                    box(dx,mid-4,8,8,4,dot)
+                    if !n.isEmpty { text(n,dx+12,mid,Surface.textWidth(n,11,bold:true)+2,11,ink,bold:true) }
+                } else if let item = s.board.primary {
+                    mark(left+9,mid-9,18)
                     text(IslandName.short(item.avatar.title),left+34,s.bar/2,ear-34-8,12,ink,bold:true)
                     box(right+10,s.bar/2-4,8,8,4,tag)
                     let more = Surface.more(s.board)
@@ -315,8 +396,8 @@ enum Surface {
                     text(mode.tag,right+24,s.bar/2,tw+2,12,tag,bold:true)
                     if !more.isEmpty { text(more,right+24+tw+4,s.bar/2,ear-24-tw-4,11,muted,bold:true) }
                 } else {
-                    // 沒事（開了「沒事也顯示」）：灰點、灰字。
-                    box(left+ear/2-4,s.bar/2-4,8,8,4,tint(muted,0.6))
+                    // 沒事（開了「沒事也顯示」）：左耳 BridgeCLI 記號、右耳灰字。
+                    mark(left+(ear-16)/2,mid-8,16)
                     text(mode.tag,right,s.bar/2,ear,12,muted,bold:true,center:true)
                 }
             }
@@ -326,10 +407,10 @@ enum Surface {
             // 標題列
             if mode == .working {
                 let n = s.board.items.count
-                text("\(n) 個對話在跑",x0,L.header+10,cw,14,ink,bold:true)
-                text("點一列打開，按「停止」叫它停下",x0,L.header+28,cw,12,muted)
+                text("\(n) 個對話在跑",x0,L.header+10,cw-Surface.gearSize-8,14,ink,bold:true)
+                text("點一列打開，按「停止」叫它停下",x0,L.header+28,cw-Surface.gearSize-8,12,muted)
             } else if let item = s.board.primary {
-                let tw = cw - 40 - (s.board.canStep ? Surface.arrowSize * 2 + 16 : 0)
+                let tw = cw - 40 - (s.board.canStep ? Surface.arrowSize * 2 + 16 : 0) - Surface.gearSize - 8
                 avatar(item.avatar,x0,L.header+2,30,nil,badge:IslandName.badge(item.avatar.title))
                 text(item.avatar.title,x0+40,L.header+10,tw,14,ink,bold:true)
                 let st = mode.status
@@ -368,6 +449,11 @@ enum Surface {
                 if case .row = ctl { continue }
                 let hovered = hover == i
                 let primary = ctl == .allow
+                if ctl == .settings {
+                    box(r.minX,r.minY,r.width,r.height,r.height/2,tint(ink,hovered ? 0.22 : 0.0))
+                    text("⚙︎",r.minX,r.midY,r.width,18,hovered ? ink : muted,center:true)
+                    continue
+                }
                 if ctl == .prev || ctl == .next {
                     box(r.minX,r.minY,r.width,r.height,r.height/2,tint(ink,hovered ? 0.24 : 0.12))
                     text(ctl.label,r.minX,r.midY-1,r.width,17,ink,bold:true,center:true)

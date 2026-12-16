@@ -3,5 +3,5 @@
 set -eu
 cd "$(dirname "$0")"
 source toolchain.sh
-compile_swift build/Preview Preview Sources/Model.swift Sources/Surface.swift Sources/HostLogic.swift Sources/IslandState.swift Tests/Preview.swift
+compile_swift build/Preview Preview Sources/Model.swift Sources/Surface.swift Sources/HostLogic.swift Sources/IslandState.swift Sources/MenuBarRoom.swift Tests/Preview.swift
 build/Preview "$@"

@@ -96,7 +96,8 @@ final class IslandPanel: NSPanel, NSTextFieldDelegate {
     }
 
     // 換內容。frame：螢幕座標。animate：要不要照 IslandMotion 做動畫。
-    func apply(_ s: IslandScene, frame: CGRect, reduceMotion: Bool) {
+    // compactX：收合那條左邊緣在螢幕上的 x（讓位：只長在左邊時，收合那條不在外框正中間）。
+    func apply(_ s: IslandScene, frame: CGRect, compactX: CGFloat? = nil, reduceMotion: Bool) {
         let wasExpanded = isExpandedShown
         let expanding = s.expanded && s.board.mode != .idle
         scene = s
@@ -109,7 +110,7 @@ final class IslandPanel: NSPanel, NSTextFieldDelegate {
         // 展開內容用自己的尺寸，放在最上面中間；收合時也留著（透明），動畫時才不用重排。
         let es = expanding ? full.size : (expandedArt.surface?.size ?? cs)
         if expanding { expandedArt.surface = full }
-        layoutArt(windowSize: frame.size, compact: cs, expanded: es)
+        layoutArt(windowSize: frame.size, compact: cs, expanded: es, compactX: compactX.map { $0 - (isVisible ? self.frame.minX : frame.minX) })
         if expanding { placeControls(full) } else if !wasExpanded { placeControls(nil) }
         let current = self.frame
         let changedState = wasExpanded != expanding
@@ -187,10 +188,11 @@ final class IslandPanel: NSPanel, NSTextFieldDelegate {
             }
         }
     }
-    private func layoutArt(windowSize: CGSize, compact: CGSize, expanded: CGSize) {
+    private func layoutArt(windowSize: CGSize, compact: CGSize, expanded: CGSize, compactX: CGFloat? = nil) {
         // 用目前（動畫前）的外框排，autoresizing 會讓它們跟著外框貼頂置中。
         let w = isVisible ? frame.width : windowSize.width, h = isVisible ? frame.height : windowSize.height
-        compactArt.frame = CGRect(x: ((w - compact.width) / 2).rounded(), y: h - compact.height, width: compact.width, height: compact.height)
+        let cx = compactX ?? ((w - compact.width) / 2)
+        compactArt.frame = CGRect(x: cx.rounded(), y: h - compact.height, width: compact.width, height: compact.height)
         expandedArt.frame = CGRect(x: ((w - expanded.width) / 2).rounded(), y: h - expanded.height, width: expanded.width, height: expanded.height)
     }
     private func placeControls(_ s: Surface?) {
