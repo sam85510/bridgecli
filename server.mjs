@@ -1,5 +1,6 @@
 // BridgeCLI：讀取 CLI 對話存檔，並透過 tmux 操作同一台電腦上的對話。
 import http from 'node:http';
+import { usageBreakdown, claudeQuotaError, resumeController, usageSender } from './lib/usage-extra.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -114,6 +115,23 @@ const PORT = Number(process.env.BRIDGE_PORT || CFG.server.port);
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('伺服器連接埠須為 1 到 65535');
 const BRIDGE_BIN = path.join(DIR, 'bin', 'bridgecli');
 const DATA = localPath(CFG.dataDir);
+// 重開用的程式先寫 data/restart-notice.json（幾點重開、為什麼），網頁頂端倒數；這次開機讀它判斷是「預告的重開」還是「當機重開」
+const RESTART_F = path.join(DATA, 'restart-notice.json');
+function restartNotice() { try { const j = JSON.parse(fs.readFileSync(RESTART_F, 'utf8')); return j && j.at > Date.now() - 3 * 60e3 ? j : null; } catch { return null; } }
+const BOOT = (() => {
+  const n = restartNotice(), b = { at: Date.now(), planned: !!n, reason: n?.reason || '' };
+  if (!n && !process.env.BRIDGE_TEST) { // 沒預告＝當機或被人直接關掉：從 bridge.log 尾巴抓最後一個錯誤當原因
+    try {
+      const f = path.join(DIR, 'bridge.log'), st = fs.statSync(f), fd = fs.openSync(f, 'r'), len = Math.min(st.size, 8192), buf = Buffer.alloc(len);
+      fs.readSync(fd, buf, 0, len, st.size - len); fs.closeSync(fd);
+      const err = buf.toString('utf8').split('\n').reverse().find(l => /Error|FATAL|heap out of memory|Killed/.test(l));
+      b.reason = err ? '當機：' + err.trim().slice(0, 160) : '沒有預告就重開（可能被直接關掉，或電腦重開）';
+    } catch { b.reason = '沒有預告就重開'; }
+  }
+  try { if (n) fs.rmSync(RESTART_F, { force: true }); } catch { }
+  console.log('開機：' + (b.planned ? '預告的重開（' + b.reason + '）' : b.reason));
+  return b;
+})();
 const UPLOADS = localPath(CFG.uploadDir) || path.join(DATA, 'uploads');
 const LEGACY_UPLOADS = (CFG.legacyUploadDirs || []).map(localPath);
 const ROOT = localPath(CFG.workspaceRoot);
@@ -125,26 +143,113 @@ const SOCKET = path.join(SOCKDIR, HOST);
 // 試用模式（config "trial": true；或 BRIDGE_TEST=trial 且不是 3100 埠）：只動自己 tmux（SOCKET）開過的對話
 const TRIAL = CFG.trial === true || (process.env.BRIDGE_TEST === 'trial' && PORT !== 3100);
 const TRIAL_F = path.join(DATA, 'trial-own.json');
-const TRIAL_OWN = new Set(TRIAL ? readJSON(TRIAL_F, []).filter(x => typeof x === 'string') : []);
-const TRIAL_NO = '試用版只能動試用版自己開的對話；這個是正式版的對話，請到正式版操作';
-function trialMarkOwn(rows) { // 在自己 tmux 裡跑過的對話記下來（存檔代號），關掉後「接回」「重開」也認得
-  if (!TRIAL) return;
-  let changed = false;
-  for (const x of rows) {
-    const sid = String(x.key || '').split(':')[1] || '';
-    if (x.canType && x[listPane]?.sock === SOCKET && sid && !TRIAL_OWN.has(sid)) { TRIAL_OWN.add(sid); changed = true; }
-  }
-  if (changed) try { writeJSONAtomic(TRIAL_F, [...TRIAL_OWN].slice(-2000)); } catch (e) { console.warn('試用：記自己的對話失敗', e.message); }
+const trialSaved = TRIAL ? readJSON(TRIAL_F, []) : [];
+const TRIAL_OWN = new Set(Array.isArray(trialSaved) ? trialSaved.filter(x => typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x)) : []);
+const TRIAL_NO = '試用版只能動試用版自己開的對話，無法確認歸屬或仍在別處使用';
+const trialPending = new Set();
+const trialTargets = new WeakMap();
+const trialStarting = new Set();
+const trialSid = key => String(key).split(':')[1];
+
+function trialMarkOwn(rows) {
+  for (const x of rows) if (liveable(x) && x.trialOwn && !TRIAL_OWN.has(trialSid(x.key))) trialPending.add(trialSid(x.key));
+  if (!trialPending.size) return true;
+  const protect = new Set([...Object.keys(LIVE), ...WAKING.keys(), ...queue.keys()].map(trialSid));
+  for (const x of rows) if (x.trialOwn) protect.add(trialSid(x.key));
+  const ids = [...new Set([...TRIAL_OWN, ...trialPending])];
+  const keep = ids.filter(id => protect.has(id) || trialPending.has(id));
+  const spare = Math.max(0, 2000 - keep.length);
+  const next = [...(spare ? ids.filter(id => !protect.has(id) && !trialPending.has(id)).slice(-spare) : []), ...keep];
+  try { writeJSONAtomic(TRIAL_F, next); }
+  catch (e) { console.warn('試用歸屬待重試', e.message); return false; }
+  TRIAL_OWN.clear();
+  for (const id of next) TRIAL_OWN.add(id);
+  trialPending.clear();
+  return true;
 }
-// 歸屬只認 trial-own.json（試用版自己 tmux 跑過的對話），不再把活對話紀錄（LIVE）當成「自己的」：
-// 背景巡查看得到別的 tmux 時會把正式的對話也記進去，那份只拿來重開機後接回，不算操作權限
-const trialOwn = key => !TRIAL || TRIAL_OWN.has(String(key || '').split(':')[1] || '');
-// 會改變對話的操作（送字、收起、快捷指令、終端機輸入、按鍵、改名、重開、接回、叫醒、換家）都先問這裡：
-// 開著的看它在不在試用版自己的 tmux；關著的看 trial-own.json。正式版一律可以（行為不變）
-async function trialMay(key) {
-  if (!TRIAL) return true;
-  const s = await findSession(key).catch(() => null);
-  return s?.t ? s.t.sock === SOCKET : trialOwn(key);
+
+// 每次操作取新的活動快照。清單和巡查在同一批內共用，保留未去重、含桌面的登記。
+async function trialActivity(provider) {
+  const limit = listLimit(), kids = new Map();
+  const [panes, ps] = await Promise.all([tmuxPanes(limit, true), psWithStart(kids, true)]);
+  if (!ps.some(p => +p.pid === process.pid)) throw new Error(TRIAL_NO);
+  if (provider === 'claude') {
+    const files = await claudeSessionFiles(true, Object.keys(ACCTS), true);
+    return files.map(({ acct, j }) => {
+      const matches = panes.filter(t => descendants(kids, t.pid).has(j.pid));
+      return { acct, sid: j.sessionId, j, t: matches.length === 1 && j.entrypoint !== 'claude-desktop' ? matches[0] : null };
+    });
+  }
+  const gem = provider === 'gemini';
+  const group = cliProcs(provider, panes, kids, ps);
+  await fillProcs([group], limit, true);
+  const entries = gem ? await geminiEntries(panes, kids, group, limit, true)
+    : await codexEntries(panes, kids, group, limit, undefined, true);
+  const rows = entries.map(e => ({ acct: e.a.id, sid: e.thread?.id || 'new-' + e.pid,
+    [provider]: true, file: e.thread?.file || null, t: e.t, j: { status: 'live', pid: e.pid } }));
+  // 無法對到窗格的 CLI 可能仍在使用存檔，不以歷史授權接回。
+  rows.unknown = entries.some(e => !e.thread) || ps.some(p => (gem || !/app-server/.test(p.cmd)) && ofKind(provider).some(a =>
+    cliProcess(p.cmd, a, gem ? 'agy' : 'codex')) && !entries.some(e => e.pid === +p.pid));
+  return rows;
+}
+async function trialState(key, batch = new Map()) {
+  try {
+    if (typeof key !== 'string' || key.split(':').length !== 2) return null;
+    const [acct, sid] = key.split(':'), a = ACCOUNTS[acct];
+    if (!available(a)) return null;
+    if (sid.startsWith('schedule-')) {
+      const scheduled = await findScheduledSession(key);
+      return scheduled?.t?.sock === SOCKET ? scheduled : null;
+    }
+    if (!sessionId.test(sid) && !/^new-\d+$/.test(sid)) return null;
+    if (!batch.has(a.provider)) batch.set(a.provider, trialActivity(a.provider));
+    const rows = await batch.get(a.provider);
+    const hits = rows.filter(x => x.sid === sid || (x[a.provider] && 'new-' + x.j.pid === sid));
+    if (!hits.length && rows.unknown) {
+      (batch.uncertain ||= new Set()).add(key);
+      return null;
+    }
+    if (!hits.length) return TRIAL_OWN.has(sid) ? { acct, sid, t: null, j: null, closed: true } : null;
+    if (hits.length !== 1 || hits[0].acct !== acct || hits[0].t?.sock !== SOCKET) return null;
+    return hits[0];
+  } catch (e) { batch.failed = true; console.warn('試用歸屬查詢失敗', e.message); return null; }
+}
+function sameTrialPane(a, b) {
+  return !!a && !!b && a.sock === SOCKET && b.sock === SOCKET && a.pid === b.pid && a.sess === b.sess && a.pane === b.pane;
+}
+async function trialRows(rows, batch = new Map()) {
+  for (const x of rows) {
+    const s = await trialState(x.key, batch);
+    x.trialOwn = x[listPane] ? sameTrialPane(x[listPane], s?.t) && (!x[listPid] || !s.j?.pid || x[listPid] === s.j.pid) : !!s?.closed;
+  }
+}
+async function trialTarget(key) {
+  const s = await trialState(key);
+  if (s?.t) trialTargets.set(s.t, { key, pid: s.j?.pid });
+  return s;
+}
+async function recheckTrial(t) {
+  const ref = trialTargets.get(t);
+  if (!ref) throw new Error(TRIAL_NO);
+  const s = await trialState(ref.key);
+  if (!sameTrialPane(t, s?.t) || s.j?.pid !== ref.pid) throw new Error(TRIAL_NO);
+}
+// 清單可能還沒輪詢過，先確定接回所需的歸屬已寫入，再讓原對話離開。
+async function trialBeforeExit(s) {
+  await recheckTrial(s.t);
+  if (!sessionId.test(s.sid)) throw new Error(TRIAL_NO);
+  if (TRIAL_OWN.has(s.sid)) return;
+  trialPending.add(s.sid);
+  if (!trialMarkOwn([])) throw new Error(TRIAL_NO);
+}
+async function trialResume(key, acct, text, options) {
+  const sid = trialSid(key);
+  if (trialStarting.has(sid)) throw new Error(TRIAL_NO);
+  trialStarting.add(sid);
+  try {
+    if (!(await trialState(key))?.closed || !(await trialState(acct + ':' + sid))?.closed) throw new Error(TRIAL_NO);
+    return await newTask(acct, '', text, options);
+  } finally { trialStarting.delete(sid); }
 }
 const LOGIN_PREFIX = 'bridgecli-login-';
 const accountId = /^[a-zA-Z0-9_-]{1,40}$/;
@@ -275,25 +380,47 @@ function authed(req) {
 }
 
 // ---------- tmux ----------
-async function socketPanes(sock) {
+// 同一輪的畫面、存檔和外部查詢共用上限。依輸入順序收結果。
+function listLimit() {
+  let active = 0;
+  const queue = [];
+  return async fn => {
+    if (active < 6) active++;
+    else await new Promise(resolve => queue.push(resolve));
+    try { return await fn(); }
+    finally { if (queue.length) queue.shift()(); else active--; }
+  };
+}
+async function socketPanes(sock, strict = false) {
   const { stdout } = await run(TMUX, ['-S', sock, 'list-panes', '-a', '-F', '#{session_name}|||#{pane_id}|||#{pane_pid}'], { timeout: 2000 });
+  if (TRIAL && strict && !stdout.trim()) throw new Error(TRIAL_NO);
   return stdout.split('\n').flatMap(line => {
     const [sess, pane, pid] = line.split('|||');
+    if (TRIAL && strict && line && (!sess || !/^%\d+$/.test(pane) || !/^\d+$/.test(pid) || +pid <= 1 || line.split('|||').length !== 3)) throw new Error(TRIAL_NO);
     if (!(+pid > 1) || [LOGIN_PREFIX, ...(CFG.tmux.hiddenSessionPrefixes || [])].some(prefix => sess.startsWith(prefix))) return [];
     return [{ sock, sess, pane, pid: +pid }];
   });
 }
-async function tmuxPanes() {
+function trialMissing(e) {
+  if (e.code !== 'ENOENT') throw e;
+  return [];
+}
+async function tmuxPanes(limit = listLimit(), strict = false) {
+  if (TRIAL && strict && !TMUX) throw new Error(TRIAL_NO);
   if (!TMUX) return [];
   const extra = CFG.tmux.additionalSockets.map(localPath);
   // 終端機用 bridgecli-run 開的對話各有自己的 tmux 伺服器（名字開頭 bridgecli-run-），手機也看得到
   const prefixes = Array.isArray(CFG.tmux.scanSocketPrefixes) ? CFG.tmux.scanSocketPrefixes.filter(x => typeof x === 'string' && x) : [];
   if (CFG.tmux.scanSocketDirectory || prefixes.length) {
-    for (const name of (await fsp.readdir(SOCKDIR).catch(() => [])).sort())
+    for (const name of (await fsp.readdir(SOCKDIR).catch(TRIAL && strict ? trialMissing : () => [])).sort())
       if (CFG.tmux.scanSocketDirectory || prefixes.some(x => name.startsWith(x))) extra.push(path.join(SOCKDIR, name));
   }
   const sockets = [...new Set([SOCKET, ...extra])];
-  const results = await Promise.all(sockets.map(sock => socketPanes(sock).catch(() => [])));
+  if (TRIAL && strict) return (await Promise.all(sockets.map(sock => limit(async () => {
+    try { await fsp.lstat(sock); } catch (e) { return trialMissing(e); }
+    return socketPanes(sock, true);
+  })))).flat();
+  const results = await Promise.all(sockets.map(sock => limit(() => socketPanes(sock)).catch(() => [])));
   const byPid = new Map();
   for (const t of results.flat()) if (!byPid.has(t.pid)) byPid.set(t.pid, t);
   return [...byPid.values()];
@@ -314,9 +441,42 @@ function descendants(kids, pid) {
   while (st.length) { const p = st.pop(); for (const c of kids.get(p) || []) if (!out.has(c)) { out.add(c); st.push(c); } }
   return out;
 }
-const tm = (t, args, opt = {}) => run(TMUX, ['-S', t.sock, ...args], { timeout: 3000, ...opt });
+const tm = (t, args, opt = {}) => {
+  if (TRIAL && trialTargets.has(t) && ['send-keys', 'paste-buffer', 'resize-window'].includes(args[0]))
+    return recheckTrial(t).then(() => run(TMUX, ['-S', t.sock, ...args], { timeout: 3000, ...opt }));
+  return run(TMUX, ['-S', t.sock, ...args], { timeout: 3000, ...opt });
+};
 async function capture(t, lines = 40) {
   try { return (await tm(t, ['capture-pane', '-p', '-t', t.pane, '-S', String(-lines)])).stdout; } catch { return ''; }
+}
+
+// 一個 socket 一次抓完，保留原本兩種 -S 範圍。分隔失敗或窗格剛關閉就逐個讀。
+async function listScreens(targets, limit) {
+  const groups = new Map(), screens = new Map();
+  for (const [t, long] of targets) {
+    if (!groups.has(t.sock)) groups.set(t.sock, []);
+    for (const lines of long ? [14, 40] : [14]) groups.get(t.sock).push({ t, lines });
+    screens.set(t, {});
+  }
+  await Promise.all([...groups.values()].map(group => limit(async () => {
+    if (group.length > 1) {
+      const mark = crypto.randomBytes(16).toString('hex');
+      const args = group.flatMap(({ t, lines }, i) => [
+        ...(i ? [';', 'display-message', '-p', mark, ';'] : []),
+        'capture-pane', '-p', '-t', t.pane, '-S', String(-lines),
+      ]);
+      try {
+        const { stdout } = await tm(group[0].t, args, { maxBuffer: 16e6 });
+        const parts = stdout.split(mark + '\n');
+        if (parts.length === group.length) {
+          group.forEach(({ t, lines }, i) => { screens.get(t)[lines] = parts[i]; });
+          return;
+        }
+      } catch { }
+    }
+    for (const { t, lines } of group) screens.get(t)[lines] = await capture(t, lines);
+  })));
+  return screens;
 }
 // Claude 回完話，輸入框裡常有一句灰字的建議下一句（prompt suggestion）→ 網頁做成一顆按鈕，點了只填進輸入框、不送出。
 // 這句只在畫面上（存檔、設定都沒有），所以讀「現在看得到」的畫面、帶顏色（capture-pane -e）：
@@ -440,6 +600,7 @@ function withResumeNotes(key, items) {
   return out;
 }
 async function paste(t, text) {
+  if (TRIAL && trialTargets.has(t)) await recheckTrial(t);
   const buf = 'bridge-' + crypto.randomBytes(4).toString('hex');
   await new Promise((res, rej) => {
     const p = spawn(TMUX, ['-S', t.sock, 'load-buffer', '-b', buf, '-']);
@@ -604,6 +765,7 @@ function parse(text) {
           const last = items[items.length - 1];
           if (last && last.r === 'ai' && last.mid === j.message.id) last.t += '\n\n' + b.text.trim();
           else items.push({ r: 'ai', t: b.text.trim(), ts, mid: j.message.id });
+          if (claudeQuotaError(j, b.text)) items.at(-1).err = 'quota';
         } else if (b.type === 'tool_use') {
           if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(b.name) && b.input?.file_path) files.add(b.input.file_path);
           const last = items[items.length - 1];
@@ -636,17 +798,28 @@ async function changedFiles(file) {
   return files;
 }
 // 對話的第一句（從檔頭讀，不受尾巴長度影響），當沒取名時的標題
-const firstCache = new Map();
-async function firstPrompt(file) {
-  if (firstCache.has(file)) return firstCache.get(file);
+// 只快取成功讀完的值，包括空標題和沒有用量的紀錄。
+function fileValue(read) {
+  const cache = new Map();
+  return async file => {
+    const { mtimeMs, size } = await fsp.stat(file);
+    const c = cache.get(file);
+    if (c && c.mtimeMs === mtimeMs && c.size === size) return c.value;
+    const value = await read(file);
+    cache.set(file, { mtimeMs, size, value });
+    if (cache.size > 512) cache.delete(cache.keys().next().value);
+    return value;
+  };
+}
+const readFirstPrompt = fileValue(async file => {
   let v = '';
-  try {
-    const fh = await fsp.open(file, 'r');
-    try { const buf = Buffer.alloc(256 * 1024); const { bytesRead } = await fh.read(buf, 0, buf.length, 0); const txt = buf.toString('utf8', 0, bytesRead); v = (parse(txt.slice(0, txt.lastIndexOf('\n') + 1)).find(i => i.r === 'me')?.t || '').replace(/\s+/g, ' ').slice(0, 40); }
-    finally { await fh.close(); }
-  } catch { }
-  if (v) firstCache.set(file, v);
+  const fh = await fsp.open(file, 'r');
+  try { const buf = Buffer.alloc(256 * 1024); const { bytesRead } = await fh.read(buf, 0, buf.length, 0); const txt = buf.toString('utf8', 0, bytesRead); v = (parse(txt.slice(0, txt.lastIndexOf('\n') + 1)).find(i => i.r === 'me')?.t || '').replace(/\s+/g, ' ').slice(0, 40); }
+  finally { await fh.close(); }
   return v;
+});
+async function firstPrompt(file) {
+  return readFirstPrompt(file).catch(() => '');
 }
 // 讀存檔尾巴＋解析，檔案沒變（大小、修改時間）就用上次的結果；prefix 分開三種 CLI 的快取
 const cachedItems = (prefix, parser) => async (file, bytes) => {
@@ -663,19 +836,17 @@ const messages = cachedItems('', parse);
 // 互動式 Codex（codex-tui）的存檔由 app-server 常駐程式開著；用「資料夾＋開始時間」對回 tmux 裡的那個 codex。
 const resumedCodex = new Map(); // tmux 視窗名 -> 重開的 Codex 對話編號（重開後還沒講話前，存檔對不上時用）
 const rolloutPathCache = new Map();
-const metaCache = new Map();
+const readRolloutMeta = fileValue(async file => {
+  // 第一行很長（內含整份系統說明），只取開頭 16KB 用字串找欄位
+  const fh = await fsp.open(file, 'r'); const buf = Buffer.alloc(16384);
+  const { bytesRead } = await fh.read(buf, 0, buf.length, 0).finally(() => fh.close());
+  const head = buf.toString('utf8', 0, bytesRead);
+  const g = k => jsonStr(head, k, false) ?? '';
+  const m = { id: g('id') || g('session_id'), cwd: g('cwd'), originator: g('originator'), ts: Date.parse(g('timestamp')) };
+  return m.id ? m : null;
+});
 async function rolloutMeta(file) {
-  if (metaCache.has(file)) return metaCache.get(file);
-  try {
-    // 第一行很長（內含整份系統說明），只取開頭 16KB 用字串找欄位
-    const fh = await fsp.open(file, 'r'); const buf = Buffer.alloc(16384);
-    const { bytesRead } = await fh.read(buf, 0, buf.length, 0); await fh.close();
-    const head = buf.toString('utf8', 0, bytesRead);
-    const g = k => jsonStr(head, k, false) ?? '';
-    const m = { id: g('id') || g('session_id'), cwd: g('cwd'), originator: g('originator'), ts: Date.parse(g('timestamp')) };
-    if (!m.id) return null;
-    metaCache.set(file, m); return m;
-  } catch { return null; }
+  return readRolloutMeta(file).catch(() => null);
 }
 // Codex 出錯（額度用完、模型不支援…）只寫在 task_complete 的 error 裡、終端機印「■ …」，聊天畫面原本看不到
 // → 翻成一句中文，當成 AI 那邊的一則、標 err（網頁用紅字）
@@ -736,8 +907,17 @@ function parseCodex(text) {
 const codexMessages = cachedItems('X', parseCodex);
 // lsof 會把中文印成 \xe5\xb7… ，轉回來
 const unLsof = x => Buffer.from(x.replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))), 'latin1').toString('utf8');
-async function procCwd(pid) {
-  try { const { stdout } = await run('lsof', ['-a', '-p', String(pid), '-d', 'cwd', '-Fn'], CENV); return unLsof((stdout.match(/^n(.*)$/m) || [])[1] || ''); } catch { return ''; }
+async function procCwds(pids) {
+  const out = new Map();
+  if (!pids.length) return out;
+  // 有程序剛退出時 lsof 可能回非零，其他 pid 的輸出仍可用。
+  const { stdout = '' } = await run('lsof', ['-a', '-d', 'cwd', '-Fpn', '-p', pids.join(',')], CENV).catch(e => e);
+  let pid;
+  for (const line of stdout.split('\n')) {
+    if (line.startsWith('p')) pid = Number(line.slice(1));
+    else if (pid && line.startsWith('n')) out.set(pid, unLsof(line.slice(1)));
+  }
+  return out;
 }
 function cliProcess(commandLine, entry, fallback) {
   const names = new Set([fallback, path.basename(entry.cmd || ''), ...(entry.processNames || [])]);
@@ -745,11 +925,19 @@ function cliProcess(commandLine, entry, fallback) {
   return names.has(path.basename(first)) || !!entry.cmd && commandLine.startsWith(entry.cmd + ' ');
 }
 // 每個程序的編號、開始時間、指令。Codex、Gemini 共用；清單刷新時只跑一次（ps 傳進來）
-async function psWithStart() {
-  const { stdout } = await run('ps', ['-axo', 'pid=,lstart=,command='], { maxBuffer: 8e6, ...CENV }); // 常駐 tmux 是中文語系，日期要英文才解析得了
+async function psWithStart(kids = new Map(), strict = false) {
+  const { stdout } = await run('ps', ['-axo', 'pid=,ppid=,lstart=,command='], { maxBuffer: 8e6, ...CENV });
+  if (TRIAL && strict && !stdout.trim()) throw new Error(TRIAL_NO);
   return stdout.split('\n').flatMap(l => {
-    const m = l.match(/^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/);
-    return m ? [{ pid: m[1], start: Date.parse(m[2]), cmd: m[3] }] : [];
+    const m = l.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+    if (TRIAL && strict && l.trim() && !m) throw new Error(TRIAL_NO);
+    if (!m) return [];
+    const parent = +m[2];
+    if (!kids.has(parent)) kids.set(parent, []);
+    kids.get(parent).push(+m[1]);
+    const row = m[3].match(/^(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/);
+    if (TRIAL && strict && (!row || !Number.isFinite(Date.parse(row[1])))) throw new Error(TRIAL_NO);
+    return row ? [{ pid: m[1], start: Date.parse(row[1]), cmd: row[2] }] : [];
   });
 }
 // 程序的環境變數（只讀得到自己開的程序）：多帳號時用 CODEX_HOME／HOME 分出是哪個帳號開的
@@ -777,45 +965,68 @@ function acctOfEnv(list, env, key, homeOf) {
   if (v) for (const a of list) if (a.extra && path.resolve(v) === path.resolve(homeOf(a))) return a;
   return list.find(a => !a.extra) || list[0];
 }
-async function codexEntries(panes, kids, ps = psWithStart) {
-  const accts = ofKind('codex').filter(available);
-  if (!accts.length || !panes.length) return [];
-  const tui = new Map(), daemons = [];
-  for (const p of await ps()) {
-    if (!accts.some(a => cliProcess(p.cmd, a, 'codex'))) continue;
-    if (/app-server/.test(p.cmd)) { daemons.push(p.pid); continue; }
-    if (!/\sexec(\s|$)/.test(p.cmd)) tui.set(+p.pid, p.start);
+function cliProcs(kind, panes, kids, rows) {
+  const accts = ofKind(kind).filter(available), daemons = [], procs = [];
+  const tui = new Map(), codex = kind === 'codex';
+  if (accts.length && panes.length) for (const p of rows) {
+    if (!accts.some(a => cliProcess(p.cmd, a, codex ? 'codex' : 'agy'))) continue;
+    if (codex && /app-server/.test(p.cmd)) { daemons.push(p.pid); continue; }
+    if (!codex || !/\sexec(\s|$)/.test(p.cmd)) tui.set(+p.pid, { start: p.start, cmd: p.cmd });
   }
-  const procs = [];
   for (const p of panes) {
-    for (const d of descendants(kids, p.pid)) if (tui.has(d)) { procs.push({ pid: d, start: tui.get(d), t: p }); break; }
+    for (const d of descendants(kids, p.pid)) if (tui.has(d)) { procs.push({ pid: d, start: tui.get(d).start, cmd: tui.get(d).cmd, t: p }); break; }
   }
+  return { accts, daemons, procs, key: codex ? 'CODEX_HOME' : 'HOME', home: codex ? codexHomeOf : gemBase };
+}
+async function fillProcs(groups, limit, strict = false) {
+  const multi = groups.filter(g => g.accts.length > 1 && g.procs.length);
+  const ids = gs => [...new Set(gs.flatMap(g => g.procs.map(p => p.pid)))];
+  const [cwds, envs] = await Promise.all([
+    limit(() => procCwds(ids(groups))),
+    limit(() => procEnv(ids(multi), multi.map(g => g.key))),
+  ]);
+  for (const { accts, procs, key, home } of groups) for (const p of procs) {
+    p.cwd = cwds.get(p.pid) || '';
+    if (TRIAL && strict && (!p.cwd || (accts.length > 1 && !envs.has(p.pid)))) throw new Error(TRIAL_NO);
+    p.a = acctOfEnv(accts, envs.get(p.pid), key, home);
+  }
+}
+async function singleGroup(kind, panes, kids) {
+  const group = cliProcs(kind, panes, kids, await psWithStart());
+  await fillProcs([group], listLimit());
+  return group;
+}
+async function codexEntries(panes, kids, group, limit = listLimit(), ready, strict = false) {
+  const { accts, daemons, procs } = group || await singleGroup('codex', panes, kids);
   if (!procs.length) return [];
   // 存檔在哪個帳號的 sessions 底下＝哪個帳號的對話
   const roots = await Promise.all(accts.map(async a => {
     const r = path.join(codexHomeOf(a), 'sessions');
-    return { a, root: r, real: await fsp.realpath(r).catch(() => '') };
+    return { a, root: r, real: await fsp.realpath(r).catch(e => { if (TRIAL && strict && e.code !== 'ENOENT') throw e; return ''; }) };
   }));
   let threads = [];
   if (daemons.length) {
     try {
-      const { stdout: lo } = await run('lsof', ['-p', daemons.join(','), '-Fn'], { maxBuffer: 8e6, ...CENV });
+      const { stdout: lo } = await limit(() => run('lsof', ['-p', daemons.join(','), '-Fn'], { maxBuffer: 8e6, ...CENV }));
       const files = [...new Set([...lo.matchAll(/^n(.*\/rollout-[^\n]*\.jsonl)$/gm)].map(m => unLsof(m[1])))];
-      for (const f of files) {
+      threads = (await Promise.all(files.map(f => limit(async () => {
         const own = roots.find(r => underDir(f, r.root) || underDir(f, r.real));
-        if (!own) continue;
+        if (!own) return null;
         const m = await rolloutMeta(f);
-        if (m && m.originator === 'codex-tui') threads.push({ ...m, file: f, acct: own.a.id });
-      }
-    } catch { }
+        if (TRIAL && strict && !m) throw new Error(TRIAL_NO);
+        return m && m.originator === 'codex-tui' ? { ...m, file: f, acct: own.a.id } : null;
+      })))).filter(Boolean);
+    } catch (e) { if (TRIAL && strict && e.code !== 'ENOENT') throw e; }
   }
-  const envs = accts.length > 1 ? await procEnv(procs.map(p => p.pid), ['CODEX_HOME']) : new Map();
-  for (const p of procs) { p.cwd = await procCwd(p.pid); p.a = acctOfEnv(accts, envs.get(p.pid), 'CODEX_HOME', codexHomeOf); }
+  // 常駐程序的存檔與互動程序的 cwd 可同時查，配對前才需要等兩邊完成。
+  await ready;
   procs.sort((a, b) => a.start - b.start);
   const out = [];
   for (const [i, p] of procs.entries()) {
     const mine = threads.filter(th => th.acct === p.a.id);
-    const rid = resumedCodex.get(p.t.sess);
+    // 主機重開後 resumedCodex（記在記憶體）就沒了：從命令列「resume <編號>」認回來，不然清單把它當「新對話」、
+    // 開機自動叫醒又再開一個（同一個對話被重複開了 11 份，電腦變很慢）
+    const rid = resumedCodex.get(p.t.sess) || (/\bresume\s+([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(p.cmd || '') || [])[1];
     if (rid) {
       const ck = p.a.id + ':' + rid;
       if (!rolloutPathCache.has(ck)) rolloutPathCache.set(ck, await findRollout(rid, p.a));
@@ -830,17 +1041,18 @@ async function codexEntries(panes, kids, ps = psWithStart) {
   }
   return out;
 }
-async function codexList(panes, kids, ps) {
-  const ents = await codexEntries(panes, kids, ps);
-  return Promise.all(ents.map(async e => {
+async function codexList(panes, kids, group, screens, limit, ready) {
+  const ents = await codexEntries(panes, kids, group, limit, ready);
+  const shots = await screens;
+  return Promise.all(ents.map(e => limit(async () => {
     let items = [];
     if (e.thread) try { items = await codexMessages(e.thread.file, 96 * 1024); } catch { }
-    const scr = await capture(e.t, 14);
+    const scr = shots.get(e.t)[14];
     let lastTalk = lastTalkOf(items);
     const busy = BUSY_RE.test(scr);
     const section = sectionOf(e.cwd);
     // 存檔沒記到錯誤、畫面上有「■ …」：最後一句還是你講的（或還沒對話）時才用畫面那句
-    if (!busy && (!lastTalk || lastTalk.r === 'me')) { const et = codexScreenErr(await capture(e.t, 40)); if (et) lastTalk = { r: 'ai', t: et, err: /額度/.test(et) ? 'quota' : 'error' }; }
+    if (!busy && (!lastTalk || lastTalk.r === 'me')) { const et = codexScreenErr(shots.get(e.t)[40]); if (et) lastTalk = { r: 'ai', t: et, err: /額度/.test(et) ? 'quota' : 'error' }; }
     return {
       [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${e.a.id}:${e.thread.id}` : `${e.a.id}:new-${e.pid}`, acct: e.a.id, kind: 'codex', acctLabel: e.a.label,
       title: cliTitle('codex', e.a, e.thread?.id, e.pid, firstLine(items) || 'Codex 新對話'),
@@ -850,7 +1062,7 @@ async function codexList(panes, kids, ps) {
       mtime: e.thread ? (await fsp.stat(e.thread.file)).mtimeMs : e.start,
       ctx: e.thread ? await codexCtx(e.thread.file) : null,
     };
-  }));
+  })));
 }
 
 // ---------- Gemini ----------
@@ -900,31 +1112,22 @@ function parseGemini(text) {
 }
 const geminiMessages = cachedItems('G', parseGemini);
 // 一個 Gemini 帳號的對話資料夾（a 沒給＝第一個帳號）
-async function gBrains(since, a = GEMINI) {
-  const out = [], dir = gemBrain(a);
-  for (const id of await fsp.readdir(dir).catch(() => [])) {
-    if (!sessionId.test(id)) continue;
-    let st; try { st = await fsp.stat(path.join(dir, id)); } catch { continue; }
-    if (st.birthtimeMs < since) continue;
-    if (!fs.existsSync(gTrans(id, a))) continue;
-    out.push({ id, born: st.birthtimeMs, file: gTrans(id, a), acct: a.id });
-  }
-  return out;
+async function gBrains(since, a = GEMINI, limit = listLimit(), strict = false) {
+  const dir = gemBrain(a);
+  const ids = (await fsp.readdir(dir).catch(TRIAL && strict ? trialMissing : () => [])).filter(id => sessionId.test(id));
+  const rows = await Promise.all(ids.map(id => limit(async () => {
+    const st = await fsp.stat(path.join(dir, id)).catch(e => { if (TRIAL && strict) trialMissing(e); return null; });
+    if (!st || st.birthtimeMs < since || !fs.existsSync(gTrans(id, a))) return null;
+    return { id, born: st.birthtimeMs, file: gTrans(id, a), acct: a.id };
+  })));
+  return rows.filter(Boolean);
 }
-async function geminiEntries(panes, kids, ps = psWithStart) {
-  const accts = ofKind('gemini').filter(available);
-  if (!accts.length || !panes.length) return [];
-  const agy = new Map();
-  for (const p of await ps()) if (accts.some(a => cliProcess(p.cmd, a, 'agy'))) agy.set(+p.pid, p.start);
-  const procs = [];
-  for (const p of panes) for (const d of descendants(kids, p.pid)) if (agy.has(d)) { procs.push({ pid: d, start: agy.get(d), t: p }); break; }
+async function geminiEntries(panes, kids, group, limit = listLimit(), strict = false) {
+  const { procs } = group || await singleGroup('gemini', panes, kids);
   if (!procs.length) return [];
   procs.sort((a, b) => a.start - b.start);
-  // 哪個帳號開的：看程序的 HOME（第二個以後的帳號 HOME 是自己的資料夾）
-  const envs = accts.length > 1 ? await procEnv(procs.map(p => p.pid), ['HOME']) : new Map();
-  for (const p of procs) { p.cwd = await procCwd(p.pid); p.a = acctOfEnv(accts, envs.get(p.pid), 'HOME', gemBase); }
   const brains = new Map();
-  for (const a of new Set(procs.map(p => p.a))) brains.set(a, await gBrains(procs.find(p => p.a === a).start - 5000, a));
+  for (const a of new Set(procs.map(p => p.a))) brains.set(a, await gBrains(procs.find(p => p.a === a).start - 5000, a, limit, strict));
   return procs.map((p, i) => {
     const next = procs.slice(i + 1).find(q => q.a === p.a);
     const cand = brains.get(p.a).filter(b => b.born >= p.start - 2000 && (!next || b.born < next.start - 2000)).sort((a, b) => b.born - a.born)[0];
@@ -934,15 +1137,16 @@ async function geminiEntries(panes, kids, ps = psWithStart) {
     return { ...p, thread: null };
   });
 }
-async function geminiList(panes, kids, ps) {
-  const ents = await geminiEntries(panes, kids, ps);
-  return Promise.all(ents.map(async e => {
+async function geminiList(panes, kids, group, screens, limit) {
+  const ents = await geminiEntries(panes, kids, group, limit);
+  const shots = await screens;
+  return Promise.all(ents.map(e => limit(async () => {
     let items = [];
     if (e.thread) try { items = await geminiMessages(e.thread.file, 200 * 1024); } catch { }
-    const scr = await capture(e.t, 14);
+    const scr = shots.get(e.t)[14];
     const lastTalk = lastTalkOf(items);
-    // 額度用完的字只在最後一句是使用者說的（或還沒對話）時才用得到，才多抓一次畫面
-    const qt = !lastTalk || lastTalk.r === 'me' ? gQuota(await capture(e.t, 40)) : '';
+    // 額度用完的字只在最後一句是使用者說的（或還沒對話）時才用得到，才檢查較長的畫面
+    const qt = !lastTalk || lastTalk.r === 'me' ? gQuota(shots.get(e.t)[40]) : '';
     const row = {
       [listPane]: e.t, [listPid]: e.pid, [listCwd]: e.cwd, key: e.thread ? `${e.a.id}:${e.thread.id}` : `${e.a.id}:new-${e.pid}`, acct: e.a.id, kind: 'gemini', acctLabel: e.a.label,
       title: cliTitle('gemini', e.a, e.thread?.id, e.pid, firstLine(items) || 'Gemini 新對話'),
@@ -954,7 +1158,7 @@ async function geminiList(panes, kids, ps) {
       ...row, status: WAIT_RE.test(scr) ? 'wait' : GEM_BUSY.test(scr) ? 'busy' : 'idle',
       last: lastLine(lastTalk),
     };
-  }));
+  })));
 }
 
 // ---------- 清單 ----------
@@ -996,21 +1200,25 @@ function summary(text, max) {
   }
   return value.replace(/[*#`]/g, '').replace(/\s+/g, ' ').slice(0, max);
 }
-async function claudeCtx(file) {
-  try {
-    const lines = (await cachedTail(file, 400 * 1024)).split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const l = lines[i]; if (!l.includes('"usage"') || !l.includes('"assistant"')) continue;
-      let d; try { d = JSON.parse(l); } catch { continue; }
-      const m = d.message || {}, u = m.usage; if (!u || d.isSidechain) continue;
-      const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
-      if (!used) continue;
-      const win = /haiku-4|claude-3/.test(m.model || '') ? 200000 : 1000000; // 現在的模型都是 100 萬（claude-api 參考表 2026-11）
-      // 實際自動整理常比上限早（這台看到 23–37 萬就整理）：用這個對話上一次自動整理時的量當「快滿了」的線
-      return { used, win, at: await lastCompact(file) };
-    }
-  } catch { }
+const customTitle = fileValue(async file => jsonStr(await cachedTail(file, 400 * 1024), 'customTitle') ?? '');
+const claudeUsage = fileValue(async file => {
+  const lines = (await cachedTail(file, 400 * 1024)).split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i]; if (!l.includes('"usage"') || !l.includes('"assistant"')) continue;
+    let d; try { d = JSON.parse(l); } catch { continue; }
+    const m = d.message || {}, u = m.usage; if (!u || d.isSidechain) continue;
+    const used = (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0);
+    if (!used) continue;
+    const win = /haiku-4|claude-3/.test(m.model || '') ? 200000 : 1000000; // 現在的模型都是 100 萬（claude-api 參考表 2026-11）
+    // 實際自動整理常比上限早（這台看到 23–37 萬就整理）：用這個對話上一次自動整理時的量當「快滿了」的線
+    return { used, win };
+  }
   return null;
+});
+async function claudeCtx(file) {
+  // at 有獨立的五分鐘更新規則，est 依每一輪清單計算，不能寫回快取。
+  const usage = await claudeUsage(file).catch(() => null);
+  return usage && { ...usage, at: await lastCompact(file) };
 }
 const compactCache = new Map();
 async function lastCompact(file) {
@@ -1023,57 +1231,101 @@ async function lastCompact(file) {
     return v;
   } catch { return 0; }
 }
-async function codexCtx(file) {
-  try {
-    const lines = (await readTail(file, 200 * 1024)).split('\n');
-    for (let i = lines.length - 1; i >= 0; i--) {
-      if (!lines[i].includes('"token_count"')) continue;
-      let d; try { d = JSON.parse(lines[i]); } catch { continue; }
-      const info = d.payload && d.payload.info; if (!info || !info.last_token_usage) continue;
-      return { used: info.last_token_usage.input_tokens + (info.last_token_usage.output_tokens || 0), win: info.model_context_window || 0 };
-    }
-  } catch { }
+const codexFileUsage = fileValue(async file => {
+  const lines = (await readTail(file, 200 * 1024)).split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (!lines[i].includes('"token_count"')) continue;
+    let d; try { d = JSON.parse(lines[i]); } catch { continue; }
+    const info = d.payload && d.payload.info; if (!info || !info.last_token_usage) continue;
+    return { used: info.last_token_usage.input_tokens + (info.last_token_usage.output_tokens || 0), win: info.model_context_window || 0 };
+  }
   return null;
+});
+async function codexCtx(file) {
+  const ctx = await codexFileUsage(file).catch(() => null);
+  return ctx && { ...ctx };
 }
+const sessionJson = fileValue(async file => JSON.parse(await fsp.readFile(file, 'utf8')));
 // 讀各帳號 sessions/*.json（正在跑的 Claude 對話）。alive＝只留程序還活著的
-async function claudeSessionFiles(alive, ids = Object.keys(ACCTS)) {
+async function claudeSessionFiles(alive, ids = Object.keys(ACCTS), strict = false) {
   const out = [];
   for (const acct of ids) {
     const dir = path.join(ACCTS[acct].cfg, 'sessions');
-    for (const f of await fsp.readdir(dir).catch(() => [])) {
-      if (!f.endsWith('.json')) continue;
-      let j; try { j = JSON.parse(await fsp.readFile(path.join(dir, f), 'utf8')); } catch { continue; }
-      if (!j) continue;
-      if (alive) try { process.kill(j.pid, 0); } catch { continue; }
-      out.push({ acct, j });
-    }
+    const files = (await fsp.readdir(dir).catch(TRIAL && strict ? trialMissing : () => [])).filter(f => f.endsWith('.json'));
+    const limit = listLimit();
+    const rows = await Promise.all(files.map(f => limit(async () => {
+      const j = TRIAL && strict
+        ? await fsp.readFile(path.join(dir, f), 'utf8').then(raw => {
+          const data = JSON.parse(raw);
+          if (!Number.isSafeInteger(data?.pid) || data.pid <= 1 || !data.sessionId) throw new Error(TRIAL_NO);
+          return data;
+        }, e => { trialMissing(e); return null; })
+        : await sessionJson(path.join(dir, f)).catch(() => null);
+      if (!j) return null;
+      if (alive) try { process.kill(j.pid, 0); } catch (e) {
+        if (TRIAL && strict && e.code !== 'ESRCH') throw e;
+        return null;
+      }
+      return { acct, j: { ...j } };
+    })));
+    out.push(...rows.filter(Boolean));
   }
   return out;
 }
 // 手機、電腦一直輪詢清單，電腦忙時上一次還沒算完下一次又來，越疊越慢（23:08 疊到 300 個沒收的小程式）
 // → 輪詢用的清單同時只算一份，後到的共用同一份結果（各拿自己的副本，互不影響）；動作後要最新的照舊直接呼叫 listSessions
-let LIST_RUN = null;
+let LIST_RUN = null, LIST_LAST = null; // LIST_LAST = { at, rows }：上一次算好的清單
+// 清單要算 4–9 秒，手機一直停在讀取中 → 30 秒內算過的先直接給，背後同時重算一份（下次拿到新的）
+function listRefresh() {
+  LIST_RUN ||= listSessions().then(rows => { LIST_LAST = { at: Date.now(), rows }; return rows; }).finally(() => { LIST_RUN = null; });
+  return LIST_RUN;
+}
+// 開機就先算一份，之後沒人看也每 15 秒更新一次，手機一打開就有清單、不用等
+const LIST_CACHE = !process.env.BRIDGE_TEST; // 測試實例照舊每次現算（測試要馬上看到剛開的對話）
+if (LIST_CACHE) { setTimeout(() => listRefresh().catch(() => {}), 3000); setInterval(() => listRefresh().catch(() => {}), 15e3).unref(); }
 async function listShared() {
-  LIST_RUN ||= listSessions().finally(() => { LIST_RUN = null; });
-  return (await LIST_RUN).map(x => ({ ...x }));
+  const last = LIST_CACHE && LIST_LAST;
+  if (last && Date.now() - last.at < 30e3) {
+    if (Date.now() - last.at > 2e3) listRefresh().catch(() => {});
+    return last.rows.map(x => ({ ...x }));
+  }
+  return (await listRefresh()).map(x => ({ ...x }));
 }
 async function listSessions() {
-  const [panes, kids] = await Promise.all([tmuxPanes(), psChildren()]);
-  const sessions = (await claudeSessionFiles(true)).filter(({ j }) => !hidden(j));
+  const kids = new Map(), limit = listLimit();
+  // 完整指令列太長或 ps 不支援 lstart 時，仍保留 Claude 的程序樹。
+  const processes = psWithStart(kids).catch(async () => {
+    for (const [pid, children] of await psChildren()) kids.set(pid, children);
+    return [];
+  });
+  const [panes, rows, files] = await Promise.all([tmuxPanes(limit), processes, claudeSessionFiles(true)]);
+  const sessions = files.filter(({ j }) => !hidden(j));
   const pidToPane = new Map();
   for (const p of panes) for (const d of descendants(kids, p.pid)) pidToPane.set(d, p);
-  const out = await Promise.all(sessions.map(async ({ acct, j }) => {
+  const codex = cliProcs('codex', panes, kids, rows);
+  const gemini = cliProcs('gemini', panes, kids, rows);
+  const targets = new Map();
+  for (const { j } of sessions) if (pidToPane.has(j.pid)) targets.set(pidToPane.get(j.pid), false);
+  for (const { t } of [...codex.procs, ...gemini.procs]) targets.set(t, true);
+  const ready = fillProcs([codex, gemini], limit);
+  const screens = listScreens(targets, limit);
+  const codexRows = codexList(panes, kids, codex, screens, limit, ready).catch(e => { console.error('codex', e); return []; });
+  const geminiRows = ready.then(() => geminiList(panes, kids, gemini, screens, limit)).catch(e => { console.error('gemini', e); return []; });
+  const shots = await screens;
+  const claudeRows = Promise.all(sessions.map(({ acct, j }) => limit(async () => {
     const t = pidToPane.get(j.pid) || null;
     const file = await transcriptPath(acct, j.sessionId, j.cwd);
     let last = '', firstMe = '', mtime = j.updatedAt || 0, ctx = null, named = '', ask = false;
+    let quotaError = false;
     if (file) {
       ctx = await claudeCtx(file);
       // 對話自己改的名字（寫進紀錄的 customTitle）優先，CLI 自動取的「proj-38」這種不算
-      try { named = jsonStr(await cachedTail(file, 400 * 1024), 'customTitle') ?? ''; } catch { }
+      try { named = await customTitle(file); } catch { }
       try {
         const items = await messages(file, 96 * 1024);
         const lastTalk = lastTalkOf(items);
         last = lastLine(lastTalk);
+        quotaError = lastTalk?.err === 'quota' && lastTalk === items.at(-1);
         // AI 最後一則在問你（有「要你回了才能往下做」或結尾是問句）＝等你回
         ask = !!lastTalk && lastTalk.r !== 'me' && /要你回了才能往下做|[？?]\s*$/.test(String(lastTalk.t || '').trim().slice(-400));
         firstMe = (await firstPrompt(file)) || items.find(i => i.r === 'me')?.t.slice(0, 40) || '';
@@ -1081,7 +1333,7 @@ async function listSessions() {
       } catch { }
     }
     let wait = false, rc = null;
-    if (t) { const scr14 = await capture(t, 14); wait = WAIT_RE.test(scr14.split('\n').slice(-14).join('\n')); rc = rcState(scr14); }
+    if (t) { const scr14 = shots.get(t)[14]; wait = WAIT_RE.test(scr14.split('\n').slice(-14).join('\n')); rc = rcState(scr14); }
     const section = sectionOf(j.cwd);
     return {
       [listPane]: t, [listPid]: j.pid, [listCwd]: j.cwd, [listRc]: rc, key: `${acct}:${j.sessionId}`, acct, kind: 'claude', acctLabel: ACCTS[acct].label,
@@ -1089,16 +1341,15 @@ async function listSessions() {
       status: wait ? 'wait' : (j.status === 'busy' ? 'busy' : ask ? 'ask' : 'idle'),
       canType: !!t, where: t ? '終端機' : (j.entrypoint === 'claude-desktop' ? '桌面 App' : '其他'),
       last, mtime, ctx,
+      ...(quotaError ? { err: 'quota' } : {}),
     };
-  }));
+  })));
+  const [out, cx, gm] = await Promise.all([claudeRows, codexRows, geminiRows]);
   // 還沒自動整理過的對話：拿這台其他對話整理時的量（取中間值）當估計
   const ats = out.map(s => s.ctx && s.ctx.at).filter(Boolean).sort((a, b) => a - b);
   if (ats.length) { const est = ats[Math.floor(ats.length / 2)]; for (const s of out) if (s.ctx && !s.ctx.at) s.ctx.est = est; }
   // 同一個 sessionId 可能有兩筆（重開），留最新
-  let psRows = null; // Codex、Gemini 共用同一次 ps；失敗就不留，下一個自己再跑
-  const ps = () => psRows ||= psWithStart().catch(e => { psRows = null; throw e; });
-  out.push(...await codexList(panes, kids, ps).catch(e => { console.error('codex', e); return []; }));
-  out.push(...await geminiList(panes, kids, ps).catch(e => { console.error('gemini', e); return []; }));
+  out.push(...cx, ...gm);
   const seen = new Map();
   for (const s of out) if (!seen.has(s.key) || seen.get(s.key).mtime < s.mtime) seen.set(s.key, s);
   const ds = desktopSections();
@@ -1178,12 +1429,13 @@ async function findRollout(id, a = CODEX) {
 // 它停在選單（要不要允許）時不能直接貼，Enter 會替你按下選項 → 先排隊，選完再送
 // 新對話還在開（開新對話帶的第一句還沒送出）：手機這時打的字先排隊，第一句送完再送，不然兩句會黏成一句
 const launching = t => /開啟中|在問|跳過 Codex|接回中/.test(pending.get(t?.sess)?.state || '');
-async function deliver(key, text) {
-  const s = await findSession(key);
+async function deliver(key, text, checked) {
+  const s = TRIAL ? checked || await trialTarget(key) : await findSession(key);
   if (!s?.t) return { error: '這個對話不能從這裡打字' };
   if (!launching(s.t)) await skipCodexUpdate(s.t); // 停在 Codex 更新提示：先按 Esc 跳過，字才送得進去
   const scr = await capture(s.t, 14);
   if ((queue.get(key) || []).length || launching(s.t) || WAIT_RE.test(scr) || ((s.codex || s.gemini) && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr))) {
+    if (TRIAL) await recheckTrial(s.t);
     const m = qPush(key, text);
     return { queued: m.id };
   }
@@ -1198,11 +1450,13 @@ async function notifyManager(sig, text) {
   NOTIFIED.set(sig, Date.now());
   try {
     // 有好幾個同名的：只通知最近用的那一個（跟開機接回挑同一個）
-    const rows = (await listSessions()).filter(x => x.canType && String(x.title || '').includes(want));
+    const rows = (await listSessions()).filter(x => x.canType && (!TRIAL || x[listPane]?.sock === SOCKET) && String(x.title || '').includes(want));
     const best = (await pickManagers(rows.map(x => ({ key: x.key, cwd: x[listCwd] || '', seen: x.mtime || 0 }))))[0];
     const m = best && rows.find(x => x.key === best.key);
     if (!m) return console.log('通知管理視窗：找不到標題含「' + want + '」的對話');
-    const r = await deliver(m.key, '【BridgeCLI 自動回報】' + text);
+    const target = TRIAL && await trialTarget(m.key);
+    if (TRIAL && !sameTrialPane(m[listPane], target?.t)) return console.warn('沒有可通知的試用主管');
+    const r = await deliver(m.key, '【BridgeCLI自動回報】' + text, target);
     console.log('通知管理視窗', m.key, JSON.stringify(r));
   } catch (e) { console.log('通知管理視窗失敗', e.message); }
 }
@@ -1259,7 +1513,13 @@ function updSeen(id) {
     .then(r => r.json()).then(j => { if (j.sha) { seen[id] = j.sha; fs.writeFileSync(UPD_F, JSON.stringify(seen, null, 1)); } }).catch(() => {});
   UPD.list = UPD.list.filter(i => i.id !== id);
 }
-async function findSession(key) {
+async function trialMay(key) {
+  if (!TRIAL) return true;
+  const s = await findSession(key, true);
+  return s?.t ? s.t.sock === SOCKET : !!s?.closed;
+}
+async function findSession(key, verifyTrial = false) {
+  if (TRIAL && verifyTrial) return trialTarget(key);
   const [acct, sid] = String(key).split(':');
   if (!available(ACCOUNTS[acct])) return null;
   if (sid?.startsWith('schedule-')) return findScheduledSession(key);
@@ -1458,14 +1718,30 @@ function ownSession({ sock, pane }) {
   return tm({ sock }, ['display-message', '-p', '-t', pane, '#{session_id}|#{session_created}|#{session_name}|#{pane_id}'])
     .then(({ stdout }) => stdout.trim());
 }
+// 不把可能含有私密參數的指令列寫入檔案。
+async function trialProcess(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error(TRIAL_NO);
+  const { stdout } = await run('ps', ['-ww', '-p', String(pid), '-o', 'pid=,lstart=,command='], { ...CENV, timeout: 2000 });
+  const m = stdout.trim().match(/^(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.+)$/);
+  if (!m || +m[1] !== pid) throw new Error(TRIAL_NO);
+  return { pid, start: m[2], command: crypto.createHash('sha256').update(m[3]).digest('hex') };
+}
 async function killManaged(t) {
   if (t.sock !== SOCKET) return;
+  if (TRIAL && trialTargets.has(t)) await recheckTrial(t);
   const identity = await ownSession(t);
   const id = identity.split('|')[0];
-  if (managedSessions()[id] !== identity) return;
+  const saved = managedSessions()[id];
+  if (TRIAL) {
+    if (saved?.identity !== identity) return;
+    const { stdout } = await tm(t, ['display-message', '-p', '-t', t.pane, '#{pane_pid}']);
+    if (+stdout !== saved.pid) return;
+    const now = await trialProcess(saved.pid);
+    if (now.start !== saved.start || now.command !== saved.command) return;
+  } else if (saved !== identity) return;
   await tm(t, ['kill-session', '-t', id]);
   const sessions = managedSessions();
-  if (sessions[id] === identity) {
+  if (TRIAL ? JSON.stringify(sessions[id]) === JSON.stringify(saved) : sessions[id] === identity) {
     delete sessions[id];
     saveManaged(sessions);
   }
@@ -1580,8 +1856,10 @@ async function launchPane(a, name, cwd, args, options = {}) {
   const t = { sock: SOCKET, pane };
   if (id && !options.login) {
     try {
+      const identity = [id, created, session, pane].join('|');
+      const entry = TRIAL ? { identity, ...await trialProcess(Number(pid)) } : identity;
       const sessions = managedSessions();
-      sessions[id] = [id, created, session, pane].join('|');
+      sessions[id] = entry;
       saveManaged(sessions);
     } catch (err) { console.error('無法記錄 tmux 工作階段：', err.message); }
   }
@@ -1613,10 +1891,12 @@ async function renameTick() {
     const hits = (await claudeSessionFiles(false)).filter(x => x.j.sessionId === sid);
     const hit = hits.filter(x => x.acct === hits[0]?.acct).pop(); // 第一個有這個對話的帳號，裡面最後一筆
     const acct = hit?.acct ?? null, j = hit?.j ?? null;
+    const checked = TRIAL && j && await trialTarget(acct + ':' + sid);
+    if (TRIAL && (!checked?.t || checked.j?.pid !== j.pid)) continue;
     if (!j) { if (Date.now() - (renameTried.get(sid) || 0) > 6 * 3600e3) renameDone(sid); continue; } // 對話不在跑了：留著給清單顯示，久了才清
     if (j.name === title) { renameDone(sid); continue; }
     if (Date.now() - (renameTried.get(sid) || 0) < 30000) continue;
-    const s = await findSession(`${acct}:${sid}`).catch(() => null);
+    const s = TRIAL ? checked : await findSession(`${acct}:${sid}`).catch(() => null);
     if (!s?.t) continue;
     const scr = await capture(s.t, 14).catch(() => '');
     if (BUSY_RE.test(scr) || WAIT_RE.test(scr) || (queue.get(`${acct}:${sid}`) || []).length) continue;
@@ -1747,9 +2027,11 @@ async function sendToDesktop(s, delay = 0) {
     if (integration.mode !== 'prompt' && (!argv || !sessionId.test(s.sid))) throw new Error('無法準備桌面接力');
     const status = state => pending.set(name, { state: '送回電腦：' + state, at: Date.now() });
     status('收起這邊中');
+    if (TRIAL) await trialBeforeExit(s);
     forgetLive(`${s.acct}:${s.sid}`); // 送回桌面了，重開機後不在這邊接回
     (async () => {
       if (delay) await sleep(delay); // 先讓 AI 把這句回完，再請它離開
+      if (TRIAL) await recheckTrial(s.t);
       await paste(s.t, integration.exitCommand || (s.codex || s.gemini ? '/quit' : '/exit'));
       if (integration.mode === 'prompt') {
         for (let i = 0; i < 20; i++) {
@@ -1764,6 +2046,7 @@ async function sendToDesktop(s, delay = 0) {
       }
       await sleep(4000);
       await killManaged(s.t).catch(() => {});
+      if (TRIAL && !(await trialState(s.acct + ':' + s.sid))?.closed) throw new Error(TRIAL_NO);
       const { stdout } = await run(argv[0], argv.slice(1), { timeout: 180000 });
       status((stdout.trim().split('\n').pop() || '送出了').slice(0, 100));
     })().catch(err => status(('失敗，' + err.message).slice(0, 100)));
@@ -1771,6 +2054,7 @@ async function sendToDesktop(s, delay = 0) {
 }
 async function closeTask(s, key, force = false) {
   if (!s?.t) throw new Error('這個對話不能從這裡收');
+  if (TRIAL && !s.schedule) await recheckTrial(s.t);
   if (force) {
     if (!await killManaged(s.t)) throw new Error('無法確認是這裡開的終端機對話');
   } else {
@@ -1792,7 +2076,7 @@ const RESTORE = { managerDelayMs: 8000, goneMs: 60e3, keepDays: 7, scanEvery: 3,
 let LIVE = readJSON(LIVEF, {});
 if (!LIVE || typeof LIVE !== 'object' || Array.isArray(LIVE)) LIVE = {};
 // 試用版：舊紀錄裡不是試用版自己開過的（以前巡查到正式 tmux 記進來的）不接回
-if (TRIAL) for (const [k, e] of Object.entries(LIVE)) if (!TRIAL_OWN.has(String(e?.sid || String(k).split(':')[1] || ''))) delete LIVE[k];
+if (TRIAL) for (const [k, e] of Object.entries(LIVE)) if (!e || e.sid !== trialSid(k) || e.acct !== k.split(':')[0] || !TRIAL_OWN.has(e.sid)) delete LIVE[k];
 const WAKING = new Map(); // key -> { name, at }：叫醒中（還沒開好前，打的字先排隊）
 let liveBooted = false, liveTick = 0;
 function saveLive() {
@@ -1822,7 +2106,16 @@ async function recordLive(all) {
   if (stopping) return; // 要關了（多半是關機）：不要把正在被關掉的對話當成「使用者收掉」
   const now = Date.now();
   // 試用版只記自己 tmux 裡的（看得到別的 tmux 也不記，重開機後才不會去接回正式的對話）
-  const live = all.filter(x => liveable(x) && (!TRIAL || x[listPane]?.sock === SOCKET)), liveKeys = new Set(live.map(x => x.key));
+  const batch = new Map(), closed = new Set();
+  if (TRIAL) {
+    await trialRows(all, batch);
+    for (const key of Object.keys(LIVE)) {
+      if ((await trialState(key, batch))?.closed) closed.add(key);
+    }
+    if (batch.failed) return; // 活動狀態未知，整批保留到下輪再判斷
+    if (!trialMarkOwn(all)) return;
+  }
+  const live = all.filter(x => liveable(x) && (!TRIAL || x.trialOwn)), liveKeys = new Set(live.map(x => x.key));
   for (const x of live) {
     const [acct, sid] = x.key.split(':'), old = LIVE[x.key], pid = x[listPid] || 0;
     const cwd = x[listCwd] || old?.cwd || '';
@@ -1834,6 +2127,11 @@ async function recordLive(all) {
   }
   for (const [key, e] of Object.entries(LIVE)) {
     if (liveKeys.has(key)) continue;
+    if (TRIAL && batch.uncertain?.has(key)) continue;
+    if (TRIAL && !closed.has(key)) {
+      delete LIVE[key];
+      continue;
+    }
     if (!liveBooted) { if (!e.sleep) e.sleep = now; continue; } // 伺服器剛開、紀錄裡有但不在了＝重開機前開著
     if (e.sleep) { if (now - (e.seen || e.sleep) > RESTORE.keepDays * 86400e3 && !WAKING.has(key)) delete LIVE[key]; continue; }
     if (WAKING.has(key)) continue;
@@ -1848,10 +2146,11 @@ async function recordLive(all) {
   saveLive();
 }
 // 叫醒中的對話：開好了就讓排隊的字送進去；開不起來就記原因
-function checkWaking() {
+function checkWaking(verified = null) {
   for (const [key, w] of WAKING) {
     const p = pending.get(w.name), e = LIVE[key];
     if (p?.state === '好了') {
+      if (TRIAL && p.key && p.key !== key && verified?.get(w) !== p.key) continue;
       WAKING.delete(key);
       if (p.key && p.key !== key) { // 接回後換了對話編號：紀錄和排隊的字跟過去
         if (queue.has(key)) { for (const m of queue.get(key)) qDone(key, m.id, 'moved'); queue.set(p.key, [...(queue.get(p.key) || []), ...queue.get(key)]); queue.delete(key); saveQueue(); }
@@ -1919,7 +2218,10 @@ async function sleepWhy(e) {
   return '';
 }
 async function wakeSession(key, text = '', acct = '') {
-  if (!trialOwn(key)) throw new Error(TRIAL_NO); // 試用版：自動接回、叫醒也只動自己開過的
+  if (TRIAL) {
+    const state = await trialState(key);
+    if (!state || (!state.closed && !WAKING.has(key))) throw new Error(TRIAL_NO);
+  }
   const e = LIVE[key];
   const w = WAKING.get(key);
   if (!w && !e?.sleep) throw new Error('這個對話不是睡著的');
@@ -1935,8 +2237,10 @@ async function wakeSession(key, text = '', acct = '') {
   const args = e.kind === 'gemini' ? [...flags, '--conversation=' + e.sid] : e.kind === 'codex' ? [...flags, 'resume', e.sid] : [...flags, '-r', e.sid];
   // 前面還有排隊沒送的（伺服器重開前排的）：這句也排在後面，開好照順序送，不插隊
   let queued = '';
-  if (text && (queue.get(key) || []).length) { queued = qPush(key, text).id; text = ''; }
-  const r = await newTask(who, '', text, { cwd: e.cwd, args, label: '叫醒', rc: e.kind === 'claude' && (e.rc === true || isManagerTitle(e.title)) });
+  if (!TRIAL && text && (queue.get(key) || []).length) { queued = qPush(key, text).id; text = ''; }
+  const options = { cwd: e.cwd, args, label: '叫醒', rc: e.kind === 'claude' && (e.rc === true || isManagerTitle(e.title)) };
+  const r = TRIAL ? await trialResume(key, who, '', options) : await newTask(who, '', text, options);
+  if (TRIAL && text) queued = qPush(key, text).id;
   if (e.kind === 'gemini') resumedGemini.set(r.name, e.sid);
   if (e.kind === 'codex') resumedCodex.set(r.name, e.sid);
   WAKING.set(key, { name: r.name, at: Date.now() });
@@ -2258,6 +2562,8 @@ async function selfEdit(b) {
   const sid = String(b.sid || ''), acct = acctOfCfg(b.cfg, sid);
   if (!acct || !sessionId.test(sid)) throw new Error('找不到是哪個對話（要在 Claude 終端機裡跑）');
   const key = `${acct}:${sid}`, v = String(b.value || '').replace(/[\r\n]/g, ' ').trim();
+  const target = TRIAL && await trialTarget(key);
+  if (TRIAL && !target?.t) throw new Error(TRIAL_NO);
   if (b.op === 'title') {
     if (!v) throw new Error('名稱不能空著');
     const t = webTitles(); t[key] = v.slice(0, 80);
@@ -2265,20 +2571,21 @@ async function selfEdit(b) {
     return { ok: true, key, title: t[key] };
   }
   if (b.op === 'todesk') { // 終端機沒有電腦控制，要用時 AI 自己跑 `bridgecli 送回電腦`
-    const s = await findSession(key);
-    if (!s?.t) throw new Error('這個對話不是BridgeCLI 開的終端機，本來就在桌面');
+    const s = TRIAL ? target : await findSession(key);
+    if (!s?.t) throw new Error('這個對話不是 BridgeCLI 開的終端機，本來就在桌面');
     const r = await sendToDesktop(s, 5000);
     return { ok: true, key, ...r };
   }
   if (b.op === 'close') { // BridgeCLI 開的終端機對話自己打 /收，等它回完這句再收（跟網頁「收起對話」一樣）
-    const s = await findSession(key);
-    if (!s?.t) throw new Error('這個對話不是BridgeCLI 開的終端機，不能從這裡收');
+    const s = TRIAL ? target : await findSession(key);
+    if (!s?.t) throw new Error('這個對話不是 BridgeCLI 開的終端機，不能從這裡收');
     CLOSING.set(key, Date.now());
     setTimeout(() => closeTask(s, key).catch(e => console.log('bridgecli 收 失敗', key, e.message)), 5000);
     return { ok: true, key };
   }
   if (b.op === 'section') {
     if (v && !(await secOrder()).includes(v)) await editSecs({ op: 'add', name: v });
+    if (TRIAL) await recheckTrial(target.t);
     await editSecs({ op: 'assign', key, name: v });
     return { ok: true, key, section: v };
   }
@@ -2865,10 +3172,10 @@ async function chainTranscript(key) {
   const lastMe = [...msgs].reverse().find(m => m.r === 'me'), lastAi = [...msgs].reverse().find(m => m.r === 'ai');
   return { text, mode, dropped, count: msgs.length, firstMe: msgs.find(m => m.r === 'me')?.t || '', segs: segs.map(g => ({ key: g.key, label: g.label })), lastMe: lastMe?.t || '', lastAi: lastAi?.t || '' };
 }
-async function switchTask(b) {
+async function switchTask(b, target) {
   const p = await switchPreview(b.key, String(b.to || ''));
   if (!p.ok) throw new Error(p.notes.filter(n => n.bad).map(n => n.t).join('；'));
-  const s = await findSession(b.key);
+  const s = TRIAL ? target : await findSession(b.key);
   const list = await listSessions();
   const me = list.find(x => x.key === b.key);
   const cwd = [s.j?.cwd, me?.cwd, me?.[listCwd], defaultWorkspace()?.path].find(usableDir);
@@ -2902,6 +3209,10 @@ ${ch.mode === 'summary' ? `全文太長（超過約 ${Math.round(SWITCH_LIMIT / 
 `);
   const one = s => String(s || '').replace(/\s+/g, ' ').trim();
   const prompt = `請用繁體中文。這個對話是從〈${one(title).slice(0, 40)}〉換到你這邊接著做的（先後在 ${route}）。到目前為止的全部對話（共 ${ch.count} 則${ch.mode === 'summary' ? '，較早的是摘要' : ''}）放在這個檔：${f}，請整份讀完（長就分段讀）。換過來後跟原本不同：${diffs.length ? diffs.join('；') : '權限和工具都一樣'}。${more ? '換過來時交代：' + one(more).slice(0, 300) + '。' : ''}${ch.lastMe ? `${who}最後說的是「${one(ch.lastMe).slice(0, 120)}」。` : ''}讀完用兩三句跟${who}說你接到哪、下一步要做什麼，等他說好再動手。`;
+  if (TRIAL) {
+    if (s.t) await recheckTrial(s.t);
+    else if (!(await trialState(b.key))?.closed) throw new Error(TRIAL_NO);
+  }
   const r = await newTask(p.to.id, '', prompt, { cwd, label: '換家', rc: LIVE[b.key]?.rc === true || me?.[listRc] === true || isManagerTitle(title) || isManagerTitle(me?.title) });
   CHAINS.pending[r.name] = { prev: b.key, at: Date.now(), from: p.from.label, to: p.to.label, title, ticket: f };
   try { saveChains(); } catch (err) { console.error('chains.json 寫不進去', err.message); }
@@ -3349,7 +3660,8 @@ async function usage() {
 // 份量（加權用量）＝輸入（沒快取的）＋輸出＋寫入快取＋讀取快取×0.1（讀快取很便宜，打一折）。
 // 讀各家存在這台電腦的紀錄檔：每個檔記住讀到哪（offset），下次只讀新加的那段；整份結果快取 3 分鐘（config usage.detailCacheSeconds）。
 // 大檔只讀最後 UD_MAX_FILE 位元組；一次最多看 UD_MAX_FILES 個檔；讀一陣子就讓出一下，不卡住別的要求。
-const UD_TTL = (Number(CFG.usage.detailCacheSeconds) || 180) * 1000, UD_MAX_FILE = 256 * 1024 * 1024, UD_MAX_FILES = 20000, UD_KEEP_H = 31 * 24;
+const UD_TTL = (Number(CFG.usage.detailCacheSeconds) || 180) * 1000,
+  UD_MAX_FILE = 256 * 1024 * 1024, UD_MAX_FILES = 20000, UD_KEEP_H = 366 * 24;
 const udFiles = new Map(); // 檔案 → { size, mtime, offset, st（讀到一半的狀態）, recs: [[id, 小時, 帳號, 模型, 資料夾, 份量]] }
 const udCache = new Map(); // 天數 → { at, data }
 const udJobs = new Map();
@@ -3491,7 +3803,7 @@ async function udClaude(cut) {
       if (!c) continue;
       for (const [id, h, owner, model, folder, w] of c.recs) {
         if (id) { if (seen.has(id)) continue; seen.add(id); } // 同一則回覆會分好幾行寫、接回的對話也可能抄一份，照訊息編號只算一次
-        rows.push({ h, acct: (owner && byUuid.get(owner)) || def, model, folder, w });
+        rows.push({ h, acct: (owner && byUuid.get(owner)) || def, model, folder, w, sid: path.basename(f, '.jsonl') });
       }
     }
   }
@@ -3505,7 +3817,9 @@ async function udCodex(cut) {
     if (homes.has(real)) continue; homes.add(real); labels.push(a.label);
     for (const f of await udWalk(real, 4, cut, [])) {
       const c = await udScan(f, [Buffer.from('"token_count"'), Buffer.from('"session_meta"'), Buffer.from('"turn_context"')], udCodexLine, a.label);
-      if (c) for (const [, h, acct, model, folder, w] of c.recs) rows.push({ h, acct, model, folder, w });
+      const sid = path.basename(f,'.jsonl').match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0]
+        || crypto.createHash('sha256').update(f).digest('hex');
+      if (c) for (const [, h, acct, model, folder, w] of c.recs) rows.push({ h, acct, model, folder, w, sid });
     }
   }
   return { rows, series: labels };
@@ -3530,13 +3844,14 @@ async function udGemini(cut) {
       if (!c) continue;
       let folder = ws.has(id) ? udFolder(ws.get(id)) : UD_OTHER;
       if (folder === UD_OTHER) folder = UD_OTHER + '・' + udKind(c.st.first);
-      for (const [, h, acct, model, , w] of c.recs) rows.push({ h, acct, model, folder, w });
+      for (const [, h, acct, model, , w] of c.recs) rows.push({ h, acct, model, folder, w, sid: id });
     }
   }
   return { rows, series: labels };
 }
 async function udCompute(days) {
-  const cut = Date.now() - (days + 1) * 864e5;
+  const cut = Date.now() - 366 * 864e5;
+  const sessions = await listShared().catch(() => []);
   const out = [];
   const parts = [
     ['claude', 'Claude', udClaude, Object.keys(ACCTS).length > 0, ''],
@@ -3545,7 +3860,11 @@ async function udCompute(days) {
   ];
   for (const [id, label, fn, on, note] of parts) {
     if (!on) continue;
-    try { const { rows, series } = await fn(cut); out.push({ id, label, note, ...udBuild(rows, days, series) }); }
+    try {
+      const { rows, series } = await fn(cut);
+      out.push({ id, label, note, ...udBuild(rows, days, series),
+        ...usageBreakdown(rows, days, Date.now(), sessions, id) });
+    }
     catch (e) { out.push({ id, label, note, error: '讀不到紀錄：' + e.message, ...udBuild([], days, []) }); }
   }
   return { days, at: Date.now(), providers: out };
@@ -3599,6 +3918,22 @@ function qPush(key, text) {
 }
 const CLOSING = new Map(); // key -> 按關閉的時間（清單標「關閉中」）
 const BUSY_RE = /esc to interrupt|Working \(/i;
+const usageSend = usageSender({
+  list: listSessions, allowed: trialMay, find: findSession, screen: capture, paste,
+  paneOf: row => row[listPane],
+  blocked: (key,t,scr) => launching(t) || WAKING.has(key) || queue.get(key)?.length ||
+    WAIT_RE.test(scr) || BUSY_RE.test(scr) || GEM_BUSY.test(scr) || otherAcctScreen(scr) ||
+    /要你回了才能往下做|等待(?:使用者|你)(?:回答|允許|確認)/.test(scr)
+});
+const resumeFile = path.join(DATA,'usage-resume.json');
+const usageResume = resumeController({
+  read: () => readJSON(resumeFile, { enabled: true }),
+  write: state => writeJSONAtomic(resumeFile,state,{mode:0o600}),
+  list: listShared, usage, send: usageSend
+});
+if (!process.env.BRIDGE_TEST) {
+  setInterval(() => usageResume.tick().catch(e => console.warn('額度接續',e.message)),60000).unref();
+}
 
 // ---------- 頁面管理 ----------
 const ARTIFACT_INDEX = path.join(DATA, 'artifacts-index.json');
@@ -4148,7 +4483,8 @@ async function addScheduledRows(rows, panes) {
     if (t) byPane.set(t.pane, { r, t });
   }
   const regular = rows.filter(row => row[listPane]?.sock !== SOCKET || !byPane.has(row[listPane].pane));
-  const scheduled = await Promise.all([...byPane.values()].map(async ({ r, t }) => {
+  const limit = listLimit();
+  const scheduled = await Promise.all([...byPane.values()].map(({ r, t }) => limit(async () => {
     const a = ACCOUNTS[r.acct], row = rows.find(x => x[listPane]?.sock === SOCKET && x[listPane].pane === t.pane);
     const scr = await scheduledScreen(t).catch(() => '');
     const busy = row?.status === 'busy' || r.phase === 'starting' || (a?.provider === 'gemini' ? GEM_BUSY : BUSY_RE).test(scr);
@@ -4159,7 +4495,7 @@ async function addScheduledRows(rows, panes) {
       [originalKey]: row?.key || (r.sid ? r.acct + ':' + r.sid : null),
       key: scheduledKey(r), title: scheduledTitle(r), section: SCHEDULE_GROUP, status, scheduled: true, pinned: false,
     };
-  }));
+  })));
   return [...regular, ...scheduled];
 }
 // 重讀排程紀錄→找這次執行→交給 fn 改→有找到才存回
@@ -4339,7 +4675,7 @@ async function flushQueues() {
   for (const [key, arr] of queue) {
     if (!arr.length) { queue.delete(key); saveQueue(); continue; }
     if (WAKING.has(key)) continue; // 叫醒中：開好了才送
-    const s = await findSession(key).catch(() => null);
+    const s = TRIAL ? await trialTarget(key) : await findSession(key).catch(() => null);
     // 對話關掉了（或重開機後還睡著）：字留著，接回／叫醒開好再送（以前這裡直接丟掉）
     if (!s?.t) continue;
     if (launching(s.t)) continue; // 開新對話的第一句還沒送完
@@ -4347,6 +4683,7 @@ async function flushQueues() {
     const scr = await capture(s.t, 14);
     const busyBlocks = s.codex || s.gemini || s.schedule; // Claude 忙的時候也能插話，只要不是停在選單
     if ((busyBlocks && (s.gemini ? GEM_BUSY : BUSY_RE).test(scr)) || (s.schedule ? scheduledWait(scr) : WAIT_RE.test(scr))) continue;
+    if (TRIAL && (queue.get(key) !== arr || !arr.length)) continue;
     const m = arr.shift();
     try { await paste(s.t, m.text); qDone(key, m.id, 'sent'); }
     catch (e) { arr.unshift(m); console.error('排隊送出失敗', e.message); } // 沒送進去：放回最前面，下一輪再送
@@ -4368,8 +4705,8 @@ async function recentContext(s) {
     return out;
   } catch { return ''; }
 }
-async function spawnTask(b) {
-  const s = await findSession(b.key);
+async function spawnTask(b, target) {
+  const s = TRIAL ? target : await findSession(b.key);
   if (!s?.t) throw new Error('這個對話不在網頁這邊開著，分不出去');
   const task = String(b.task || '').trim();
   if (!task) throw new Error('要寫分出去做什麼');
@@ -4407,6 +4744,7 @@ ${f}.結論.md
   const instructions = localPath(CFG.delegation?.instructions);
   const preface = instructions ? `先讀規則 ${instructions}，再讀` : '請讀';
   const prompt = `請用繁體中文。${preface}這張單：${f}，照單子做。背景寫在單子裡。做完請照單子最後一段，把結論寫成 ${f}.結論.md（會自動送回原本的對話）。`;
+  if (TRIAL) await recheckTrial(s.t);
   const r = await newTask(who, '', prompt, { cwd, label: '分出去做' });
   return { ...r, ticket: f };
 }
@@ -4420,12 +4758,14 @@ async function checkSpawns() {
     if (Date.now() - st.mtimeMs < 4000) continue; // 還在寫
     try { j = JSON.parse(await fsp.readFile(jf, 'utf8')); } catch { continue; }
     if (j.sentAt >= st.mtimeMs) continue;
-    const ps = await findSession(j.parent).catch(() => null);
+    const ps = TRIAL ? await trialTarget(j.parent) : await findSession(j.parent).catch(() => null);
+    if (TRIAL && !ps?.t) continue; // 結論留在原檔，等母對話回到試用版再試
     j.sentAt = st.mtimeMs;
     if (!ps?.t) { j.state = '原本那個對話已經關了，結論留在檔案'; }
     else {
       const txt = (await fsp.readFile(out, 'utf8')).trim();
       const msg = `（你這邊分出去做的〈${j.task.slice(0, 40)}〉做完了，下面是它交回來的結論。看完用一兩句跟${CFG.delegation?.userLabel || '使用者'}講重點，再接著原本的事。）\n\n${txt.slice(0, 3000)}${txt.length > 3000 ? '\n…（太長截斷）' : ''}\n\n全文：${out}`;
+      if (TRIAL) await recheckTrial(ps.t);
       qPush(j.parent, msg);
       j.state = '已排進原本那個對話';
       console.log('分出去做 結論送回', j.parent, n);
@@ -4456,7 +4796,7 @@ function noteListTime(ms, rows) {
 }
 const pingUrl = () => `http://127.0.0.1:${PORT}/api/caps`;
 // 回報資料夾的環境：存到自己的 dataDir（試用版＝data-trial）。
-// 看的狀況：正式版看自己（3100、bridgehost／bridgeweb、bridge.log）；試用版沒有自己的對話主機，所以也看正式那一套（tmux 只用 ls、伺服器只 GET，都是唯讀）
+// 看的狀況：正式版看自己（3100、bridgehost／bridgeweb、bridge.log）；試用模式沒有自己的對話主機，所以也看正式那一套（tmux 只用 ls、伺服器只 GET，都是唯讀）
 const bugOpts = () => TRIAL ? { root: DIR, dataDir: DATA, bridgeLog: path.resolve(DIR, '..', 'bridge.log'), liveSessions: path.resolve(DIR, '..', 'data', 'live-sessions.json') } : ({
   root: DIR, dataDir: DATA, port: PORT,
   bridgeLog: path.join(DIR, 'bridge.log'),
@@ -4509,6 +4849,7 @@ async function perfData() {
   })().catch(e => { PERF_CACHE = { at: 0, p: null }; throw e; }) };
   return PERF_CACHE.p;
 }
+const SYSNOW = process.env.BRIDGE_TEST === '1' ? { get: () => null } : (await import(pathToFileURL(path.join(DIR, 'lib', 'sysnow.mjs')).href)).startSysNow({ perf: PERF, disks: PERF_DISKS }); // 電腦現在的數字
 async function perfTick() { // 背景：不算每個對話（不跑 ps），只看記憶體、硬碟、伺服器
   const snap = await PERF.snapshot({ disks: PERF_DISKS, pingUrl: pingUrl() });
   snap.server = perfServer(snap.server);
@@ -4524,7 +4865,7 @@ async function watch() {
     const scan = !liveBooted || liveTick++ % RESTORE.scanEvery === 0;
     const all = push || scan ? await listSessions() : [];
     if (scan) await recordLive(all).catch(e => console.error('記活對話', e.message));
-    if (TRIAL) trialMarkOwn(all);
+
     const list = push ? all.filter(x => x.canType) : [];
     if (list.length) noteEvents(list);
     for (const x of list) {
@@ -4546,7 +4887,16 @@ async function watch() {
     watchReady = true;
     await checkSpawns().catch(e => console.error('分出去做', e.message));
     await checkTickets().catch(e => console.error('交接單', e.message));
-    checkWaking();
+    if (TRIAL) {
+      const verified = new Map();
+      for (const [key, w] of WAKING) {
+        const p = pending.get(w.name);
+        if (p?.state !== '好了' || !p.key || p.key === key) continue;
+        const dest = await trialTarget(p.key);
+        if (dest?.t?.sess === w.name) verified.set(w, p.key);
+      }
+      checkWaking(verified);
+    } else checkWaking();
     await flushQueues();
   } catch (e) { console.error('watch', e.message); }
   await watchScheduledRuns().catch(e => console.error('排程巡查', e.message));
@@ -4952,7 +5302,8 @@ http.createServer(async (req, res) => {
       if (lines.length) fs.appendFileSync(f, lines.join('\n') + '\n');
       for (const ev of (Array.isArray(b?.events) ? b.events : []).slice(0, 50))
         // Safari 收別的網域程式出錯只給「Script error.」、沒位置，查不到也修不了 → 照樣記進 client.log，不叫管理視窗
-        if (ev && ev.k === 'error' && !(/^Script error\.?$/.test(String(ev.msg || '')) && !String(ev.src || '').replace(/[:0\s]/g, ''))) notifyManager('client:' + String(ev.msg).slice(0, 80) + ev.src, `網頁出錯：${String(ev.msg).slice(0, 300)}（位置 ${ev.src || '?'}）。裝置：${/iPhone|iPad|Android/.exec(req.headers['user-agent'] || '')?.[0] || '電腦'}。完整紀錄在 BridgeCLI 資料夾（dataDir）的 client.log。`);
+        // ResizeObserver loop 是瀏覽器無害警告（版面量完又改大小），只記不叫
+        if (ev && ev.k === 'error' && !/^ResizeObserver loop/.test(String(ev.msg || '')) && !(/^Script error\.?$/.test(String(ev.msg || '')) && !String(ev.src || '').replace(/[:0\s]/g, ''))) notifyManager('client:' + String(ev.msg).slice(0, 80) + ev.src, `網頁出錯：${String(ev.msg).slice(0, 300)}（位置 ${ev.src || '?'}）。裝置：${/iPhone|iPad|Android/.exec(req.headers['user-agent'] || '')?.[0] || '電腦'}。完整紀錄在交接程式的 data/client.log。請找交接程式的工程師修。`);
       return send(res, 200, { ok: true });
     }
     if (u.pathname.startsWith('/api/view/') && (req.method === 'GET' || req.method === 'HEAD')) return serveArtifactView(req, res, u);
@@ -4962,6 +5313,7 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/bugreport' && req.method === 'POST') { // 回報問題：一句話＋可選截圖，收一包狀況存 data/bug-reports，寫進 inbox.jsonl
       try { return send(res, 200, await bugReport(req)); } catch (e) { return send(res, e.code || 500, { error: e instanceof SyntaxError ? '資料讀不懂' : String(e.message || e) }, e.code === 413 ? { connection: 'close' } : {}); } // 太大的沒讀完：回完就關這條連線，不讓下一個要求接著用
     }
+    if (u.pathname === '/api/sys' && req.method === 'GET') return send(res, 200, { sys: SYSNOW.get() });
     if (u.pathname === '/api/perf' && req.method === 'GET') return send(res, 200, await perfData()); // 電腦效能面板
     if (u.pathname === '/api/cliver') return send(res, 200, req.method === 'POST' ? await CLIVER.handle(await body(req)) : CLIVER.state());
     if (u.pathname === '/api/setup' && req.method === 'GET') return send(res, 200, await setupStatus());
@@ -5065,12 +5417,12 @@ http.createServer(async (req, res) => {
       const pend = [...pending.entries()].filter(([, v]) => v.ask || Date.now() - v.at < 10 * 60e3).map(([name, v]) => ({ name, what: pendWhat.get(name) || '', ...v }));
       noteEvents(list);
       list.push(...sleepRows(list));
-      if (TRIAL) { trialMarkOwn(list); for (const x of list) x.trialOwn = x[listPane] ? x[listPane].sock === SOCKET : trialOwn(x.key); } // 試用版：網頁把正式對話的「接過來」「接回」做成灰的
+      if (TRIAL) { await trialRows(list); trialMarkOwn(list); } // 試用版：網頁把正式對話的「接過來」「接回」做成灰的
       // 對話延續：前面那段收進接續的那列，不重複列兩次（還開著的放 folded，網頁能從接續那列點回去）
       const fold = foldedInto(list.map(x => x.key));
       const folded = list.filter(x => fold.has(x.key)).map(x => ({ ...x, foldedInto: fold.get(x.key) }));
       const shown = list.filter(x => !fold.has(x.key));
-      return send(res, 200, { list: shown, folded, pending: pend, notes: notesRecent(), lpins: linkPinsFor(''), now: Date.now(), order: await secOrder(), perfAlerts: Date.now() - PERF_ALERTS.at < 5 * 60e3 ? PERF_ALERTS.list : [] });
+      return send(res, 200, { list: shown, folded, pending: pend, notes: notesRecent(), lpins: linkPinsFor(''), now: Date.now(), order: await secOrder(), perfAlerts: Date.now() - PERF_ALERTS.at < 5 * 60e3 ? PERF_ALERTS.list : [], boot: BOOT, restart: restartNotice(), sys: SYSNOW.get() });
     }
     if (u.pathname === '/api/sections') return send(res, 200, { sections: await secOrder() });
     if (u.pathname === '/api/main' && req.method === 'POST') { // 設定頁選主帳號：id 空的＝回到預設（照設定檔）
@@ -5088,7 +5440,7 @@ http.createServer(async (req, res) => {
       // 第二個以後的 Gemini：登入狀態要跑 agy usage 才知道，這裡等它（有快取；剛按完登入的會重看）
       await Promise.all(ofKind('gemini').filter(a => a.extra && available(a)).map(a => agyUsage(a).catch(() => {}))); return send(res, 200, { list: await cliStatus(), role: { installed: roleInstalled(), asked: prefs().roleAsk || '' }, add: kinds.length ? { main: canAddAccount() ? mainClaude().label : '', kinds } : null }); }
     if (u.pathname === '/api/clis/add' && req.method === 'POST') { try { return send(res, 200, addAccount(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
-    if (u.pathname === '/api/self' && req.method === 'POST') { try { return send(res, 200, await selfEdit(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
+    if (u.pathname === '/api/self' && req.method === 'POST') { try { return send(res, 200, await selfEdit(await body(req))); } catch (e) { return send(res, TRIAL && e.message === TRIAL_NO ? 403 : 400, { error: e.message }); } }
     if (u.pathname === '/api/updates') {
       if (req.method === 'POST') {
         const b = await body(req);
@@ -5138,13 +5490,22 @@ http.createServer(async (req, res) => {
       } catch (e) { return send(res, 400, { error: e.message }); }
     }
     if (u.pathname === '/api/secs' && req.method === 'POST') { try { return send(res, 200, await editSecs(await body(req))); } catch (e) { return send(res, 400, { error: e.message }); } }
-    if (u.pathname === '/api/usage') return send(res, 200, { usage: await usage(), order: usageOrder() });
+    if (u.pathname === '/api/usage') return send(res, 200, { usage: await usage(), order: usageOrder(), autoResume: usageResume.enabled });
+    if (u.pathname === '/api/usage-resume' && req.method === 'POST') {
+      const b = await body(req);
+      if (typeof b?.enabled !== 'boolean') return send(res, 400, { error: '設定格式不對' });
+      usageResume.set(b.enabled);
+      return send(res, 200, { enabled: usageResume.enabled });
+    }
     if (u.pathname === '/api/usage-order' && req.method === 'POST') { // 用量總覽拖好的順序：手機電腦共用
       const b = await body(req), order = Array.isArray(b.order) ? b.order.filter(n => typeof n === 'string' && n.length <= 80).slice(0, 50) : null;
       if (!order) return send(res, 400, { error: '順序格式不對' });
       writeJSONAtomic(UORDF, { order, at: Date.now() }); return send(res, 200, { ok: true, order });
     }
-    if (u.pathname === '/api/usage-detail') return send(res, 200, await usageDetail(u.searchParams.get('days') === '30' ? 30 : 7));
+    if (u.pathname === '/api/usage-detail') {
+      const n = Number(u.searchParams.get('days'));
+      return send(res, 200, await usageDetail([7, 30, 90].includes(n) ? n : 7));
+    }
     if (u.pathname === '/api/stt/warm' && req.method === 'POST') { if (sttPython()) { clearTimeout(sttIdle); sttWorker(); sttIdle = setTimeout(() => { if (!sttWait.size) sttProc?.kill(); }, (Number(CFG.stt.idleMinutes) || 10) * 60000); } return send(res, 200, { ok: !!sttPython() }); }
     if (u.pathname === '/api/stt' && req.method === 'POST') {
       if (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site'] !== 'same-origin') return send(res, 403, { error: '不收外站' });
@@ -5191,7 +5552,7 @@ http.createServer(async (req, res) => {
       const old = await oldSessions(live);
       const fold = foldedInto([...ls.map(x => x.key), ...sleep.map(x => x.key), ...old.map(x => x.key)]);
       const keep = old.filter(x => !fold.has(x.key)).map(x => CHAINS.links[x.key]?.title ? { ...x, title: CHAINS.links[x.key].title, prev: CHAINS.links[x.key].prev } : x);
-      if (TRIAL) for (const x of [...keep, ...sleep]) x.trialOwn = trialOwn(x.key);
+      if (TRIAL) await trialRows([...keep, ...sleep]);
       return send(res, 200, { list: keep, sleep: sleep.filter(x => !fold.has(x.key)) });
     }
     if (u.pathname === '/api/tickets') {
@@ -5238,7 +5599,8 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/resume' && req.method === 'POST') {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target?.closed) return send(res, 403, { error: TRIAL_NO });
       if (LIVE[b.key]?.sleep) { try { return send(res, 200, await wakeSession(b.key, '', String(b.acct || ''))); } catch (e) { return send(res, 400, { error: e.message }); } }
       const [source, sid] = String(b.key).split(':');
       if (!sessionId.test(sid || '')) return send(res, 400, { error: '對話代號不對' });
@@ -5259,7 +5621,8 @@ http.createServer(async (req, res) => {
       if (!targets.includes(acct)) return send(res, 400, { error: '這個帳號無法續接這份對話' });
       const kind = row.kind; // 看是哪一家（多帳號時代號前綴不只 X、G）
       const args = kind === 'gemini' ? ['--conversation=' + sid] : kind === 'codex' ? ['resume', sid] : ['-r', sid];
-      const result = await newTask(acct, '', '', { cwd: row.cwd, args, label: '重開對話' });
+      const options = { cwd: row.cwd, args, label: '重開對話' };
+      const result = TRIAL ? await trialResume(b.key, acct, '', options) : await newTask(acct, '', '', options);
       if (kind === 'gemini') resumedGemini.set(result.name, sid);
       if (kind === 'codex') resumedCodex.set(result.name, sid);
       // 關掉前排隊沒送出的字（這個對話、或同一段對話用別的帳號代號排的）跟著接回：開好後自動補送
@@ -5311,8 +5674,9 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/rename' && req.method === 'POST') {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
-      const s = await findSession(b.key);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      const s = TRIAL ? target : await findSession(b.key);
       const nm = String(b.name || '').replace(/[\r\n]/g, ' ').trim().slice(0, 80);
       if (!s?.t || !nm) return send(res, 400, { error: '改不了' });
       if (s.codex || s.gemini) return send(res, 400, { error: (s.gemini ? 'Gemini' : 'Codex') + ' 對話沒有名字可以改' });
@@ -5322,15 +5686,17 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/wake' && req.method === 'POST') {
       // 叫醒重開機前開著的對話
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
       try { return send(res, 200, await wakeSession(String(b.key || ''))); } catch (e) { return send(res, 400, { error: e.message }); }
     }
     if (u.pathname === '/api/close' && req.method === 'POST') {
       // 收起：正常結束（Claude /exit、Codex /quit），4 秒後還在就把那個 tmux 視窗關掉
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
       if (LIVE[b.key]?.sleep && !WAKING.has(b.key)) { forgetLive(b.key); return send(res, 200, { ok: true }); } // 睡著的：不叫醒了，從清單拿掉
-      const s = await findSession(b.key);
+      const s = TRIAL ? target : await findSession(b.key);
       if (!s?.t) return send(res, 400, { error: '這個對話不能從這裡收' });
       CLOSING.set(b.key, Date.now()); // 關視窗要停幾秒，清單先標「關閉中」，重新整理也看得到
       if (s.schedule) {
@@ -5341,6 +5707,7 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/unqueue' && req.method === 'POST') {
       const b = await body(req);
+      if (TRIAL && !(await trialTarget(b.key))) return send(res, 403, { error: TRIAL_NO });
       const arr = queue.get(b.key) || [];
       const i = arr.findIndex(m => m.id === b.id);
       if (i < 0) return send(res, 400, { error: '已經送出去了，收不回來' });
@@ -5350,19 +5717,23 @@ http.createServer(async (req, res) => {
     // 設定改了（例如電腦控制剛打開）要重開才吃得到。只給本機用：閒著的終端機對話先離開，再在同一個資料夾接著同一段對話。
     if (u.pathname === '/api/reload' && req.method === 'POST' && directLocal(req)) {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
-      const s = await findSession(b.key);
-      if (!s?.t || !ACCTS[s.acct] || !s.j?.cwd) return send(res, 400, { error: '這個對話不是BridgeCLI 開的終端機' });
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      const s = TRIAL ? target : await findSession(b.key);
+      if (!s?.t || !ACCTS[s.acct] || !s.j?.cwd) return send(res, 400, { error: '這個對話不是 BridgeCLI 開的終端機' });
       const row = (await listSessions()).find(x => x.key === b.key);
       if (!row || row.status === 'busy' || row.status === 'wait') return send(res, 400, { error: '對話正在做事，等它做完再重開' });
+      if (TRIAL) await trialBeforeExit(s);
       await paste(s.t, '/exit');
       await sleep(5000);
       await killManaged(s.t).catch(() => {});
-      return send(res, 200, await newTask(s.acct, '', '', { cwd: s.j.cwd, args: ['-r', s.sid], label: '重開載入設定' }));
+      const options = { cwd: s.j.cwd, args: ['-r', s.sid], label: '重開載入設定' };
+      return send(res, 200, TRIAL ? await trialResume(b.key, s.acct, '', options) : await newTask(s.acct, '', '', options));
     }
     if (u.pathname === '/api/handoff' && req.method === 'POST') {
       const b = await body(req);
-      const s = await findSession(b.key);
+      const s = await findSession(b.key, TRIAL);
+      if (TRIAL && !s?.t) return send(res, 403, { error: TRIAL_NO });
       if (!s) return send(res, 400, { error: '找不到這個對話' });
       if (TRIAL && (b.to !== 'desktop' || s.t?.sock !== SOCKET)) return send(res, 403, { error: TRIAL_NO }); // 試用版不把桌面 App（正式）的對話接過來
       if (b.to === 'desktop') {
@@ -5427,6 +5798,11 @@ http.createServer(async (req, res) => {
     if (u.pathname === '/api/compact') { // 自動壓縮：GET 看現在的設定，POST 開／關
       const key = req.method === 'POST' ? null : u.searchParams.get('key');
       const b = req.method === 'POST' ? await body(req) : { key, model: u.searchParams.get('model') };
+      if (req.method === 'POST' && b.now === true) {
+        if (typeof b.key !== 'string' || !(await trialMay(b.key))) return send(res,403,{error:TRIAL_NO});
+        if (!(await usageSend(b.key,'/compact'))) return send(res,409,{error:'對話忙碌、等你回答或已關閉，未送出壓縮指令'});
+        return send(res,200,{submitted:true});
+      }
       const a = ACCOUNTS[String(b.key || '').split(':')[0]];
       if (a && ['codex', 'gemini'].includes(a.provider)) {
         if (!available(a)) return send(res, 400, { error: '找不到帳號' });
@@ -5442,8 +5818,9 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/cmd' && req.method === 'POST') {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
-      const s = await findSession(b.key);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      const s = TRIAL ? target : await findSession(b.key);
       if (s?.t && (s.codex || s.gemini)) {
         try {
           if (!(await otherCommand(ACCOUNTS[s.acct], b.cmd, () => capture(s.t, 8))))
@@ -5529,8 +5906,9 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/tty/in' && req.method === 'POST') {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
-      const s = await findSession(b.key);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      const s = TRIAL ? target : await findSession(b.key);
       if (!s?.t) return send(res, 400, { error: '這個對話不在終端機裡' });
       const d = String(b.d || '');
       if (!d || d.length > 8192) return send(res, 400, { error: '沒有字或太長' });
@@ -5541,11 +5919,12 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/tty/size' && req.method === 'POST') {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
-      const s = await findSession(b.key);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      const s = TRIAL ? target : await findSession(b.key);
       if (!s?.t) return send(res, 400, { error: '這個對話不在終端機裡' });
       const cols = Math.max(30, Math.min(300, Number(b.cols) || 0)), rows = Math.max(10, Math.min(120, Number(b.rows) || 0));
-      await tm(s.t, ['resize-window', '-t', s.t.pane, '-x', String(cols), '-y', String(rows)]).catch(() => {});
+      await tm(s.t, ['resize-window', '-t', s.t.pane, '-x', String(cols), '-y', String(rows)]).catch(e => { if (TRIAL) throw e; });
       return send(res, 200, { ok: true, cols, rows });
     }
     if (u.pathname === '/api/screen') {
@@ -5577,14 +5956,15 @@ http.createServer(async (req, res) => {
       const b = await body(req);
       const text = String(b.text || '').replace(/\r\n/g, '\n').trim();
       if (!text) return send(res, 400, { error: '沒有字' });
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
       // 睡著的對話（重開機前開著）：先叫醒，開好再把字送進去
-      if (WAKING.has(b.key) || (LIVE[b.key]?.sleep && !(await findSession(b.key))?.t)) {
+      if (WAKING.has(b.key) || (LIVE[b.key]?.sleep && !(TRIAL ? target : await findSession(b.key))?.t)) {
         try { return send(res, 200, await wakeSession(b.key, text)); } catch (e) { return send(res, 400, { error: '叫不醒：' + e.message }); }
       }
-      if (!(await findSession(b.key))?.t) return send(res, 400, { error: '這個對話不能從這裡打字' });
+      if (!(TRIAL ? target : await findSession(b.key))?.t) return send(res, 400, { error: '這個對話不能從這裡打字' });
       touchSchedule(b.key);
-      const r = await deliver(b.key, text);
+      const r = await deliver(b.key, text, target);
       return send(res, r.error ? 400 : 200, r);
     }
     if (u.pathname === '/api/pend/screen') {
@@ -5602,8 +5982,9 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/key' && req.method === 'POST') {
       const b = await body(req);
-      if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO });
-      const s = await findSession(b.key);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      const s = TRIAL ? target : await findSession(b.key);
       if (!s?.t || !KEYS[b.k]) return send(res, 400, { error: '不能按' });
       touchSchedule(b.key);
       if (typeof b.ask !== 'string' || !b.ask) { await tm(s.t, ['send-keys', '-t', s.t.pane, KEYS[b.k]]); return send(res, 200, { ok: true }); }
@@ -5626,7 +6007,12 @@ http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/chain') return send(res, 200, { segs: await chainSegs(String(u.searchParams.get('key') || '')) });
     if (u.pathname === '/api/switch/preview') return send(res, 200, await switchPreview(u.searchParams.get('key'), String(u.searchParams.get('to') || '')));
-    if (u.pathname === '/api/switch' && req.method === 'POST') { const b = await body(req); if (!(await trialMay(b.key))) return send(res, 403, { error: TRIAL_NO }); return send(res, 200, await switchTask(b)); }
+    if (u.pathname === '/api/switch' && req.method === 'POST') {
+      const b = await body(req);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target) return send(res, 403, { error: TRIAL_NO });
+      return send(res, 200, await switchTask(b, target));
+    }
     if (u.pathname === '/api/unify') { // 統一工具＋權限
       if (req.method === 'POST') {
         if (!directLocal(req)) return send(res, 403, { error: '這一步只能在電腦上按（會改各家的設定檔）' });
@@ -5650,7 +6036,10 @@ http.createServer(async (req, res) => {
         list: Object.values(ACCOUNTS).filter(available).map(a => ({ id: a.id, label: a.label, kind: a.provider, on: sharedOn(a), tools: toolsOf(a).map(t => t.name) })) });
     }
     if (u.pathname === '/api/spawn' && req.method === 'POST') {
-      return send(res, 200, await spawnTask(await body(req)));
+      const b = await body(req);
+      const target = TRIAL && await trialTarget(b.key);
+      if (TRIAL && !target?.t) return send(res, 403, { error: TRIAL_NO });
+      return send(res, 200, await spawnTask(b, target));
     }
     if (u.pathname === '/api/new' && req.method === 'POST') {
       const b = await body(req);
@@ -5671,7 +6060,7 @@ http.createServer(async (req, res) => {
     send(res, 404, { error: 'not found' });
   } catch (e) {
     console.error(new Date().toISOString(), e);
-    send(res, 500, { error: String(e.message || e) });
+    send(res, TRIAL && e.message === TRIAL_NO ? 403 : 500, { error: String(e.message || e) });
   }
 }).listen(PORT, '127.0.0.1', () => {
   console.log(`${APP_NAME} 在 http://127.0.0.1:${PORT}`);

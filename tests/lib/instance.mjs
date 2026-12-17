@@ -3,7 +3,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
-try { os.setPriority(0, 19); } catch { } // 平行跑（不經 index.js）也降到最低優先，不跟正式伺服器搶
+try { os.setPriority(0, 19); } catch { } // 平行跑（不經 index.js）也降到最低優先，不跟正式伺服器 搶
 import path from 'node:path';
 import net from 'node:net';
 import http from 'node:http';
@@ -75,7 +75,7 @@ const LIVE = new Set();
 process.on('exit', () => {
   for (const i of LIVE) {
     try { i.child?.kill('SIGKILL'); } catch { }
-    try { execFileSync(tmuxBin(), ['-L', i.host, 'kill-server'], { stdio: 'ignore', timeout: 3000 }); } catch { }
+    if (!i.noTmux) try { execFileSync(tmuxBin(), ['-L', i.host, 'kill-server'], { stdio: 'ignore', timeout: 3000 }); } catch { }
     for (const pid of i.extra) { try { process.kill(pid, 'SIGKILL'); } catch { } }
   }
   LIVE.clear();
@@ -83,6 +83,7 @@ process.on('exit', () => {
 for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129], ['SIGALRM', 142]]) process.on(sig, () => process.exit(code));
 
 export async function startInstance(opts = {}) {
+  const port = opts.port || await freePort();
   const id = crypto.randomBytes(4).toString('hex');
   // 暫存（家目錄外）：dataDir、工作區、帳號設定、家目錄外的檔
   const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'bridgetest-')));
@@ -100,9 +101,8 @@ export async function startInstance(opts = {}) {
   for (const d of Object.values(dirs)) fs.mkdirSync(d, { recursive: true });
   fs.mkdirSync(path.join(dirs.cfg, 'sessions'), { recursive: true });
   fs.mkdirSync(path.join(dirs.cfg, 'projects'), { recursive: true });
-  const port = opts.port || await freePort();
   const host = 'bridgetest-' + id;
-  OWN.hosts.add(host); // 收尾檢查用：這輪開過哪些測試 tmux
+  if (!opts.noTmux) OWN.hosts.add(host); // 收尾檢查用：這輪開過哪些測試 tmux
   const files = {
     config: path.join(run, 'config.json'),
     pw: path.join(run, '密碼.txt'),
@@ -119,7 +119,7 @@ export async function startInstance(opts = {}) {
     dataDir: dirs.data,
     legacyUploadDirs: [dirs.legacy],
     fileRoots: [],
-    tmux: { binary: tmuxBin(), socketName: host, scanSocketDirectory: false, scanSocketPrefixes: [], loginShell: '', hiddenSessionPrefixes: [] },
+    tmux: { binary: opts.noTmux ? null : tmuxBin(), socketName: host, scanSocketDirectory: false, scanSocketPrefixes: [], loginShell: '', hiddenSessionPrefixes: [] },
     claude: { chrome: false, defaultAccountId: 'T', accounts: [{ id: 'T', label: '測試帳', command: path.join(FAKE, 'cli.mjs'), args: [], configDir: dirs.cfg }] },
     codex: { enabled: false, id: 'X', command: '/nonexistent/codex' },
     gemini: { enabled: false, id: 'G', command: '/nonexistent/gemini' },
@@ -132,7 +132,7 @@ export async function startInstance(opts = {}) {
     delegation: { directory: path.join(dirs.data, 'delegated') },
     push: { enabled: false },
     ui: { appName: '測試交接' },
-    stt: { python: path.join(FAKE, 'stt-worker.mjs'), model: 'fake', modelDir: tmp, language: 'zh', idleMinutes: 0.03, readySeconds: 2 }, // modelDir：不看這台真的模型資料夾（可能在外接碟）
+    stt: { python: path.join(FAKE, 'stt-worker.mjs'), model: 'fake', modelDir: tmp, language: 'zh', idleMinutes: 0.03, readySeconds: opts.sttReadySeconds ?? 2 }, // modelDir：不看這台真的模型資料夾（可能在外接碟）
     ...(typeof opts.config === 'function' ? opts.config({ dirs, host }) : opts.config || {}),
   };
   fs.writeFileSync(files.config, JSON.stringify(config, null, 1));
@@ -145,9 +145,10 @@ export async function startInstance(opts = {}) {
   if (opts.env) Object.assign(env, typeof opts.env === 'function' ? opts.env({ dirs, host }) : opts.env); // 例：假 tailscale 放 PATH 前面
   if (opts.fakePs) { env.PATH = FAKE + path.delimiter + env.PATH; env.FAKE_PS_MAP = files.psMap; }
   let child, out = '', exited;
-  // 開伺服器程序（拆出來，restart() 用同一份設定、同一個 dataDir 再開一次＝模擬重開機）
+  // 開伺服器程序（Side：拆出來，restart() 用同一份設定、同一個 dataDir 再開一次＝模擬重開機）
   async function boot() {
-    const file = path.join(BRIDGE, 'server.mjs');
+    // opts.serverFile／BRIDGE_TEST_SERVER：改測另一份 server.mjs
+    const file = path.resolve(opts.serverFile || process.env.BRIDGE_TEST_SERVER || path.join(BRIDGE, 'server.mjs')); // 相對路徑照跑測試的資料夾算（伺服器的 cwd 是 _run-xxx）
     child = spawn(process.execPath, [file], { cwd: run, env, stdio: ['ignore', 'pipe', 'pipe'] });
     own(child.pid, file); // 收尾檢查只收這輪登記的程序（收之前再比一次命令列含這個檔名）
     const mark = out.length;
@@ -167,7 +168,7 @@ export async function startInstance(opts = {}) {
   }
   const extraKill = new Set();
   const inst = {
-    port, host, dirs, files, password, config, env,
+    port, host, dirs, files, password, config, env, noTmux: opts.noTmux,
     get child() { return child; }, get exited() { return exited; },
     token: crypto.createHash('sha256').update('bridgecli:' + password).digest('hex'),
     log: () => out,
@@ -175,20 +176,23 @@ export async function startInstance(opts = {}) {
     req: (method, p, o) => req(port, method, p, o),
     get: (p, o) => req(port, 'GET', p, o),
     post: (p, body, o = {}) => req(port, 'POST', p, { ...o, body }),
-    tmux: (...args) => execFileSync(tmuxBin(), ['-L', host, ...args], { env, timeout: 5000 }).toString(),
+    tmux: (...args) => {
+      if (opts.noTmux) throw new Error('此測試未啟用 tmux');
+      return execFileSync(tmuxBin(), ['-L', host, ...args], { env, timeout: 5000 }).toString();
+    },
     track: pid => extraKill.add(pid), extra: extraKill,
     // 模擬重開機：伺服器直接被殺（不走正常關閉）、測試 tmux 整個關掉（裡面的對話全停），再用同一份設定和資料夾開回來
     async reboot() {
       if (inst.alive()) { child.kill('SIGKILL'); await Promise.race([exited, sleep(3000)]); }
-      try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
+      if (!opts.noTmux) try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
       await sleep(500);
       await boot();
     },
     async stop() {
       if (inst.alive()) { child.kill('SIGTERM'); await Promise.race([exited, sleep(3000)]); if (inst.alive()) child.kill('SIGKILL'); }
-      try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
+      if (!opts.noTmux) try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
       // tmux 關掉後有時會留下空的 socket 檔，只刪這份測試自己的
-      try { fs.unlinkSync(path.join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, host)); } catch { }
+      if (!opts.noTmux) try { fs.unlinkSync(path.join(process.env.TMUX_TMPDIR || '/tmp', `tmux-${process.getuid()}`, host)); } catch { }
       for (const pid of extraKill) { try { process.kill(pid, 'SIGKILL'); } catch { } }
       cleanupDirs();
       LIVE.delete(inst);

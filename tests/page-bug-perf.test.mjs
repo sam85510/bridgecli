@@ -101,8 +101,8 @@ for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
   test(`電腦狀況：記憶體燈號、硬碟、反應時間、每個對話由大到小、24 小時曲線、警報（寬 ${w}）`, async () => {
     const { st, api, page } = await open(w, h, mobile);
     try {
-      await settingsOther(page);
-      await page.eval(`document.getElementById('pfOpenBtn').click()`);
+      assert.ok(await page.eval(`document.getElementById('pfOpenBtn').hidden`), '設定裡沒有入口，快滿時從狀態小窗開');
+      await page.eval(`(perfOpen(), 1)`);
       await page.waitFor(`document.getElementById('perfSheet').classList.contains('show') && document.querySelectorAll('#pfSess .pfsrow').length === 3`, { what: '電腦狀況打開、有 3 個對話' });
       await sleep(500);
       assert.deepEqual(await page.eval(`[...document.querySelectorAll('#pfSess .pfsrow .t')].map(e => e.textContent)`), ['最大的對話 跑很多 MCP', 'Codex 改程式', '剪接 小對話'], '由大到小、0 的不列');
@@ -111,29 +111,20 @@ for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
       assert.match(await page.eval(`document.getElementById('pfAlerts').textContent`), /內建硬碟只剩 26GB/);
       assert.match(await page.eval(`document.getElementById('pfMem').textContent`), /偏緊/);
       assert.ok(await page.eval(`document.querySelector('#pfMem .pfbig').classList.contains('pf-yellow')`));
-      assert.match(await page.eval(`document.getElementById('pfDisk').textContent`), /內建硬碟.*剩 26 GB.*Backup.*剩 1200 GB/s);
+      assert.match(await page.eval(`document.getElementById('pfDisk').textContent`), /26 GB free.*Backup.*1200 GB free/s);
       assert.match(await page.eval(`document.getElementById('pfSrv').textContent`), /42\s*毫秒.*對話清單 1\.3 秒/s);
       for (const sel of ['#pfSess .pfsrow .t', '#pfMem .pfline', '#pfSecs button', '#pfAlerts span']) assert.ok(await fontPx(page, sel) >= 16, sel + ' 字 16px 以上');
       const vis = () => page.eval(`[...document.querySelectorAll('#pfGrid > .pfcard')].filter(e => e.offsetParent && e.offsetHeight > 0).map(e => e.dataset.sec)`);
-      if (!mobile) {
-        assert.deepEqual((await vis()).sort(), ['disk', 'hist', 'mem', 'sess', 'srv'], '電腦一次全看到');
-        assert.ok(await page.eval(`(() => { const s = document.getElementById('perfSheet'); return s.scrollHeight <= s.clientHeight + 1 && document.documentElement.scrollHeight <= innerHeight + 1; })()`), '一個畫面裝完');
-        assert.equal(await page.eval(`getComputedStyle(document.getElementById('pfSecs')).display`), 'none');
-      } else {
-        assert.deepEqual(await vis(), ['mem'], '手機一次一塊');
-        for (const s of ['sess', 'disk', 'srv', 'hist']) {
-          await page.eval(`document.querySelector('#pfSecs [data-pf="${s}"]').click()`);
-          await sleep(150);
-          assert.deepEqual(await vis(), [s], '切到 ' + s);
-        }
-        assert.ok(await page.eval(`document.getElementById('perfSheet').scrollHeight <= document.getElementById('perfSheet').clientHeight + 1`), '面板本身不往下拉');
-      }
+      assert.deepEqual((await vis()).sort(), ['disk', 'hist', 'mem', 'sess', 'srv'], '五塊一次全看到');
+      assert.equal(await page.eval(`getComputedStyle(document.getElementById('pfSecs')).display`), 'none', '不用分頁');
+      assert.ok(await page.eval(`(() => { const r = document.getElementById('perfSheet').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1; })()`), '浮窗在畫面裡、整頁不橫捲');
       // 24 小時曲線：兩張圖，中間沒記到的那段斷開（每張 2 段＝面積＋線各 2 條）
       await page.waitFor(`document.querySelectorAll('#pfHist svg').length === 2`, { what: '兩張曲線' });
       assert.equal(await page.eval(`document.querySelectorAll('#pfC1 svg path[stroke]').length`), 2, '缺資料那段斷開');
       assert.ok(await page.eval(`document.querySelectorAll('#pfC1 svg circle').length`) > 0, '偏緊的點標出來');
       assert.ok(await page.eval(`document.querySelectorAll('#pfC1 svg text').length`) >= 6, '有刻度');
       // 摸曲線看數字
+      await page.eval(`(document.querySelector('#pfC2 svg').scrollIntoView({ block: 'center' }), 1)`); await sleep(100);
       const p = await page.eval(`(() => { const r = document.querySelector('#pfC2 svg').getBoundingClientRect(); return { x: r.right - 20, y: r.top + r.height / 2 }; })()`);
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y });
       await page.waitFor(`document.querySelector('#pfC2 .tip').classList.contains('on')`, { what: '摸曲線出數字' });
@@ -146,8 +137,7 @@ for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
       assert.equal(st.calls.filter(c => c.path === '/api/perf').length, n0);
       // 沒資料（剛開始記）時有說明，不是空白
       st.perf = { ...perfData(), history: [] };
-      await settingsOther(page); await page.eval(`document.getElementById('pfOpenBtn').click()`);
-      if (mobile) await page.eval(`document.querySelector('#pfSecs [data-pf="hist"]').click()`);
+      await page.eval(`(perfOpen(), 1)`);
       await page.waitFor(`document.getElementById('pfHist').textContent.includes('剛開始記錄')`, { what: '沒曲線時有說明' });
       assert.deepEqual(page.errors, []);
     } finally { await page.close(); await api.close(); }

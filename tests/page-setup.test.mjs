@@ -86,6 +86,7 @@ for (const [w, h, mobile, tag] of [[390, 844, true, '手機390'], [1440, 900, fa
       await page.eval(`document.querySelector('#viewBtn').click()`);
       await sleep(400);
       assert.ok(await page.eval(`document.querySelector('#viewSheet').classList.contains('show')`), '設定要打開');
+      await page.eval(`document.querySelector('#vNav [data-vsec="more"]').click()`);
       await page.eval(`document.querySelector('#wizOpen').scrollIntoView({ block: 'center' })`);
       await sleep(200);
       await page.tap('#wizOpen');

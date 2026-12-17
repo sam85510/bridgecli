@@ -202,7 +202,7 @@ test('換家預覽有擋的（還沒登入）：「換過去」不能按', async
   } finally { await done(); }
 });
 
-test('Codex 對話：沒有思考深度段（Codex 深度在 /model 選單裡），換家段 Codex 打勾', async () => {
+test('Codex 對話：讀不到模型清單時「模型」寫在 CLI 選，換家段 Codex 打勾', async () => {
   const st = { kind: 'codex' };
   const { page, done } = await open(st);
   try {
@@ -210,9 +210,9 @@ test('Codex 對話：沒有思考深度段（Codex 深度在 /model 選單裡）
     await page.tap('#mdlBtn');
     await page.waitFor(`!document.getElementById('mdlMenu').hidden`);
     await sleep(250);
-    assert.deepEqual(await page.eval(`[...document.querySelectorAll('#mdlMenu [data-sub] .ml')].map(x => x.textContent)`), ['換家', '模型'], 'Codex 第一層只有兩列');
+    assert.deepEqual(await page.eval(`[...document.querySelectorAll('#mdlMenu [data-sub] .ml')].map(x => x.textContent)`), ['換家', '模型', '思考深度', '自動壓縮'], 'Codex 第一層四列');
     assert.equal(await page.eval(`document.querySelector('#mdlMenu [data-sw].on').dataset.sw`), 'X');
-    assert.match(await page.eval(`document.querySelector('#mdlMenu [data-mcmd="/model"]').textContent`), /含思考深度/);
+    assert.match(await page.eval(`document.querySelector('#mdlMenu [data-mcmd="/model"]').textContent`), /在 CLI 畫面選/);
     await shot(page, '7-手機-Codex-選單');
     await mdlSub(page, 'sw');
     await shot(page, '7b-手機-Codex-第二層換家');

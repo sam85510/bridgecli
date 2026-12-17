@@ -133,6 +133,7 @@ test('agy 門檻分帳號保存及還原預設', () => {
   set(ag, 500000);
   assert.equal(env(true, ag, {}, set), '500000');
   assert.equal(env(true, ag, { resume: true }, set), '500000');
+  assert.equal(env(false, ag, {}, set), '500000'); // 正式版也開（不再限試用）
   assert.equal(env(true, { provider: 'claude' }, {}, set), undefined);
   assert.equal(set(ag), 500000);
   assert.equal(set({ ...ag, id: 'g2' }), 'auto');

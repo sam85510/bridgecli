@@ -126,15 +126,15 @@ test('寫不進去時錯誤顯示在選單裡、不收起', async () => {
   } finally { await done(); }
 });
 
-test('Codex、Gemini 對話沒有「自動壓縮」這列，也不去讀設定', async () => {
+test('Codex、Gemini 對話的「自動壓縮」只有時機、沒有開／關', async () => {
   for (const kind of ['codex', 'gemini']) {
-    const { api, page, done } = await open({ kind });
+    const { page, done } = await open({ kind });
     try {
       await page.tap('#mdlBtn');
       await page.waitFor(`!document.getElementById('mdlMenu').hidden`);
       await sleep(250);
-      assert.equal(await page.eval(`!!document.querySelector('#mdlMenu [data-sub="cmp"]')`), false, kind + ' 沒有自動壓縮');
-      assert.equal(api.state.calls.filter(c => c.path === '/api/compact').length, 0);
+      assert.equal(await page.eval(`!!document.querySelector('#mdlMenu [data-sub="cmp"]')`), true, kind + ' 有自動壓縮時機');
+      assert.equal(await page.eval(`document.querySelectorAll('#mdlMenu [data-cmpon]').length`), 0, kind + ' 沒有開／關');
     } finally { await done(); }
   }
 });

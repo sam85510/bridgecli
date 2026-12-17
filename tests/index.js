@@ -8,7 +8,7 @@
   const g = await import('./lib/run-guard.mjs');
   if (!g.takeLock()) process.exit(75);
   g.guard();
-  for (const f of ['other-models', 'server-file', 'server-guard', 'server-stt', 'server-stt-engine', 'server-account', 'server-public', 'server-switch', 'server-ticket', 'server-desktop', 'server-queue', 'server-compact', 'server-noask', 'server-multiacct', 'server-resume-choice', 'server-suggest', 'page', 'page-rejoin', 'page-suggest', 'server-manager-owner', 'page-exit-confirm', 'server-broken21b', 'page-broken21b', 'page-switch-race', 'server-usage-detail', 'page-usage-detail', 'server-remote-control', 'page-mac-entries', 'server-push-one', 'server-trial', 'server-main-account', 'page-main-account', 'server-cli-title', 'bugreport', 'perf', 'server-bug-perf', 'page-bug-perf', 'page-cliver', 'cli-versions', 'run-guard']) {
+  for (const f of ['other-models', 'server-file', 'server-guard', 'server-stt', 'server-stt-engine', 'server-account', 'server-public', 'server-switch', 'server-ticket', 'server-desktop', 'server-queue', 'server-compact', 'server-noask', 'server-multiacct', 'server-resume-choice', 'server-suggest', 'page', 'page-rejoin', 'page-suggest', 'server-manager-owner', 'page-exit-confirm', 'page-switch-race', 'server-broken21b', 'page-broken21b', 'server-usage-detail', 'page-usage-detail', 'server-remote-control', 'page-mac-entries', 'server-push-one', 'server-trial', 'server-main-account', 'page-main-account', 'server-cli-title', 'bugreport', 'perf', 'server-bug-perf', 'page-bug-perf', 'page-cliver', 'cli-versions', 'run-guard', 'regress-server', 'regress-page']) {
     await import(`./${f}.test.mjs`);
   }
 })();

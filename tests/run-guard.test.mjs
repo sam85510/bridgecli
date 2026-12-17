@@ -1,47 +1,108 @@
-// 檢查：整套測試的收尾只收「這輪自己登記的」程序
-// 以前只要命令列含這份程式 server.mjs 的完整路徑就當殘留、直接 SIGKILL：正式主機若用完整路徑啟動，跑測試會把它殺掉。
-// 做法：開一個「用完整路徑、在正式資料夾啟動、但不是這輪登記的」假伺服器（不聽任何 port，只是命令列長得像），
-// 另開一個小程序當「這輪的收尾」：它自己登記一個程序後結束 → 收尾要關掉登記的那個、假伺服器要還活著、只被列出來。
-import { test, after } from 'node:test';
+// 全用模擬快照與訊號紀錄，連出錯路徑也不操作系統程序。
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { BRIDGE, waitFor, sleep } from './lib/instance.mjs';
+import { EventEmitter } from 'node:events';
+import { makeGuard, listeners } from './lib/run-guard.mjs';
 
-const alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-const kids = [];
-after(() => { for (const c of kids) { try { process.kill(c.pid, 'SIGKILL'); } catch { } } });
+const row = (pid, ppid = process.pid, cmd = 'node /test/server.mjs', start = 'A') => ({ pid, ppid, cmd, start });
+function fixture(...list) {
+  const rows = new Map(list.map(p => [p.pid, p])), prod = new Set(), sent = [], logs = [];
+  const scope = {}, child = new EventEmitter();
+  const f = { rows, prod, sent, logs, child, scope };
+  const g = makeGuard(() => {
+    f.beforeRead?.();
+    return { rows, prod };
+  }, (pid, sig) => sent.push([pid, sig]), () => f.wait?.());
+  f.register = () => g.register(scope, 810001, p => p.cmd === 'node /test/server.mjs', child);
+  f.finish = () => g.finish((...args) => logs.push(args.join(' ')));
+  return Object.assign(f, { scan: g.scan, close: g.close, active: g.active });
+}
+test('1 未登記的直屬子程序、同路徑、同名 tmux 客戶端與 Chrome 參數不認領', () => {
+  const f = fixture(row(810001), row(810002), row(810003, process.pid, 'tmux -L test attach'),
+    row(810004, process.pid, 'other --user-data-dir=/test'), row(810005, 810001));
+  assert.deepEqual(f.scan().own, []);
+  f.register();
+  assert.equal(f.finish(), false);
+  assert.deepEqual(f.sent, [[810005, 'SIGKILL'], [810001, 'SIGKILL']]);
+});
+test('2 監聽查詢空結果、失敗、逾時及格式錯誤分開', () => {
+  assert.deepEqual([...listeners({ status: 1, stdout: '' })], []);
+  assert.deepEqual([...listeners({ status: 0, stdout: '42\n' })], [42]);
+  assert.deepEqual([...listeners({ status: 0, stdout: '42\n', stderr: 'warning' })], [42]);
+  assert.deepEqual([...listeners({ status: 1, stdout: '', stderr: 'warning' })], []);
+  for (const r of [{ status: 1, stderr: '拒絕' }, { error: Error() }, { signal: 'SIGTERM' }, { status: 0, stdout: '?' }])
+    assert.throws(() => listeners(r));
+});
+test('2、3 正式監聽者與子孫即使登記也只報錯，不能報殘留零', () => {
+  for (const id of [810000, 810001, 810002]) {
+    const f = fixture(row(810000), row(810001, 810000), row(810002, 810001), row(810003, 810002));
+    f.register(); f.prod.add(id);
+    assert.ok(f.scan().prod.some(p => p.pid === 810003));
+    assert.throws(f.finish, /3100/);
+    assert.deepEqual(f.sent, []);
+    assert.deepEqual(f.logs, []);
+  }
+});
+test('3 首掃、複掃、送訊號前掃描失敗一律不關且不報成功', () => {
+  for (const nth of [1, 2, 3]) {
+    const f = fixture(row(810001));
+    f.register();
+    let n = 0;
+    f.beforeRead = () => { if (++n === nth) throw Error('掃描失敗'); };
+    assert.throws(f.finish, /掃描失敗/);
+    assert.equal(f.scan().ok, false);
+    assert.deepEqual(f.sent, []);
+    assert.doesNotMatch(f.logs.join(''), /殘留 0/);
+  }
+});
+test('4 父程序先退出，保留首掃已確認的孤兒身分', () => {
+  const f = fixture(row(810001), row(810002, 810001, 'fake cli'));
+  f.register();
+  f.wait = () => { f.rows.delete(810001); f.rows.set(810002, row(810002, 1, 'fake cli')); };
+  assert.equal(f.finish(), false);
+  assert.deepEqual(f.sent, [[810002, 'SIGKILL']]);
+});
+test('5 退出撤銷登記，重用同路徑 PID 與送訊號前換身分都不關', () => {
+  const f = fixture(row(810001));
+  f.register(); f.child.emit('exit');
+  assert.equal(f.finish(), true);
+  assert.deepEqual(f.sent, []);
+  for (const nth of [1, 3]) {
+    const g = fixture(row(810001));
+    g.register();
+    let n = 0;
+    g.beforeRead = () => { if (++n === nth) g.rows.set(810001, { ...row(810001), start: 'B' }); };
+    assert.throws(g.finish, /身分/);
+    assert.deepEqual(g.sent, []);
+  }
+});
+test('2 送訊號前才開始監聽或已脫離正式父程序，仍然不關', () => {
+  const f = fixture(row(810001));
+  f.register();
+  let n = 0;
+  f.beforeRead = () => { if (++n === 2) f.prod.add(810001); };
+  assert.throws(() => f.close(f.scope), /3100/);
+  assert.deepEqual(f.sent, []);
 
-test('收尾只關這輪登記的程序；用完整路徑啟動、沒登記的假伺服器要還活著', async () => {
-  // 假伺服器：在正式資料夾、命令列帶 server.mjs 完整路徑（跟「用完整路徑啟動的正式主機」長得一樣）
-  const decoy = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', path.join(BRIDGE, 'server.mjs')], { cwd: BRIDGE, stdio: 'ignore', detached: true });
-  kids.push(decoy); decoy.unref();
-  await waitFor(() => alive(decoy.pid), { what: '假伺服器開好' });
-  await sleep(200);
-  // 「這輪的測試」：登記一個自己開的程序（命令列也帶 server.mjs 完整路徑），不收就結束 → 收尾要把它關掉
-  const guardUrl = pathToFileURL(path.join(BRIDGE, 'tests', 'lib', 'run-guard.mjs')).href;
-  const script = `
-    import { spawn } from 'node:child_process';
-    const g = await import(${JSON.stringify(guardUrl)});
-    g.guard();
-    const c = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ${JSON.stringify(path.join(BRIDGE, 'server.mjs'))}], { stdio: 'ignore', detached: true });
-    c.unref();
-    g.own(c.pid, ${JSON.stringify(path.join(BRIDGE, 'server.mjs'))});
-    console.log('OWNPID=' + c.pid);
-    await new Promise(r => setTimeout(r, 300));
-    process.exit(0);
-  `;
-  const env = { ...process.env }; delete env.BRIDGE_TEST_SERVER;
-  const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', env, timeout: 30000 });
-  const out = r.stdout + r.stderr;
-  const ownPid = Number((out.match(/OWNPID=(\d+)/) || [])[1]);
-  assert.ok(ownPid, '小程序有登記自己的程序：' + out);
-  kids.push({ pid: ownPid });
-  assert.equal(r.status, 1, '有登記的程序沒關，收尾算失敗：' + out);
-  assert.match(out, new RegExp(`沒關[\\s\\S]*\\b${ownPid}\\b`), '列出沒關的那個');
-  await waitFor(() => !alive(ownPid), { timeout: 5000, what: '登記的程序被收尾關掉' });
-  assert.ok(alive(decoy.pid), '沒登記的假伺服器（完整路徑啟動）要還活著：' + out);
-  assert.match(out, new RegExp(`不是這輪測試開的[\\s\\S]*\\b${decoy.pid}\\b`), '假伺服器只被列出來');
-  assert.doesNotMatch(out.split('沒關')[1] || '', new RegExp(`\\b${decoy.pid}\\b`), '假伺服器不在「要關」的清單');
+  const g = fixture(row(810000), row(810001, 810000));
+  g.prod.add(810000); g.register();
+  g.prod.clear(); g.rows.delete(810000); g.rows.set(810001, row(810001, 1));
+  assert.throws(() => g.close(g.scope), /3100/);
+  assert.deepEqual(g.sent, []);
+});
+test('4 登記當下已經存在的子程序，在首次收尾前成為孤兒仍可核對', () => {
+  const f = fixture(row(810001), row(810002, 810001));
+  f.register(); f.child.emit('exit');
+  f.rows.delete(810001); f.rows.set(810002, row(810002, 1));
+  f.close(f.scope);
+  assert.deepEqual(f.sent, [[810002, 'SIGKILL']]);
+});
+test('登記時已秒退，不追蹤重用的 PID，也不阻斷後續登記', () => {
+  const f = fixture();
+  assert.equal(f.register(), null);
+  f.rows.set(810001, row(810001));
+  assert.equal(f.finish(), true);
+  f.register();
+  assert.equal(f.finish(), false);
+  assert.deepEqual(f.sent, [[810001, 'SIGKILL']]);
 });

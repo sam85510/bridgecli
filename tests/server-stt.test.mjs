@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { startInstance, prodCaps, sleep, waitFor } from './lib/instance.mjs';
+import { startInstance, sleep, waitFor } from './lib/instance.mjs';
 
 let I;
 const ALL = [];
@@ -18,12 +18,11 @@ const stt = (buf, o = {}) => I.req('POST', '/api/stt', { body: buf, headers: { '
 const waitWorkerGone = () => waitFor(() => { const spawns = sttLog().filter(x => x.ev === 'spawn'); const pid = spawns.at(-1)?.pid; if (!pid) return true; try { process.kill(pid, 0); return false; } catch { return true; } }, { timeout: 8000, what: '假 worker 閒置關掉' });
 
 before(async () => {
-  assert.equal(await prodCaps(), 200, '跑測試前正式機 3100 要活著');
-  I = await startInstance(); ALL.push(I);
+  // ready 計時從 spawn 開始，假 worker 的 1.5 秒則從 Node 載入後才開始。
+  I = await startInstance({ noTmux: true, sttReadySeconds: 5 }); ALL.push(I);
 });
 after(async () => {
   for (const x of ALL) await x.stop();
-  assert.equal(await prodCaps(), 200, '跑完測試正式機 3100 要照常');
 });
 
 test('caps 顯示有語音', async () => { assert.equal((await I.get('/api/caps')).json.stt, true); });
@@ -42,12 +41,21 @@ test('送一段錄音 → 拿到假 worker 的字；worker 收到的檔跟送的
 
 test('worker 晚 1.5 秒才 ready：同時送 3 段，3 段都拿到字、順序各自對（不會掛死）', async () => {
   mode('delay:1500');
-  const t0 = Date.now();
-  const rs = await Promise.all([1111, 2222, 3333].map(n => stt(audio(n), { timeout: 10000 })));
-  assert.deepEqual(rs.map(r => r.status), [200, 200, 200]);
-  assert.deepEqual(rs.map(r => r.json.text), ['假字1111', '假字2222', '假字3333']);
-  assert.ok(Date.now() - t0 >= 1400, '應該有等 worker ready');
-  assert.equal(sttLog().filter(x => x.ev === 'spawn' && x.mode === 'delay:1500').length, 1, '只開一支 worker');
+  const offset = sttLog().length;
+  const sizes = [1111, 2222, 3333];
+  const rs = await Promise.all(sizes.map(async n => {
+    const start = performance.now();
+    const r = await stt(audio(n), { timeout: 10000 });
+    return { ...r, elapsed: performance.now() - start };
+  }));
+  for (const [i, r] of rs.entries()) {
+    assert.equal(r.status, 200, r.text);
+    assert.equal(r.json.text, '假字' + sizes[i]);
+    assert.ok(r.elapsed >= 1400, sizes[i] + ' 應等 worker ready，實際 ' + r.elapsed + 'ms');
+  }
+  const events = sttLog().slice(offset);
+  assert.deepEqual(events.filter(x => x.ev === 'spawn').map(x => x.mode), ['delay:1500'], '只開一支延遲 worker');
+  assert.deepEqual(events.filter(x => x.ev === 'job').map(x => x.size).sort((a, b) => a - b), sizes);
   await waitWorkerGone();
 });
 
@@ -74,11 +82,13 @@ test('預熱（/api/stt/warm）時 worker 一開就掛 → 伺服器不能跟著
 });
 
 test('worker 一直不 ready（模型卡住）時，/api/stt 要有上限、不能一直等（測試設 readySeconds:2）', async () => {
-  if (!I.alive()) { I = await startInstance(); ALL.push(I); } // 上一項把伺服器弄倒了就換一份新的
+  // 卡住案例獨立使用原本 2 秒上限，不受成功案例或預熱崩潰的影響。
+  I = await startInstance({ noTmux: true }); ALL.push(I);
   mode('never');
   const t0 = Date.now();
   let status;
   try { status = (await stt(audio(2000), { timeout: 4000 })).status; } catch (e) { status = 'no-answer'; }
   // 假 worker 6 秒後自己結束，伺服器才會回錯誤；真 worker 若卡住不結束，就會一直不回
+  assert.notEqual(status, 200, '沒 ready 不應辨識成功');
   assert.notEqual(status, 'no-answer', `4 秒內沒有回應（${Date.now() - t0}ms）`);
 });

@@ -10,7 +10,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.6 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check (with Claude Code, and with only Codex installed) was last run on v0.9.5. Linux is not tested regularly. |
+| 1 | Web (server + phone page) | **v0.9.7 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.7 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
 | 2 | Mac App | **v0.4.3 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
@@ -27,7 +27,9 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Push notifications** — get notified when a session finishes, asks you something, or waits for a permission decision.
 - **File upload** — send a file (up to 30 MB) from the phone to the computer and reference it in a session.
 - **Terminal sessions too** — sessions you start in a normal terminal with `bridgecli-run` show up on the phone as well.
-- **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page. Tap the usage ring, then **Usage details** to see, for the last 7 or 30 days, which hours you use most (weekday × hour heat map), daily use per account, and the share by account, model and workspace folder — for Claude, Codex and Gemini separately (their units differ, so they are not added together). Numbers come from each tool's local session logs; Gemini may show less than its quota page.
+- **Usage bar** — Claude plan usage (5‑hour / weekly) and Codex limits at the top of the page. Tap the usage ring, then **用量明細** (Usage details).
+- **Usage details** — for the last 7, 30 or 90 days: use per day, the hours you use most, the share by model and workspace folder, and a one‑year heat map you can save as an image. Tap a day, hour, model or folder to filter the rest. Claude, Codex and Gemini are shown separately (their units differ, so they are not added together). **很燒的對話** lists the sessions that used the most, with a button to compact one right away. Numbers come from each tool's local session logs; Gemini may show less than its quota page.
+- **Continue when the quota is back** — when a session stops because a Claude or Codex limit was reached, BridgeCLI tries once to send `繼續` (continue) after it confirms that the quota has reset, as long as the session is still idle and unchanged. **On by default**; this uses your quota without asking. Turn it off in Settings → 顯示方式 (Display) → 額度恢復後自動接續.
 - **Claude in Chrome** — sessions started from the phone get `--chrome` automatically when the Claude in Chrome extension is installed.
 - **Auto-compact from the menu** — in a Claude session, the small menu at the top right can turn auto-compact on or off and set when it compacts (auto, 200K, 350K, 500K, 1M). Turning it on or off changes that account's Claude Code settings file, so it applies to every Claude session using that file (including ones started on the computer); the menu says which accounts are affected, and the file is backed up first (last 20 kept). The compact point is sent to the session as `/autocompact` and changes that account's current model; if the session is busy, it takes effect once it is idle. If you turn auto-compact off, a full session stops until you compact it yourself.
 - **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
@@ -37,7 +39,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Main account from any provider** — Settings → 帳號 (Accounts) → 主帳號 (Main account) picks one account (Claude, Codex or Gemini) that new chats and schedules start on by default; it comes first in the account lists, and in the usage bar when its quota can be shown (config `mainAccountId`).
 - **Settings in four groups** — display (顯示方式), shortcuts (快速鍵), accounts (帳號) and other (其他). On a computer the groups are listed on the left; on a phone they are tabs at the top.
 - **Report a problem** — Settings → 其他 (Other) → 回報問題 (Report a problem): type one sentence and optionally attach a screenshot (pick from the photo library, or paste on a computer). The phone sends it to the computer running BridgeCLI, where it is saved together with a short summary of the server's state at that moment. BridgeCLI does not forward reports to the developer or any outside service.
-- **Computer status** (macOS only) — Settings → 其他 (Other) → 電腦狀況 (Computer status): memory pressure (the same level as Activity Monitor), free disk space, server response time, memory used by each session, and a chart of up to the last 24 hours (recorded while the server is running). Warnings show in the page and the Mac App only, not as phone notifications.
+- **Computer status** (macOS only) — a small CPU pill next to the title. Hover over it (or tap it on a phone) for CPU, GPU, RAM, swap, free disk space, load and battery. When something is nearly full, a **處理** button opens a details window: memory pressure (the same level as Activity Monitor), disk, server response time, memory used by each session, and a chart of up to the last 24 hours (recorded while the server is running). You can hide the pill in Settings.
 - **CLI version check** — once a day BridgeCLI checks whether Claude Code, Codex or Gemini has a newer version and shows how to update (it never updates by itself). When the installed version changes, it sends one short test message with one account of that CLI, which uses a little of that account's quota, and warns you if no reply comes back. Turn it off with `"versions": { "check": false }` in the config file.
 - **Codex titles follow renames** — a Codex session renamed in the CLI shows the new name in the list.
 - **Back after a restart** — sessions BridgeCLI had open before the computer restarted are listed as "sleeping" and reopened with the same conversation (automatically one by one, or when you type into one).
@@ -400,7 +402,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.6 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試通過。「乾淨電腦安裝」檢查（有裝 Claude Code 的、只裝 Codex 的）最近一次是在 v0.9.5 跑的。Linux 沒有固定在測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.7 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試通過。「乾淨電腦安裝」檢查：有裝 Claude Code 的最近一次在 v0.9.7 跑，只裝 Codex 的在 v0.9.5 跑。Linux 沒有固定在測。 |
 | 2 | Mac App | **v0.4.3 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島，左右切換對話）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
@@ -417,7 +419,9 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **推播通知**：對話做完、在問你、或在等你允許時跳通知。
 - **上傳檔案**：手機傳檔案到電腦（上限 30 MB），在對話裡引用。
 - **終端機開的也看得到**：在一般終端機用 `bridgecli-run` 開的對話，手機也看得到。
-- **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。點用量圓環再按「用量明細」，可以看最近 7 天或 30 天：哪個時段用最多（週幾×小時熱力圖）、每天各帳號用多少、各帳號／模型／資料夾占比；Claude、Codex、Gemini 各一塊（單位不同，不加總）。數字來自各工具存在電腦上的對話紀錄；Gemini 可能比額度頁算的少。
+- **用量條**：頁面上方顯示 Claude 額度（5 小時／每週）和 Codex 額度。點用量圓環，再按「用量明細」。
+- **用量明細**：看最近 7、30 或 90 天每天用多少、幾點用最多、各模型和各資料夾占比，還有一整年的熱力圖，可以存成圖片。點某一天、某個時段、某個模型或資料夾，其他圖會跟著篩選。Claude、Codex、Gemini 各看各的（單位不同，不加總）。「很燒的對話」列出用最多的對話，可以直接按壓縮。數字來自各工具存在電腦上的對話紀錄；Gemini 可能比額度頁算的少。
+- **額度恢復後自動接續**：對話因為 Claude 或 Codex 額度用完而停下時，BridgeCLI 會在確認額度恢復後，試著送一次「繼續」；對話要還停在原地、內容沒有變動才會送。**預設是開的**，會直接用到你的額度，不會再問。要關：設定 → 顯示方式 → 額度恢復後自動接續。
 - **Claude in Chrome**：裝了 Claude in Chrome 擴充，手機開的對話自動帶 `--chrome`。
 - **右上角選單設定自動壓縮**：在 Claude 對話右上角的小選單，可以開關自動壓縮、設定什麼時候壓縮（自動、200K、350K、500K、1M）。開關改的是這個帳號的 Claude Code 設定檔，用同一份設定檔的對話（包括電腦上開的）都會一起改；選單上會寫清楚影響哪些帳號，改之前會先備份設定檔（留最近 20 份）。壓縮時機是送 `/autocompact` 給對話，改的是目前這個模型；對話正在跑時，要等它閒下來才會改。關掉自動壓縮後，對話滿了會停住，要自己按壓縮。
 - **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
@@ -426,7 +430,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **主帳號哪一家都可以**：設定 → 帳號 → 主帳號，選一個帳號（Claude、Codex、Gemini 都可以），開新對話、排程預設用它，帳號清單排第一（用量列看得到額度的也排第一）（設定檔 `mainAccountId`）。
 - **設定分四類**：顯示方式、快速鍵、帳號、其他。電腦版分類在左邊，手機版是上方分頁。
 - **回報問題**：設定 → 其他 → 回報問題，打一句話，可以附一張截圖（手機從相簿選，電腦可以直接貼上）。手機會把回報送到跑 BridgeCLI 的那台電腦，存在那裡，並附上當下伺服器狀況的摘要。BridgeCLI 不會把回報轉給開發者或任何外部服務。
-- **電腦狀況**（只有 macOS）：設定 → 其他 → 電腦狀況，看記憶體壓力（跟「活動監視器」同一個等級）、硬碟剩多少、伺服器反應時間、每個對話吃多少記憶體、最近 24 小時曲線（伺服器開著時才有紀錄）。警報只在網頁和 Mac App 顯示，不推手機。
+- **電腦狀況**（只有 macOS）：標題旁有一顆 CPU 小膠囊，滑過去（手機點一下）看 CPU、GPU、RAM、Swap、硬碟剩多少、Load、電池。有資源快滿時會多一個「處理」按鈕，點開看細節：記憶體壓力（跟「活動監視器」同一個等級）、硬碟、伺服器反應時間、每個對話吃多少記憶體、最近 24 小時曲線（伺服器開著時才有紀錄）。不想看可以在設定關掉。
 - **CLI 版本檢查**：每天查一次 Claude Code、Codex、Gemini 有沒有新版，網頁顯示怎麼升（不會自己升）。裝著的版本一變，就用那一家的一個帳號送一句測試，會用到一點點額度，沒回應就提醒你。不想要可以在設定檔寫 `"versions": { "check": false }` 關掉。
 - **Codex 改名跟著變**：在 Codex CLI 裡改了對話名字，清單也會換成新名字。
 - **釘選訊息和網址**：對話裡的訊息可以釘選；對話裡出現過的網址收在連結鈕裡，網頁可以釘給全部對話或只釘這個對話。

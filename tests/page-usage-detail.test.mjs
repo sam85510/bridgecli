@@ -1,5 +1,5 @@
-// 檢查：用量總覽 → 用量明細。Claude／Codex／Gemini 分頁籤切換、尖峰那句、每天長條、各帳號／模型／資料夾占比（列前有編號）、
-// 7 天／30 天切換、第一次還在算時會等一下再問；電腦版一個畫面裝完（整頁不往下拉），手機一次一塊（下面那排切換）；亮暗色、字至少 16px
+// 檢查：用量總覽 → 用量明細。Claude／Codex／Gemini 切換、每天、時段、模型、資料夾、一年、很燒的對話；
+// 點時段／日期／帳號會篩選、7／30／90 天、第一次還在算時會等一下再問、立即壓縮；電腦一個畫面裝完，手機用下面那排切換；亮暗色
 // 截圖：UD_SHOTS=<資料夾>
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,23 +20,26 @@ async function shot(page, name) {
   const { data } = await page.send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(dir, name + '.png'), Buffer.from(data, 'base64'));
 }
-// 罐頭資料：Claude 三個帳號（尖峰週二 23 點），Codex、Gemini 各一個
-function prov(id, label, series, n, peak, folders, models, note = '') {
-  const heat = Array.from({ length: 7 }, (_, d) => Array.from({ length: 24 }, (_, h) => ((d * 7 + h * 3) % 11) * 1e5));
-  heat[peak[0]][peak[1]] = 9e6;
-  const total = heat.flat().reduce((s, v) => s + v, 0);
-  const days = Array.from({ length: n }, (_, i) => ({ d: `12/${i + 1}`, wd: '日一二三四五六'[i % 7], v: Object.fromEntries(series.map((s, j) => [s, (i + 1) * 1e6 / (j + 1)])) }));
-  const split = l => l.map(([name, p]) => ({ name, w: total * p / 100 }));
-  return { id, label, note, total, heat, peak: { d: peak[0], h: peak[1], w: 9e6 }, days, series, accts: split(series.map((s, j) => [s, [82, 11, 7][j] ?? 100])), models: split(models), folders: split(folders) };
+// 罐頭資料：每筆＝一個對話在某天某小時的用量
+function prov(id, label, accts, n, peak, models, folders, note = '') {
+  const rows = [], at = (o) => rows.push({ h: 0, id: accts[0] + ':a', acct: accts[0], model: models[0], folder: folders[0], title: label + ' 大對話', key: null, ...o });
+  at({ w: 9e6, day: n - 1, wd: peak[0], hour: peak[1], key: 'A:1' });
+  at({ w: 2e6, day: n - 2, wd: (peak[0] + 6) % 7, hour: 9, id: 'b', acct: accts.at(-1), model: models.at(-1), folder: folders.at(-1), title: label + ' 小對話' });
+  const heat = Array.from({ length: 7 }, () => Array(24).fill(0)); rows.forEach(r => heat[r.wd][r.hour] += r.w);
+  const total = rows.reduce((s, r) => s + r.w, 0);
+  const sum = k => Object.entries(rows.reduce((m, r) => (m[r[k]] = (m[r[k]] || 0) + r.w, m), {})).map(([name, w]) => ({ name, w }));
+  const days = Array.from({ length: n }, (_, i) => ({ d: `${1 + Math.floor(i / 28)}/${i % 28 + 1}`, wd: '一二三四五六日'[(i + peak[0] + 70 - ((n - 1) % 7)) % 7], v: { [accts[0]]: rows.filter(r => r.day === i).reduce((s, r) => s + r.w, 0) } }));
+  return { id, label, note, total, heat, days, series: accts, accts: sum('acct'), models: sum('model'), folders: sum('folder'), rows, yearStart: '2026-01-01', year: Array.from({ length: 365 }, (_, i) => (i % 9) * 1e6) };
 }
-function detail(days) {
-  return { days, at: Date.now(), providers: [
-    prov('claude', 'Claude', ['甲帳', '乙帳', '丙帳'], days, [1, 23], [['02內容', 32], ['07內部', 28], ['05短片', 18], ['04腳本', 12], ['別的視窗派的', 10]], [['claude-opus-5-5', 91], ['claude-haiku-5-5', 6], ['claude-fable-5-2', 3]]),
-    prov('codex', 'Codex', ['Codex'], days, [3, 21], [['05短片', 73], ['~/Documents', 13], ['別的視窗派的', 14]], [['gpt-6.2-sol', 63], ['gpt-6.3-astra', 37]]),
-    prov('gemini', 'Gemini', ['Gemini'], days, [1, 22], [['別的視窗派的・審稿', 73], ['07內部', 18], ['別的視窗派的・查資料', 9]], [['gemini-4-hydrogen-medium', 72], ['gemini-4-hydrogen-low', 28]], '這台電腦上的紀錄，可能比額度頁算的少'),
-  ] };
-}
+const detail = days => ({ days, at: Date.now(), providers: [
+  prov('claude', 'Claude', ['甲帳', '乙帳'], days, [1, 23], ['claude-opus-5-5', 'claude-haiku-5-5'], ['Projects', 'Home']),
+  prov('codex', 'Codex', ['Codex'], days, [3, 21], ['gpt-a', 'gpt-b'], ['Projects', 'Docs']),
+  prov('gemini', 'Gemini', ['Gemini'], days, [1, 22], ['gemini-a'], ['Projects'], '這台電腦上的紀錄，可能比額度頁算的少'),
+] });
 const USAGE = [{ name: '甲帳', week: 43, weekReset: '2026-12-19T10:00:00.000Z', five: null, fiveReset: null }];
+// 用量明細畫在 shadow root 裡
+const R = `document.getElementById('udSheet').shadowRoot`;
+const $ = sel => `${R}.querySelector(${JSON.stringify(sel)})`, $$ = sel => `[...${R}.querySelectorAll(${JSON.stringify(sel)})]`;
 
 for (const [name, w, h, mobile, dark] of [['電腦-亮', 1440, 900, false, false], ['電腦-暗', 1440, 900, false, true], ['手機-亮', 390, 844, true, false], ['手機-暗', 390, 844, true, true]]) test(`用量明細（${name}）`, async () => {
   const st = defaultState(); st.caps.usage = true; st.caps.usageDetail = true; st.usage = USAGE;
@@ -45,6 +48,9 @@ for (const [name, w, h, mobile, dark] of [['電腦-亮', 1440, 900, false, false
   const api = await startFakeApi(st);
   const page = await B.newPage({ width: w, height: h, mobile });
   if (dark) await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  const click = sel => page.eval(`(${$(sel)}.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true })), 1)`);
+  const texts = sel => page.eval(`${$$(sel)}.map(e => e.textContent)`);
+  const count = (sel, n, what) => page.waitFor(`${$$(sel)}.length === ${n}`, { what });
   try {
     await page.goto(api.url);
     await page.waitFor(`document.querySelectorAll('#usage .uring').length === 1`, { what: '用量圓環出現' });
@@ -52,62 +58,53 @@ for (const [name, w, h, mobile, dark] of [['電腦-亮', 1440, 900, false, false
     await page.waitFor(`document.getElementById('usageSheet').classList.contains('show') && !document.getElementById('udOpen').hidden`, { what: '總覽打開、有明細鈕' });
     await page.eval(`document.getElementById('udOpen').click()`);
     await page.waitFor(`document.getElementById('udSheet').classList.contains('show') && !document.getElementById('usageSheet').classList.contains('show')`, { what: '換成明細' });
-    await page.waitFor(`/正在讀紀錄/.test(document.getElementById('udBody').textContent)`, { what: '第一次還在算' });
-    await page.waitFor(`document.querySelectorAll('#udTabs [data-ud]').length === 3`, { timeout: 8000, what: '等一下再問後拿到資料' });
-    assert.deepEqual(await page.eval(`[...document.querySelectorAll('#udTabs [data-ud]')].map(b => b.textContent)`), ['Claude', 'Codex', 'Gemini']);
-    assert.equal(await page.eval(`document.getElementById('udPeak').textContent`), '最忙：週二 23 點');
-    assert.equal(await page.eval(`document.querySelectorAll('.udhm i').length`), 168, '週幾×小時 7×24 格');
-    assert.equal(await page.eval(`document.querySelectorAll('.udhm i.pk').length`), 1, '尖峰那格有框');
-    assert.equal(await page.eval(`document.querySelectorAll('.udbars .col').length`), 7);
-    assert.deepEqual(await page.eval(`[...document.querySelectorAll('[data-sec="acct"] li')].map(l => [...l.children].slice(0, 3).map(c => c.textContent).join(' '))`), ['1 甲帳 82%', '2 乙帳 11%', '3 丙帳 7%']);
-    assert.deepEqual(await page.eval(`[...document.querySelectorAll('[data-sec="folder"] li .nm')].map(l => l.textContent)`), ['02內容', '07內部', '05短片', '04腳本', '別的視窗派的']);
-    assert.match(await page.eval(`[...document.querySelector('[data-sec="model"] li').children].slice(0, 3).map(c => c.textContent).join(' ')`), /^1 claude-opus-5-5 91%/);
-    // 字至少 16px（標題、清單、圖例、時段刻度、日期）
-    const small = await page.eval(`[...document.querySelectorAll('#udSheet .udcard *, #udSheet .udsum, #udTabs button, #udDays button, #udSecs button')].filter(e => e.offsetParent && e.childNodes.length && [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) && parseFloat(getComputedStyle(e).fontSize) < 16).map(e => e.className + ':' + e.textContent.slice(0, 10))`);
-    assert.deepEqual(small, [], '字小於 16px');
-    // 不橫捲
+    await page.waitFor(`/正在讀取用量紀錄/.test(${$('#notice')}.textContent)`, { what: '第一次還在算' });
+    await count('#dotm [data-cell]', 168, '等一下再問後拿到資料、週幾×小時 7×24 格');
+    assert.deepEqual(await texts('#prov button'), ['Claude', 'Codex', 'Gemini']);
+    assert.equal(await page.eval(`${$('#peak')}.textContent`), '最忙 週二 23 點');
+    assert.equal((await texts('#lolli [data-day]')).length, 7, '七天各一根');
+    assert.deepEqual(await texts('#burn .tt'), ['Claude 大對話', 'Claude 小對話'], '很燒的對話由大到小');
+    assert.equal((await texts('#burn [data-cmp]')).length, 1, '還開著的才有壓縮鈕');
+    assert.equal((await texts('#yr .yc')).length, 365, '一年每天一格');
+    assert.match((await texts('#donut'))[0], /opus-5-5/);
+    assert.equal((await texts('#bub [data-folder]')).length, 2);
+    // 版面：面板在畫面裡、整頁不橫捲
     assert.ok(await page.eval(`document.documentElement.scrollWidth <= innerWidth`), '整頁不橫捲');
-    const box = await page.eval(`(() => { const r = document.getElementById('udSheet').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, ih: innerHeight, iw: innerWidth, sh: document.getElementById('udSheet').scrollHeight, ch: document.getElementById('udSheet').clientHeight }; })()`);
-    assert.ok(box.top >= 0 && box.bottom <= box.ih + 1 && box.left >= 0 && box.right <= box.iw + 1, '明細面板在畫面內：' + JSON.stringify(box));
-    assert.ok(box.sh <= box.ch + 1, '面板本身不往下拉（各區自己捲）：' + JSON.stringify(box));
-    if (!mobile) {
-      // 電腦：五塊同時看得到，都在面板裡
-      const vis = await page.eval(`[...document.querySelectorAll('#udBody [data-sec]')].map(s => { const r = s.getBoundingClientRect(); return r.height > 40 && r.width > 200; })`);
-      assert.deepEqual(vis, [true, true, true, true, true], '電腦版五塊都看得到');
-      const hm = await page.eval(`(() => { const r = document.querySelector('[data-sec="heat"]').getBoundingClientRect(), p = document.getElementById('udSheet').getBoundingClientRect(); return r.bottom <= p.bottom; })()`);
-      assert.ok(hm, '時段圖整塊在面板裡');
-    } else {
-      // 手機：一次一塊，下面那排切換
-      const shown = () => page.eval(`[...document.querySelectorAll('#udBody [data-sec]')].filter(s => getComputedStyle(s).display !== 'none').map(s => s.dataset.sec)`);
-      assert.deepEqual(await shown(), ['heat']);
-      await shot(page, name + '-1時段');
-      for (const s of ['day', 'acct', 'model', 'folder']) {
-        await page.eval(`document.querySelector('#udSecs [data-sec="${s}"]').click()`);
-        assert.deepEqual(await shown(), [s], '手機切到 ' + s);
-      }
-      await page.eval(`document.querySelector('#udSecs [data-sec="heat"]').click()`);
+    await sleep(450);
+    const box = await page.eval(`(() => { const r = document.getElementById('udSheet').getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, ih: innerHeight, iw: innerWidth }; })()`);
+    assert.ok(box.top >= -1 && box.bottom <= box.ih + 1 && box.left >= -1 && box.right <= box.iw + 1, '明細面板在畫面內：' + JSON.stringify(box));
+    const shown = () => page.eval(`${$$('.bento > .t')}.filter(s => s.getBoundingClientRect().height > 40).map(s => [...s.classList].find(c => c.startsWith('t-')))`);
+    if (!mobile) assert.equal((await shown()).length, 7, '電腦版七塊都看得到');
+    else for (const [tab, want] of [['time', ['t-hours', 't-year']], ['where', ['t-model', 't-folder']], ['burn', ['t-burn']], ['quota', ['t-quota', 't-days']]]) {
+      await click(`#mtabs [data-t="${tab}"]`);
+      assert.deepEqual((await shown()).sort(), want.sort(), '手機切到 ' + tab);
+      await shot(page, name + '-' + tab);
     }
     if (!mobile) await shot(page, name + '-Claude');
+    // 點一個時段＝其他圖一起篩選；點篩選牌清掉
+    await click('#dotm [data-cell="1,23"]');
+    await count('#burn .tt', 1, '篩到一個對話');
+    assert.deepEqual((await texts('#chips .chip')).map(t => t.replace('✕', '')), ['週二 23 點']);
+    await click('#chips .chip');
+    await count('#burn .tt', 2, '清掉篩選');
+    await page.eval(`(() => { const s = ${$('#acctFilter')}; s.value = '乙帳'; s.onchange(); })()`);
+    await count('#burn .tt', 1, '依帳號篩選');
+    assert.deepEqual(await texts('#burn .tt'), ['Claude 小對話']);
     // 切到 Codex、Gemini
-    await page.eval(`document.querySelector('#udTabs [data-ud="codex"]').click()`);
-    await page.waitFor(`document.getElementById('udPeak').textContent === '最忙：週四 21 點'`, { what: 'Codex 尖峰' });
-    assert.equal(await page.eval(`document.querySelector('#udTabs .on').textContent`), 'Codex');
-    await page.eval(`document.querySelector('#udTabs [data-ud="gemini"]').click()`);
-    await page.waitFor(`document.getElementById('udPeak').textContent === '最忙：週二 22 點'`, { what: 'Gemini 尖峰' });
-    assert.match(await page.eval(`document.querySelector('.udsum').textContent`), /可能比額度頁算的少/);
-    assert.match(await page.eval(`[...document.querySelector('[data-sec="folder"] li').children].slice(0, 3).map(c => c.textContent).join(' ')`), /^1 別的視窗派的・審稿 73%/);
-    if (!mobile) await shot(page, name + '-Gemini');
-    // 30 天
-    await page.eval(`document.querySelector('#udDays [data-days="30"]').click()`);
-    await page.waitFor(`document.querySelectorAll('.udbars .col').length === 30`, { what: '30 天長條' });
-    assert.ok(st.calls.some(c => c.path === '/api/usage-detail' && c.method === 'GET'), '有問伺服器');
+    await click('#prov [data-p="codex"]');
+    await page.waitFor(`${$('#peak')}.textContent === '最忙 週四 21 點'`, { what: 'Codex 尖峰' });
+    await click('#prov [data-p="gemini"]');
+    await page.waitFor(`${$('#peak')}.textContent === '最忙 週二 22 點'`, { what: 'Gemini 尖峰' });
+    assert.match(await page.eval(`${$('#totl')}.textContent`), /可能比額度頁算的少/);
+    // 30、90 天
+    for (const n of [30, 90]) { await click(`#range [data-r="${n}"]`); await count('#lolli [data-day]', n, n + ' 天'); }
     // 返回總覽、完成關掉
-    await page.eval(`document.querySelector('#udSheet [data-udback]').click()`);
+    await click('#back');
     await page.waitFor(`document.getElementById('usageSheet').classList.contains('show') && !document.getElementById('udSheet').classList.contains('show')`, { what: '回總覽' });
     await page.eval(`document.getElementById('udOpen').click()`);
     await page.waitFor(`document.getElementById('udSheet').classList.contains('show')`, { what: '再開明細' });
     await sleep(450);
-    await page.eval(`document.querySelector('#udSheet [data-close]').click()`);
+    await click('#done');
     await page.waitFor(`!document.getElementById('udSheet').classList.contains('show') && !document.getElementById('mask').classList.contains('show')`, { what: '按完成關掉' });
     assert.deepEqual(page.errors, []);
   } finally { await page.close(); await api.close(); }

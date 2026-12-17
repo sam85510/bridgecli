@@ -115,7 +115,7 @@ test('其他…：送 /model 並切到 CLI 畫面', async () => {
   } finally { await done(); }
 });
 
-test('Codex、Gemini 對話：只有「切換模型…」，按鈕顯示「模型」', async () => {
+test('Codex、Gemini 對話：讀不到模型清單時有「手動壓縮」和「切換模型…」，按鈕顯示「模型」', async () => {
   for (const kind of ['codex', 'gemini']) {
     const { api, page, done } = await open({ kind, model: undefined, modelName: undefined });
     try {
@@ -124,8 +124,9 @@ test('Codex、Gemini 對話：只有「切換模型…」，按鈕顯示「模�
       await page.waitFor(`!document.getElementById('mdlMenu').hidden`);
       await sleep(250);
       const items = await page.eval(`[...document.querySelectorAll('#mdlMenu [data-mcmd]')].map(b => b.dataset.mcmd + '|' + b.textContent)`);
-      assert.equal(items.length, 1, kind + ' 只有一項');
-      assert.match(items[0], /^\/model\|.*切換模型/);
+      assert.equal(items.length, 2, kind + ' 兩項');
+      assert.match(items[0], /^\/compact\|手動壓縮/);
+      assert.match(items[1], /^\/model\|.*切換模型/);
       if (kind === 'codex') await shot(page, '5-手機-Codex-展開');
       await mdlSub(page, 'model');
       await page.tap('#mdlMenu [data-mcmd="/model"]');
