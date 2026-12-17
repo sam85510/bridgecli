@@ -87,7 +87,8 @@ function connect(url) {
 }
 
 // 開一個分頁（預設手機寬 375）
-async function newPage(cdp, { width = 375, height = 812, mobile = true } = {}) {
+// lang：介面語言（預設中文，跑測試的電腦是哪國語言都一樣）；null＝不設，照瀏覽器語言
+async function newPage(cdp, { width = 375, height = 812, mobile = true, lang = 'zh' } = {}) {
   const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
   const S = (m, p) => cdp.send(m, p, sessionId);
@@ -100,6 +101,7 @@ async function newPage(cdp, { width = 375, height = 812, mobile = true } = {}) {
   await S('Page.enable'); await S('Runtime.enable');
   await S('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile });
   if (mobile) await S('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  if (lang) await S('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.getItem('blang') || localStorage.setItem('blang', ${JSON.stringify(lang)}); } catch { }` });
   const page = {
     sessionId, targetId, errors, send: S,
     async eval(expr) {

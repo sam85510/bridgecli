@@ -13,8 +13,10 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="清單打開就有內容，對話很多也不用等；用量明細換新版：看 7、30、90 天和一整年，點一天、一個時段、一個模型或資料夾就能篩選，一年的圖可以存成圖片；「很燒的對話」列出用最多的對話，可以直接按壓縮；Claude、Codex 因為額度用完停下的對話，確認額度恢復後會試著送一次「繼續」，不想要可以在「設定 → 顯示方式」關掉；電腦狀況改成標題旁的 CPU 小膠囊，滑過去或點一下看 GPU、RAM、硬碟，快滿時才出現「處理」；額度用完的圓環變半透明；系統狀態的字改短；「讓 AI 用 Chrome 不再每次問」不會再跳兩次確認">
+<meta name="bridge-note" content="介面可以選中文或英文：照瀏覽器語言自動選，也可以到「設定 → 顯示方式 → 語言」換；對話內容和標題照原文不翻；電腦版側欄窄時，左上角名稱不會再被切掉一半；「額度恢復後自動接續」那列排整齊；手機在對話頁往右滑就回清單；「很燒的對話」沒標題的改顯示資料夾名和第一句交代；對話換了編號，分區、置頂、名字會跟著搬">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
+<!-- 語言：畫面原文是繁體中文；英文時載入 i18n/en.js（對照表）＋ i18n/translate.js（換字）。瀏覽器沒有中文就預設英文，設定裡可以換 -->
+<script>try{const l=localStorage.getItem('blang')||((navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'']).some(x=>/^zh/i.test(x))?'zh':'en');if(l==='en'){document.documentElement.lang='en';for(const f of['en','translate'])document.write('<scr'+'ipt src="/i18n/'+f+'.js"></scr'+'ipt>')}}catch{}</script>
 <style>
 :root{
   --bg:#f2f2f4; --fg:#1c1c1e; --muted:#616166; --line:#dedee2; --card:#fff; --phone:var(--card);
@@ -515,6 +517,12 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips,body.ttyon #sugRow{displ
   #app:not(.chatting) #chat{display:none}
   #app.chatting #chat{animation:inR .22s ease}
   #app:not(.chatting) #list{animation:inL .22s ease}
+  /* 對話頁往右滑回清單：清單墊在下面，對話頁跟著手指走 */
+  #app.swdone #chat,#app.swdone #list{animation:none!important}
+  #app.swiping #list{display:flex!important}
+  #app.swiping #list,#app.swiping #chat{grid-area:1/1}
+  #app.swiping #chat{z-index:2;background:var(--bg);box-shadow:-8px 0 24px rgb(0 0 0 / .18);will-change:transform}
+  #app.swiping.swgo #chat{transition:transform .2s ease-out}
 }
 
 #split,#lwField{display:none}
@@ -1515,6 +1523,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
 .syspop .ft button{border:0;background:none;color:var(--accent);font:inherit;font-size:13px;cursor:pointer;padding:6px 0}
 @media(prefers-reduced-motion:reduce){.syspop,.syspop .c,.syspop .sbar span,.systrig{transition:none}}
 @media(max-width:440px){.bar h1.brand:has(~ .systrig:not([hidden])){font-size:0;gap:0;flex:none}}
+.list-bar{container-type:inline-size}@container(max-width:360px){.bar h1.brand:has(~ .systrig:not([hidden])){font-size:0;gap:0;flex:none}}
 /* 上面的圖示可以再小一點 */
 .bar-row .hb{width:32px;height:32px}.bar-row .hb svg{width:17px;height:17px}.bar-row{gap:6px}
 .bar .logo,.bar h1.brand img,.bar h1.brand svg:first-child{width:30px;height:30px}
@@ -1774,7 +1783,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
       <input type="file" id="bugFile" accept="image/*" hidden>
       <div class="bugthumb" id="bugThumb"><img id="bugImg" alt="附的截圖"><button type="button" id="bugDrop" aria-label="拿掉截圖">×</button></div>
     </div>
-    <p class="bughint" id="bugHint">送出時會一起附上電腦當下的狀況（記憶體、伺服器、最近的紀錄），工程師看得到。</p>
+    <p class="bughint" id="bugHint">送出時會一起附上電腦當下的狀況（記憶體、伺服器、最近的紀錄），只存在跑 BridgeCLI 的那台電腦。</p>
     <div id="bugErr" role="alert"></div>
     <button type="button" class="brandbtn" id="bugSend">送出</button>
   </div>
@@ -1819,13 +1828,16 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="field" id="lwField">側欄寬度（也可以直接拖清單右邊那條線）
     <div class="tgs seg" id="lwTgs"><button class="tg" data-lw="300">窄</button><button class="tg" data-lw="360">中</button><button class="tg" data-lw="460">寬</button></div>
   </div>
+  <div class="field">語言
+    <div class="tgs seg" id="langTgs" data-noi18n><button class="tg" data-lang="zh">中文</button><button class="tg" data-lang="en">English</button></div>
+  </div>
   <div class="field">外觀
     <div class="tgs seg" data-p="theme"><button class="tg" data-v="auto">自動</button><button class="tg" data-v="light">亮</button><button class="tg" data-v="dark">暗</button></div>
   </div>
   <div class="field">字體大小
     <div class="tgs seg" data-p="size"><button class="tg" data-v="s">小</button><button class="tg" data-v="m">中</button><button class="tg" data-v="l">大</button></div>
   </div>
-  <div class="field"><label><input type="checkbox" checked disabled id="usageResume"> 額度恢復後自動接續<span id="resumeState">（等待伺服器支援）</span></label></div>
+  <div class="field"><label style="display:flex;align-items:center;gap:8px;padding:12px 16px"><input type="checkbox" checked disabled id="usageResume"> 額度恢復後自動接續<span id="resumeState">（等待伺服器支援）</span></label></div>
   <div class="field wide" id="uShowField"  data-multi="1" hidden>上方用量
     <div class="tgs" id="uShowTgs"></div>
   </div>
@@ -2133,6 +2145,7 @@ async function loadCaps() {
 }
 let FOLDED = [], CHAIN = { key: '', segs: null }, SWJOB = null; // 對話延續：收進接續那列的前段、前面幾段、換家中
 let ORDER = [], FOLD = {}, LIST = [], FILTER = 'all', CUR = null, VIEW = 'clean', lastSig = '', msgTimer = null;
+const EN_UI = document.documentElement.lang === 'en', LOCALE = EN_UI ? 'en-US' : 'zh-TW', TR = s => window.tr ? window.tr(s) : s; // 英文介面：換字在 i18n/translate.js
 const PDEF = { sum: '1', meta: '0', group: 'section', gorder: 'desk', sort: 'status', size: 'm', theme: 'auto' };
 // 外觀：自動＝跟手機設定走；亮、暗＝固定
 function applyTheme() { const t = PREF.theme; if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
@@ -2756,14 +2769,54 @@ function openChat(key, opt = {}) {
   if (!same) draftLoad(key);
   $('#msgs').innerHTML = '<div class="empty">讀取中…</div>';
   if (!same) chainLoad(x);
-  app.classList.add('chatting'); head(); renderList();
+  app.classList.remove('swdone'); app.classList.add('chatting'); head(); renderList();
   try { opt.replace ? history.replaceState({ chat: key }, '') : history.pushState({ chat: key }, ''); } catch {}
   loadMsgs(true);
   clearInterval(msgTimer); msgTimer = setInterval(() => loadMsgs(false), 2500);
 }
 function waitReset() { $('#wait').hidden = true; WAITFOR = ''; WAITASK = { key: '', sig: '' }; paintWaitOpts([]); $('#waitQ').textContent = '它在等你回答。'; }
-function closeChat() { mdlClose(true); lnkClose(true); swAskClose(); pinClose(true); msgPopOff(); draftSave(); slashOff(); if ($('#cmdSheet').classList.contains('show')) cmdSheet(false); waitReset(); app.classList.remove('chatting'); ttyClose(); CUR = null; clearInterval(msgTimer); renderList(); }
+function closeChat() { mdlClose(true); lnkClose(true); swAskClose(); pinClose(true); msgPopOff(); draftSave(); slashOff(); if ($('#cmdSheet').classList.contains('show')) cmdSheet(false); waitReset(); if (!app.classList.contains('swiping')) app.classList.remove('swdone'); app.classList.remove('chatting'); ttyClose(); CUR = null; clearInterval(msgTimer); renderList(); }
 $('#back').onclick = () => history.state && history.state.chat ? history.back() : closeChat();
+{ // 手機：對話頁任何地方往右滑＝回清單。跟著手指走，滑過三分之一或滑得快就回去，不然彈回來
+  const chat = $('#chat'), phone = matchMedia('(max-width:899px)');
+  let x0 = 0, y0 = 0, t0 = 0, dx = 0, st = 0; // st：0 沒在滑、1 剛碰到、2 確定往右滑、3 收尾動畫中
+  // 打字框、選單、可以左右捲的東西（程式碼、表格）留給它們自己用
+  const busy = el => {
+    if (el.closest('input,textarea,select,.mdlmenu,.lnkmenu,#pinPanel')) return true;
+    for (; el && el !== chat; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+    return false;
+  };
+  const clean = () => { app.classList.remove('swiping', 'swgo'); chat.style.transform = ''; st = 0; };
+  const finish = go => {
+    st = 3; app.classList.add('swgo'); chat.style.transform = go ? 'translateX(100%)' : 'translateX(0)';
+    setTimeout(() => {
+      if (!go || !CUR) return clean();
+      document.activeElement?.blur?.(); $('#back').click();
+      let n = 0; const wait = () => { if (CUR && ++n < 40) return setTimeout(wait, 10); clean(); }; wait(); // 回上一頁是非同步的，等對話真的關了再收
+    }, 210);
+  };
+  chat.addEventListener('touchstart', e => {
+    if (st === 2) return finish(false); // 滑到一半多一根手指：不算
+    if (st || !CUR || !phone.matches || e.touches.length > 1 || busy(e.target) || !getSelection().isCollapsed) return;
+    x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = e.timeStamp; dx = 0; st = 1;
+  }, { passive: true });
+  chat.addEventListener('touchmove', e => {
+    if (st !== 1 && st !== 2) return;
+    const p = e.touches[0]; dx = p.clientX - x0; const dy = Math.abs(p.clientY - y0);
+    if (st === 1) {
+      if (Math.abs(dx) < 12 && dy < 12) return;
+      if (dx < dy * 1.5) { st = 0; return; }
+      st = 2; x0 = p.clientX; dx = 0; app.classList.add('swiping', 'swdone');
+    }
+    if (e.cancelable) e.preventDefault();
+    chat.style.transform = `translateX(${Math.max(0, dx)}px)`;
+  }, { passive: false });
+  chat.addEventListener('touchend', e => {
+    if (st === 1) st = 0;
+    if (st === 2) finish(dx > innerWidth / 3 || (dx > 50 && dx / (e.timeStamp - t0) > .5));
+  });
+  chat.addEventListener('touchcancel', () => { if (st === 2) finish(false); else if (st === 1) st = 0; });
+}
 // 手機返回鍵先關最上面那層面板（新增、指令區…），再關對話；面板打開時 sh 會多記一筆上一頁
 function sheetsOpen() { return [...document.querySelectorAll('div.sheet.show')]; }
 function sheetsCloseTop() {
@@ -3332,7 +3385,7 @@ function micRun(field, btn) {
   const sess = MICSESS;
   const r = new SR();
   // iPhone 的連續模式會把同一句重送好幾次，字越疊越多會卡住；改成講完一段就停
-  r.lang = 'zh-TW'; r.continuous = !IOS; r.interimResults = true;
+  r.lang = EN_UI ? (/^en/i.test(navigator.language || '') ? navigator.language : 'en-US') : 'zh-TW'; r.continuous = !IOS; r.interimResults = true;
   const max = field.maxLength > 0 ? field.maxLength : 4000;
   const base = field.value ? field.value.replace(/\s*$/, '') + (field.value.trim() ? ' ' : '') : '';
   r.onresult = e => {
@@ -3851,6 +3904,10 @@ function paintView() {
   $('#gorderField').hidden = PREF.group === 'none'; $('#foldField').hidden = PREF.group === 'none';
   $('#pfOpenBtn').hidden = true; $('#bugOpenBtn').hidden = !CAPS.bugreport; $('#bpRow').hidden = !CAPS.bugreport; /* 詳細頁只在快滿時從狀態小窗開 */ // 電腦狀況、回報問題
 }
+document.querySelectorAll('#langTgs .tg').forEach(b => {
+  b.classList.toggle('on', (b.dataset.lang === 'en') === EN_UI);
+  b.onclick = () => { if ((b.dataset.lang === 'en') === EN_UI) return; try { localStorage.setItem('blang', b.dataset.lang); } catch {} location.reload(); };
+});
 function viewSheet(show) { if (show) paintView(); sh('viewSheet', show); }
 $('#viewBtn').onclick = () => viewSheet(true);
 $('#viewSheet').onclick = e => {
@@ -3891,7 +3948,7 @@ let SCHEDULES = [], scheduleZone = '', scheduleEditId = null, scheduleType = 'da
 let scheduleLoading = false, scheduleSaving = false, scheduleListHtml = '', scheduleRevision = 0;
 const scheduleOptions = (items, value) => items.map(({ id, label }) =>
   `<option value="${esc(id)}"${id === value ? ' selected' : ''}>${esc(label)}</option>`).join('');
-const scheduleWhen = value => new Intl.DateTimeFormat('zh-TW', {
+const scheduleWhen = value => new Intl.DateTimeFormat(LOCALE, {
   timeZone: scheduleZone || undefined, year: 'numeric', month: 'numeric', day: 'numeric',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
 }).format(value);
@@ -3963,7 +4020,7 @@ function editSchedule(s) {
   $('#scheduleWeek').innerHTML = scheduleOptions(days.map((label, id) => ({ id, label })), s?.rule.weekday ?? 1);
   $('#scheduleDate').value = s?.rule.date || '';
   $('#scheduleTime').value = s?.rule.time || '09:00';
-  const zone = scheduleZone ? new Intl.DateTimeFormat('zh-TW', { timeZone: scheduleZone, timeZoneName: 'long' })
+  const zone = scheduleZone ? new Intl.DateTimeFormat(LOCALE, { timeZone: scheduleZone, timeZoneName: 'long' })
     .formatToParts().find(p => p.type === 'timeZoneName')?.value : '';
   $('#scheduleZone').textContent = '時間以電腦時區為準' + (zone ? '（' + zone + '）' : '');
   $('#scheduleActions').hidden = !s;
@@ -4632,6 +4689,7 @@ const WD = ['一','二','三','四','五','六','日'];
 const S = { p: 'claude', range: 7, sel: { day: null, cell: null, folder: null, model: null, acct: null } };
 function fmt(n) {
   if (!n) return '0';
+  if (document.documentElement.lang === 'en') return n >= 1e9 ? (n / 1e9).toFixed(1) + 'B' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 0 : 1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'K' : String(Math.round(n));
   if (n >= 1e8) return (n / 1e8).toFixed(n >= 1e9 ? 0 : 1) + ' 億';
   if (n >= 1e4) return Math.round(n / 1e4).toLocaleString() + ' 萬';
   return Math.round(n).toLocaleString();
@@ -5608,7 +5666,7 @@ $('#msgs').addEventListener('click', e => { const b = e.target.closest('[data-op
 async function bellState() {
   try {
     if (!CAPS.push || !('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'no';
-    const reg = await navigator.serviceWorker.register('/sw.js');
+    const reg = await navigator.serviceWorker.register(EN_UI ? '/sw.js?lang=en' : '/sw.js');
     const sub = await reg.pushManager.getSubscription();
     return sub && Notification.permission === 'granted' ? 'on' : 'off';
   } catch { return 'no'; }
@@ -6236,7 +6294,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
   vs.querySelectorAll('.vsec>.field').forEach(f => {
     const seg = f.querySelector(':scope>.tgs,:scope>.vrow'); if (!seg) return;
     const fl = f.querySelector(':scope>.flab'), q = fl && fl.querySelector('.qbtn');
-    let lab = (fl ? fl.firstChild.textContent : [...f.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())?.textContent || '').trim().replace(/（.*$/, '');
+    let lab = (fl ? fl.firstChild.textContent : [...f.childNodes].find(n => n.nodeType === 3 && n.textContent.trim())?.textContent || '').trim().replace(/\s*[（(].*$/, '');
     [...f.childNodes].forEach(n => { if (n.nodeType === 3 && n.textContent.trim()) { const sp = document.createElement('span'); sp.className = 'rawlab'; sp.textContent = n.textContent; n.replaceWith(sp); } });
     const r = document.createElement('div'); r.className = 'accrow'; r.setAttribute('role', 'button'); r.tabIndex = 0;
     r.innerHTML = '<span class="lab"></span><span class="val"></span><span class="chev" aria-hidden="true"></span>';
@@ -6248,7 +6306,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
     r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); tg(); } };
   });
   const upd = () => {
-    vs.querySelectorAll('.acc').forEach(f => { const on = f.querySelector('.tg.on'), v = f.querySelector('.accrow .val'), t = f.dataset.multi ? (() => { const a = f.querySelectorAll('.tg'), o = f.querySelectorAll('.tg.on'); return a.length ? (o.length === a.length ? '全部' : o.length + ' 個') : ''; })() : on ? on.textContent : ''; if (v && v.textContent !== t) v.textContent = t; });
+    vs.querySelectorAll('.acc').forEach(f => { const on = f.querySelector('.tg.on'), v = f.querySelector('.accrow .val'), t = f.dataset.multi ? (() => { const a = f.querySelectorAll('.tg'), o = f.querySelectorAll('.tg.on'); return a.length ? TR(o.length === a.length ? '全部' : o.length + ' 個') : ''; })() : on ? on.textContent : ''; if (v && v.textContent !== t) v.textContent = t; });
     const fs = [...vs.querySelectorAll('.vsec>.field')].filter(f => !f.hidden);
     // 設定分類：只有一個帳號時（主帳號那段收起來）「帳號」分頁也收；正在看的分頁被收起來就回第一頁
     const at = vs.querySelector('#vNav [data-vsec="acct"]'), ah = $('#mainGrp').hidden; if (at && at.hidden !== ah) at.hidden = ah;
@@ -6416,12 +6474,12 @@ async function setupMaybe() {
   if (!CAPS.setup || !CAPS.setup.wizard || CAPS.setup.done) return;
   try { const d = await api('/api/setup', null, 20000); if (CAPS.setup) CAPS.setup.done = !!d.done; if (d.show && !WZ.open) { WZ.data = d; wzOpen(); } } catch { }
 }
-// ===== 回報問題：打一句話＋可選截圖，送到電腦，工程師收 =====
+// ===== 回報問題：打一句話＋可選截圖，存在電腦 =====
 const BUGS = { png: null, busy: false };
 const FINE_POINTER = matchMedia('(hover:hover) and (pointer:fine)').matches;
 function bugOpen() {
   $('#bugErr').textContent = '';
-  $('#bugHint').textContent = (FINE_POINTER ? '也可以直接按 ⌘V 貼上截圖。' : '') + '送出時會一起附上電腦當下的狀況（記憶體、伺服器、最近的紀錄），工程師看得到。';
+  $('#bugHint').textContent = (FINE_POINTER ? '也可以直接按 ⌘V 貼上截圖。' : '') + '送出時會一起附上電腦當下的狀況（記憶體、伺服器、最近的紀錄），只存在跑 BridgeCLI 的那台電腦。';
   sh('bugSheet', true);
   if (FINE_POINTER) setTimeout(() => $('#bugNote').focus(), 350);
 }
@@ -6463,7 +6521,7 @@ $('#bugSend').onclick = async () => {
     await api('/api/bugreport', { note, shot: BUGS.png || undefined, source: IN_MAC_APP ? 'mac' : 'web' }, 45000);
     $('#bugNote').value = ''; BUGS.png = null; bugThumb();
     sh('bugSheet', false);
-    toast('收到了，已交給工程師');
+    toast('收到了，已存在這台電腦');
   } catch (e) { $('#bugErr').textContent = e.message || '沒送出去，再試一次'; }
   finally { BUGS.busy = false; b.disabled = false; b.textContent = '送出'; }
 };

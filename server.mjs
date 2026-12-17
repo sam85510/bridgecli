@@ -1,6 +1,6 @@
 // BridgeCLI：讀取 CLI 對話存檔，並透過 tmux 操作同一台電腦上的對話。
 import http from 'node:http';
-import { usageBreakdown, claudeQuotaError, resumeController, usageSender } from './lib/usage-extra.mjs';
+import { headTitle, usageBreakdown, claudeQuotaError, resumeController, usageSender } from './lib/usage-extra.mjs';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -1352,6 +1352,7 @@ async function listSessions() {
   out.push(...cx, ...gm);
   const seen = new Map();
   for (const s of out) if (!seen.has(s.key) || seen.get(s.key).mtime < s.mtime) seen.set(s.key, s);
+  keyMove(seen.values()); // 同一個對話換了編號：分區、置頂、名字、排隊的字跟著搬
   const ds = desktopSections();
   for (const s of seen.values()) {
     const sid = s.key.split(':')[1];
@@ -1654,6 +1655,29 @@ const SECF = path.join(DATA, 'sections.json');
 function webSecs() {
   const d = readJSON(SECF);
   return { order: d.order || [], removed: d.removed || [], rename: d.rename || {}, assign: d.assign || {} };
+}
+// 同一個終端機對話換了 key（開新時暫用 new-<pid> → 真編號、Codex／Gemini 換 thread、Claude /clear）
+// 以前分區、置頂、名字、排隊的字都掛在舊 key，換了就回到預設分區
+const KEYSEEN = new Map(); // 帳號|程序|tmux 窗格 → 最後看到的 key
+function keyMove(rows) {
+  const list = [...rows], now = new Set(list.map(s => s.key));
+  for (const s of list) {
+    const pid = s[listPid]; if (!pid) continue;
+    const id = `${s.acct}|${pid}|${s[listPane] || ''}`, old = KEYSEEN.get(id);
+    KEYSEEN.set(id, s.key);
+    if (old && old !== s.key && !now.has(old)) {
+      try { moveKeyData(old, s.key); console.log('對話換編號，資料跟著搬', old, '→', s.key); } catch (e) { console.error('搬對話資料失敗', old, e.message); }
+    }
+  }
+}
+function moveKeyData(a, b) {
+  const mv = o => { if (o && typeof o === 'object' && Object.hasOwn(o, a) && !Object.hasOwn(o, b)) { o[b] = o[a]; delete o[a]; return true; } return false; };
+  const d = readJSON(SECF); if (mv(d.assign)) saveSecs(d);
+  const p = webPinsSafe(); if (mv(p)) writeJSONAtomic(PINF, p, { indent: 1 });
+  const t = readJSON(TITF); if (mv(t)) writeJSONAtomic(TITF, t, { indent: 1 });
+  const m = msgPinsAll(); if (mv(m)) writeJSONAtomic(MPINF, m, { indent: 1 });
+  const l = readJSON(LPINF, {}); if (mv(l.chats)) writeJSONAtomic(LPINF, l, { indent: 1 });
+  if (queue.has(a)) { queue.set(b, [...(queue.get(b) || []), ...queue.get(a)]); queue.delete(a); saveQueue(); }
 }
 function saveSecs(d) { fs.mkdirSync(path.dirname(SECF), { recursive: true }); fs.writeFileSync(SECF, JSON.stringify(d, null, 1)); }
 function renamed(d, n) { let x = n; for (let i = 0; i < 10 && d.rename[x]; i++) x = d.rename[x]; return x; }
@@ -3796,21 +3820,22 @@ async function udClaude(cut) {
   const byUuid = new Map(); for (const a of accts) { const u = acctUuid(a); if (u && !byUuid.has(u)) byUuid.set(u, a.label); }
   const dirs = new Map(); // 真正的 projects 資料夾 → 預設算給誰（副帳的 projects 常連到主帳同一份，只讀一次）
   for (const a of accts) { const p = path.join(a.cfg, 'projects'); let real; try { real = fs.realpathSync(p); } catch { continue; } if (!dirs.has(real)) dirs.set(real, a.label); }
-  const rows = [], seen = new Set();
+  const rows = [], seen = new Set(), files = new Map();
   for (const [dir, def] of dirs) {
     for (const f of await udWalk(dir, 3, cut, [])) {
       const c = await udScan(f, [Buffer.from('"usage"'), Buffer.from('"session-owner"')], udClaudeLine);
       if (!c) continue;
+      files.set(path.basename(f, '.jsonl'), [f]);
       for (const [id, h, owner, model, folder, w] of c.recs) {
         if (id) { if (seen.has(id)) continue; seen.add(id); } // 同一則回覆會分好幾行寫、接回的對話也可能抄一份，照訊息編號只算一次
         rows.push({ h, acct: (owner && byUuid.get(owner)) || def, model, folder, w, sid: path.basename(f, '.jsonl') });
       }
     }
   }
-  return { rows, series: accts.map(a => a.label) };
+  return { rows, files, series: accts.map(a => a.label) };
 }
 async function udCodex(cut) {
-  const rows = [], homes = new Set(), labels = [];
+  const rows = [], homes = new Set(), labels = [], files = new Map();
   for (const a of ofKind('codex')) {
     if (a.enabled === false) continue;
     const s = path.join(codexHomeOf(a), 'sessions'); let real; try { real = fs.realpathSync(s); } catch { continue; }
@@ -3819,13 +3844,14 @@ async function udCodex(cut) {
       const c = await udScan(f, [Buffer.from('"token_count"'), Buffer.from('"session_meta"'), Buffer.from('"turn_context"')], udCodexLine, a.label);
       const sid = path.basename(f,'.jsonl').match(/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)?.[0]
         || crypto.createHash('sha256').update(f).digest('hex');
+      files.set(sid, [f]);
       if (c) for (const [, h, acct, model, folder, w] of c.recs) rows.push({ h, acct, model, folder, w, sid });
     }
   }
-  return { rows, series: labels };
+  return { rows, files, series: labels };
 }
 async function udGemini(cut) {
-  const rows = [], brains = new Set(), labels = [];
+  const rows = [], brains = new Set(), labels = [], files = new Map();
   for (const a of ofKind('gemini')) {
     if (a.enabled === false) continue;
     const brain = gemBrain(a); let real; try { real = fs.realpathSync(brain); } catch { continue; }
@@ -3842,12 +3868,33 @@ async function udGemini(cut) {
       try { if ((await fsp.stat(f)).mtimeMs < cut) continue; } catch { continue; }
       const c = await udScan(f, [Buffer.from('"input_tokens"'), Buffer.from('"USER_INPUT"')], udGemLine, a.label);
       if (!c) continue;
+      files.set(id, [f, ws.get(id) || '']);
       let folder = ws.has(id) ? udFolder(ws.get(id)) : UD_OTHER;
       if (folder === UD_OTHER) folder = UD_OTHER + '・' + udKind(c.st.first);
       for (const [, h, acct, model, , w] of c.recs) rows.push({ h, acct, model, folder, w, sid: id });
     }
   }
-  return { rows, series: labels };
+  return { rows, files, series: labels };
+}
+// 沒標題的對話取名：只讀紀錄檔開頭 256KB，取過就記著
+const udNames = new Map();
+async function udName(file, dir) {
+  if (udNames.has(file)) return udNames.get(file);
+  let name = '';
+  try {
+    const fh = await fsp.open(file, 'r');
+    try { const buf = Buffer.alloc(256 * 1024), { bytesRead } = await fh.read(buf, 0, buf.length, 0); name = headTitle(buf.toString('utf8', 0, bytesRead), dir); } finally { await fh.close(); }
+  } catch { }
+  if (name) udNames.set(file, name);
+  return name;
+}
+async function udFillNames(rows, files) {
+  const names = new Map();
+  for (const r of rows) {
+    if (!r.title.startsWith('歷史對話 ')) continue;
+    if (!names.has(r.id)) { const f = files.get(r.id.slice(r.acct.length + 1)); names.set(r.id, f ? await udName(...f) : ''); }
+    if (names.get(r.id)) r.title = names.get(r.id);
+  }
 }
 async function udCompute(days) {
   const cut = Date.now() - 366 * 864e5;
@@ -3861,9 +3908,9 @@ async function udCompute(days) {
   for (const [id, label, fn, on, note] of parts) {
     if (!on) continue;
     try {
-      const { rows, series } = await fn(cut);
-      out.push({ id, label, note, ...udBuild(rows, days, series),
-        ...usageBreakdown(rows, days, Date.now(), sessions, id) });
+      const { rows, series, files } = await fn(cut), more = usageBreakdown(rows, days, Date.now(), sessions, id);
+      await udFillNames(more.rows, files);
+      out.push({ id, label, note, ...udBuild(rows, days, series), ...more });
     }
     catch (e) { out.push({ id, label, note, error: '讀不到紀錄：' + e.message, ...udBuild([], days, []) }); }
   }
@@ -5277,6 +5324,8 @@ http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(html.replaceAll('__BRIDGE_APP_NAME__', () => escapeHTML(APP_NAME)));
     }
+    const i18n = u.pathname.match(/^\/i18n\/(en|translate)\.js$/); // 英文介面的對照表和換字程式
+    if (i18n) { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }); return pipeSafe(fs.createReadStream(path.join(DIR, 'public', 'i18n', i18n[1] + '.js')), res); }
     const ic = u.pathname.match(/^\/icons\/(icon-(?:32|180|192|512)\.png)$/);
     if (ic) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' }); return pipeSafe(fs.createReadStream(path.join(DIR, 'public', 'icons', ic[1])), res); }
     if (u.pathname === '/apple-touch-icon.png' || u.pathname === '/apple-touch-icon-precomposed.png') { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' }); return pipeSafe(fs.createReadStream(path.join(DIR, 'public', 'icons', 'icon-180.png')), res); }

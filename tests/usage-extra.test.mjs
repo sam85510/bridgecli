@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {estimateMinutes, suggestAccount, rankBurn, heatYear, usageBreakdown,
+import {headTitle, estimateMinutes, suggestAccount, rankBurn, heatYear, usageBreakdown,
   quotaStopped, nextResume, resumeController} from '../lib/usage-extra.mjs';
 
 const now=new Date(2026,11,17,10).getTime(), minute=60000;
@@ -92,4 +92,18 @@ test('送出前再次檢查當下的權限、畫面與對話位置',async()=>{
   blocked=true;assert.ok(!await send(s.key,'繼續',quotaStopped));
   blocked=false;pane.pid=7;assert.ok(!await send(s.key,'繼續',quotaStopped));
   assert.deepEqual(calls,['/compact']);
+});
+
+test('沒標題的對話：資料夾名＋第一句交代，跳過系統字和客套話，截 20 字',()=>{
+  const j=(...l)=>l.map(x=>JSON.stringify(x)).join('\n');
+  const user=t=>({type:'response_item',payload:{role:'user',content:[{text:t}]}});
+  const codex=[{type:'session_meta',payload:{cwd:'/w/客戶案/甲公司'}},user('# AGENTS.md instructions <INSTRUCTIONS> 很長'),user('<environment_context>\n<cwd>/w</cwd></environment_context>')];
+  assert.equal(headTitle(j(...codex,user('請用繁體中文回答。只在這個資料夾裡改檔。整理尾牙流程表，分三段。'))),'甲公司・整理尾牙流程表，分三段');
+  assert.equal(headTitle(j(...codex,user('請用繁體中文回答。'))),'甲公司');
+  assert.equal(headTitle(j(...codex,user('照 /w/a b/交代.md 做'+'很長'.repeat(20)))),'甲公司・照 交代.md 做很長很長很長很長很長很…');
+  assert.equal(headTitle(j({type:'user',isMeta:true,cwd:'/w/影片',message:{content:'系統'}},{type:'user',cwd:'/w/影片',message:{content:[{type:'text',text:'<system-reminder>x</system-reminder>剪掉開頭三秒'}]}})),'影片・剪掉開頭三秒');
+  assert.equal(headTitle(j({type:'user',cwd:'/w/店',message:{content:'<scheduled-task name="daily-check" file="x">'}})),'店・排程 daily-check');
+  assert.equal(headTitle(j({type:'USER_INPUT',content:'<USER_REQUEST>查三家報價</USER_REQUEST>'}),'/w/採購'),'採購・查三家報價');
+  assert.equal(headTitle(j({type:'user',cwd:'/private/tmp/x/scratchpad',message:{content:'比對兩份表'}})),'比對兩份表');
+  assert.equal(headTitle('壞掉的字\n{"type":'),'');
 });

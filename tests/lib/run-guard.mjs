@@ -128,6 +128,9 @@ export function makeGuard(read, signal, wait = pause) {
         if (!rows.has(pid)) { known.delete(pid); continue; }
         // 子孫剛 fork 還沒 exec 時被拍到，命令列之後會變；PID 和開始時間都一樣就是同一支，更新命令列。自己登記的根照舊要完全一樣
         if (p.child && rows.get(pid).start === p.start) p.cmd = rows.get(pid).cmd;
+        // 程序正在結束時，ps 讀不到參數，只剩「(tmux)」這種括號名；PID 和開始時間都一樣就還是同一支
+        const now = rows.get(pid);
+        if (now.start === p.start && /^\(.*\)$/.test(now.cmd)) { if (process.env.GUARD_LOG) console.error('正在結束', pid, now.cmd); now.cmd = p.cmd; }
         if (!same(rows.get(pid), p)) throw new Error('程序身分改變 ' + pid);
         if (!scope || scope === p.scope) seeds.push(pid);
       }

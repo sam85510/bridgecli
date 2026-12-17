@@ -80,7 +80,7 @@ for (const [w, h, mobile] of [[1440, 900, false], [390, 844, true]]) {
       await page.eval(`document.getElementById('bugSend').click()`);
       await page.waitFor(`document.getElementById('bugSend').disabled && document.getElementById('bugSend').textContent.includes('整理')`, { what: '送出中' });
       await page.waitFor(`!document.getElementById('bugSheet').classList.contains('show')`, { what: '送完關掉' });
-      assert.match(await page.eval(`document.getElementById('toast').textContent`), /收到了，已交給工程師/);
+      assert.match(await page.eval(`document.getElementById('toast').textContent`), /收到了，已存在這台電腦/);
       const c = st.calls.filter(x => x.path === '/api/bugreport');
       assert.equal(c.length, 1); assert.equal(c[0].body.note, '清單一直轉圈圈'); assert.match(c[0].body.shot, /^data:image\/png;base64,/);
       // 再打開是空的；伺服器回錯時講出來、不關

@@ -49,6 +49,8 @@ export async function startFakeApi(state = defaultState()) {
     const d = state.delay[u.pathname]; if (d) await sleep(d);
     const json = (obj, code = 200) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
     if (u.pathname === '/' || u.pathname === '/index.html') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(state.html || html); } // state.html：測試模擬「頁面檔換新版」
+    const i18n = u.pathname.match(/^\/i18n\/(en|translate)\.js$/);
+    if (i18n) { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(path.join(process.env.BRIDGE_TEST_INDEX ? path.dirname(process.env.BRIDGE_TEST_INDEX) : path.join(BRIDGE, 'public'), 'i18n', i18n[1] + '.js'))); }
     if (u.pathname === '/manifest.json') return json({ name: '測試交接' });
     if (!u.pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }
     switch (u.pathname) {
