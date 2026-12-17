@@ -203,7 +203,8 @@ test('9、12 外部母對話不能分工，撤回前先查歸屬', async () => {
 });
 
 // 只載入待測函式，以可控制的快照、記憶體檔案測背景巡查和兩次查詢之間的變動。
-const source = fs.readFileSync((process.env.BRIDGE_TEST_SERVER || path.join(BRIDGE, 'server.mjs')), 'utf8');
+const source = ['core/runtime','core/sessions','core/terminal','providers/workspace','tasks/schedules']
+  .map(f => fs.readFileSync(path.join(BRIDGE,'lib',f+'.mjs'),'utf8')).join('\n');
 function part(start, end) {
   const i = source.indexOf(start), j = source.indexOf(end, i + 1);
   assert.ok(i >= 0 && j > i, start);
@@ -214,12 +215,12 @@ function scenario() {
   const pane = { sock: 'mine', pane: '%1', sess: 'mine', pid: 21 };
   const own = { acct: 'T', sid: MINE, t: pane, j: { pid: 21, sessionId: MINE } };
   const external = { ...own, t: { ...pane, sock: 'external' } };
-  const row = { key, kind: 'claude', title: '主管', canType: true, [listPane]: pane, [listPid]: 21 };
+  const row = { key, acct: 'T', kind: 'claude', title: '主管', canType: true, [listPane]: pane, [listPid]: 21 };
   const events = [], queue = new Map(), LIVE = {}, WAKING = new Map();
   const ctx = {
     TRIAL: true, RESTORE: { goneMs: 3000, autoWakeAll: false }, TRIAL_F: 'own', SOCKET: 'mine', DATA: '/fake', sessionId: /^[0-9a-f-]{36}$/,
     ACCOUNTS: { T: { provider: 'claude' } }, available: Boolean, readJSON: () => [MINE],
-    listPane, listPid, listCwd: Symbol(), listRc: Symbol(), LIVE, WAKING, queue,
+    listPane, listPid, listCwd: Symbol(), listRc: Symbol(), unlinking: new Set(), sendingQueue: new Set(), LIVE, WAKING, queue,
     console: { log() {}, warn() {}, error() {} }, activity: [own], stopping: false, liveBooted: true,
     writeJSONAtomic: (file, ids) => events.push([...ids]), saveLive: () => events.push('live'),
     launchFlags: async () => [], newTask: async () => events.push('new'),
@@ -244,7 +245,7 @@ function scenario() {
     part('const NOTIFIED =', 'async function findSession'),
     part('const renameTried =', '// 開在哪個分區'),
     part('async function flushQueues', '// ---------- 分出去做'),
-    part('async function checkSpawns', '// ---------- 推播：'),
+    part('async function checkSpawns', 'export {'),
     '({ trialTarget, trialResume, recheckTrial, recordLive, trialMarkOwn, TRIAL_OWN, notifyManager, renameTick, flushQueues, checkSpawns })',
   ].join('\n'), ctx);
   return { ...api, ctx, events, own, external, key, row, listPane };
@@ -372,7 +373,7 @@ unit('killManaged 比對啟動紀錄、窗格 PID、開始時間與完整指令�
   assert.equal(sent.length, 2);
 });
 unit('self 可查詢，但外部對話不能改名、移動、收起或送回桌面', async () => {
-  const self = runInNewContext(serverFunction('selfEdit') + '\nselfEdit', {
+  const self = runInNewContext(part('function selfInfo(', 'const PREF_F') + serverFunction('selfEdit') + '\nselfEdit', {
     TRIAL: true, TRIAL_NO: '禁止', sessionId: /^[0-9a-f-]{36}$/, acctOfCfg: () => 'T',
     trialTarget: async () => null, webTitles: () => ({ ['T:' + OTHER]: '原標題' }),
     webSecs: () => ({ assign: {} }),
@@ -382,20 +383,9 @@ unit('self 可查詢，但外部對話不能改名、移動、收起或送回桌
     await assert.rejects(self({ op, sid: OTHER, value: '改名' }), /禁止/);
 });
 
-unit('各操作在查不到歸屬時先回 403，不能進入實際操作', async () => {
-  for (const route of ['resume', 'rename', 'wake', 'close', 'unqueue', 'reload', 'handoff',
-    'cmd', 'tty/in', 'tty/size', 'send', 'key', 'switch', 'spawn']) {
-    const start = source.indexOf("if (u.pathname === '/api/" + route + "'");
-    assert.ok(start > 0, route);
-    const block = source.slice(start, source.indexOf('\n    }', start) + 6);
-    const ctx = {
-      u: { pathname: '/api/' + route }, req: { method: 'POST' }, res: {},
-      TRIAL: true, TRIAL_NO: '禁止', SOCKET: 'mine', directLocal: () => true,
-      body: async () => ({ key: 'T:' + OTHER, text: 'test', id: 'hold', to: 'desktop' }),
-      trialTarget: async () => null,
-      findSession: async (_, verify) => { assert.equal(verify, true); return null; },
-      send: (_, status) => status,
-    };
-    assert.equal(await runInNewContext('(async () => {\n' + block + '\n})()', ctx), 403, route);
+test('各操作在查不到歸屬時先回 403，不能進入實際操作', async () => {
+  for (const route of ['resume','rename','wake','close','unqueue','reload','handoff','cmd','tty/in','tty/size','send','key','switch','spawn']) {
+    const r = await I.post('/api/' + route,{ key:'T:'+OTHER, text:'test',id:'hold',to:'desktop' });
+    assert.equal(r.status,403,route);
   }
 });

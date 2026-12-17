@@ -5,7 +5,8 @@ import path from 'node:path';
 import { Script } from 'node:vm';
 
 // 不載入伺服器入口。只擷取獨立函式，指令和檔案操作一律注入替身。
-const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+const server = readFileSync(new URL('../lib/core/sessions.mjs', import.meta.url), 'utf8') + '\n' +
+  readFileSync(new URL('../lib/tasks/usage.mjs', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
 function section(source, start, end) {
   const i = source.indexOf(start), j = source.indexOf(end, i);

@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 
-const server = readFileSync(new URL('../server.mjs', import.meta.url), 'utf8');
+const httpDir = new URL('../lib/http/', import.meta.url);
+const server = [readFileSync(new URL('../lib/core/runtime.mjs', import.meta.url), 'utf8') + '\n' +
+  readFileSync(new URL('../lib/core/sessions.mjs', import.meta.url), 'utf8') + '\n' +
+  readFileSync(new URL('../lib/tasks/usage.mjs', import.meta.url), 'utf8') + '\n' +
+  readFileSync(new URL('../server.mjs', import.meta.url), 'utf8'),
+  ...readdirSync(httpDir).filter(f=>f.endsWith('.mjs')).map(f=>readFileSync(new URL(f,httpDir),'utf8'))].join('\n');
 function section(start, end) {
   const i = server.indexOf(start), j = server.indexOf(end, i + start.length);
   assert.ok(i >= 0 && j > i, start);
@@ -141,7 +146,7 @@ test('開機 3 秒預算，之後每 15 秒更新', async () => {
 
 // 清單或效能面板繞過共用入口，輪詢就會再次疊加。
 test('清單與效能面板都透過 listShared 查詢', () => {
-  for (const block of [section("if (u.pathname === '/api/list')", '\n    }'), section('async function perfData()', '\n}')]) {
+  for (const block of [section('async function handleList(', '\n  });'), section('async function perfData()', '\n}')]) {
     assert.match(block, /await\s+listShared\(\)/);
     assert.doesNotMatch(block, /\blistSessions\s*\(/);
   }
@@ -170,7 +175,7 @@ test('目前連線的歸屬優先於歷史名單', async () => {
 
 // 試用版若只查交接方向，會把正式版開著的對話送回桌面。
 test('送回桌面前確認來源屬於試用版', async () => {
-  const body = section("if (u.pathname === '/api/handoff'", "if (b.to === 'desktop')").split('\n').slice(1).join('\n');
+  const body = section('async function handleHandoff(', "if (b.to === 'desktop')").split('\n').slice(1).join('\n');
   const check = Function('findSession', 'body', 'send', 'TRIAL', 'SOCKET', 'TRIAL_NO', 'req', 'res',
     'return (async () => {' + body + '\nreturn 200; })()');
   for (const sock of ['own', 'foreign']) {

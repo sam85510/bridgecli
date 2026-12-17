@@ -182,3 +182,24 @@ test('換了三次：一路往上看得到四段、三條分隔線順序對；�
     await shot(page, '換家失敗-手機-亮');
   } finally { await done(); }
 });
+
+test('換家中重新整理、新通知與舊編號都回到同一間，保留草稿、附件和閱讀位置',async()=>{
+  const {api,page,done}=await open({width:375});
+  try {
+    await page.eval('openChat('+JSON.stringify(KEY)+')');
+    await page.waitFor("recentChats.has(CUR?.key)");
+    await page.eval(`(()=>{ input.value="draft"; ATT=[{path:"/tmp/a.txt",name:"a.txt"}]; draftSave(); $('#msgs').scrollTop=0; window.orig=$('#chat'); window.depth=history.length; })()`);
+    switched(api.state, Date.now());
+    Object.assign(api.state.list[0],{room:KEY,roomKeys:[K2,KEY],swName:'sw-1'});
+    api.state.pending=[]; api.state.folded=[];
+    await page.eval('refresh()');
+    await page.waitFor("CUR?.key==="+JSON.stringify(K2)+" && /新段記號/.test($('#msgs').textContent)");
+    assert.deepEqual(await page.eval("[orig===$('#chat'), history.length===depth,history.state.chat,input.value,ATT[0]?.path,$('#msgs').scrollTop]"),[true,true,KEY,'draft','/tmp/a.txt',0]);
+    await page.send('Page.reload');
+    await sleep(500);
+    await page.waitFor("CUR?.key==="+JSON.stringify(K2)+" && /新段記號/.test($('#msgs').textContent)");
+    assert.deepEqual(await page.eval("[input.value,ATT[0]?.path]"),['draft','/tmp/a.txt']);
+    await page.eval("closeChat();openChat("+JSON.stringify(KEY)+")");
+    assert.equal(await page.eval('CUR.key'),K2);
+  } finally { await done(); }
+});

@@ -10,7 +10,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.8 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.7 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
+| 1 | Web (server + phone page) | **v0.9.9 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
 | 2 | Mac App | **v0.4.3 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
@@ -35,7 +35,8 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Claude in Chrome** — sessions started from the phone get `--chrome` automatically when the Claude in Chrome extension is installed.
 - **Auto-compact from the menu** — in a Claude session, the small menu at the top right can turn auto-compact on or off and set when it compacts (auto, 200K, 350K, 500K, 1M). Turning it on or off changes that account's Claude Code settings file, so it applies to every Claude session using that file (including ones started on the computer); the menu says which accounts are affected, and the file is backed up first (last 20 kept). The compact point is sent to the session as `/autocompact` and changes that account's current model; if the session is busy, it takes effect once it is idle. If you turn auto-compact off, a full session stops until you compact it yourself.
 - **Handoff from your main Claude window** — write a handoff ticket in your main Claude window (desktop app or terminal), let another account, Codex or Gemini pick it up in BridgeCLI, and the conclusion is sent back to the main window (optional, see below).
-- **Switch provider mid-task** — continue a conversation with another account, Codex or Gemini **in the same chat view**: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session that gets the conversation so far. The new part continues below a divider line in the same view, and the list shows the two parts as one item.
+- **Add or unlink an account** — Sign in and review the prompts yourself. BridgeCLI tests a new Codex or Gemini session and reports Chrome connection problems separately. Unlinking removes the account from BridgeCLI and keeps local sign-ins and chats.
+- **Switch provider mid-task** — continue a conversation with another account, Codex or Gemini **in the same chat view**: BridgeCLI first lists what differs between the two sides (permission mode, tools), then opens a new session with the earlier chat (older messages may be shortened). Old links open the current chat. The new part continues below a divider line in the same view, and the list shows the two parts as one item.
 - **Two-level menu at the top right of a chat** — every chat has switch provider. Claude chats also have model, thinking depth (`/effort`) and auto-compact (on/off and when). Codex and Gemini chats list the models and thinking depths their CLI reports (if the list can't be read, the menu tells you to pick in the CLI); **Compact manually** sends `/compact`; auto-compact timing is Default, 200K, 350K or 500K (no off), and a change takes effect after you reopen that chat.
 - **Pinned messages and links** — pin a message in a chat; links that appeared in a chat are collected under the link button, and you can pin web pages for all chats or for one chat.
 - **Main account from any provider** — Settings → Account → Main account picks one account (Claude, Codex or Gemini) that new chats and schedules start on by default; it comes first in the account lists, and in the usage bar when its quota can be shown (config `mainAccountId`).
@@ -241,7 +242,7 @@ If the Claude in Chrome extension is installed, sessions started from the phone 
 
 With `"browser": { "shared": { "enabled": true, "profile": "Default" } }` and the [Playwright MCP Bridge](https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm) extension installed in that Chrome profile, every account (Claude, Codex, Gemini) gets the same `shared-chrome` browser tool. Each account can be turned off in Settings → account login → Shared Chrome.
 
-By default Chrome asks "Allow" every time an AI connects. To stop that, turn on **"Allow AI to use Chrome without asking"** in the same place (also in the web settings inside the Mac App window). BridgeCLI then reads the extension's connection token straight from Chrome's local storage on this computer (you don't copy anything), saves it to a file only you can read (`~/.bridgecli/playwright-token`, or `browser.shared.tokenFile`), and writes it as `PLAYWRIGHT_MCP_EXTENSION_TOKEN` into each account's MCP config (`~/.claude.json` for Claude, `config.toml` for Codex, `mcp_config.json` for Gemini). It re-checks every minute, so regenerating the token in the extension is picked up automatically. Turning it off deletes the token file, and the next check (within a minute) rewrites those configs without it; older `.bak-BridgeCLI` backups of the Codex/Gemini configs may still contain it, so delete them if that matters. BridgeCLI never shows the token on screen or in its logs. Sessions already running need a restart to pick it up. If Chrome has no token yet, let any AI use Chrome once and press Allow, then turn the switch on.
+Chrome asks for approval each time Codex or Gemini connects. The optional **Allow Claude to use Chrome without asking** setting reads the extension token from Chrome and stores it in a private file (`~/.bridgecli/playwright-token` or `browser.shared.tokenFile`) and in Claude’s MCP settings. Turn it off to remove the managed token at the next sync. Older configuration backups may still contain it. Restart running sessions to apply the change.
 
 Trade-off: while it is on, any program running as your user on this computer can drive that Chrome without asking, including sites you are signed in to. That includes every AI session BridgeCLI starts (scheduled or fully automatic ones too) and anyone who can open your BridgeCLI page. Only turn it on on your own computer, and consider a separate Chrome profile with only the sites you want AI to use.
 
@@ -404,7 +405,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 | 編號 | 版本 | 狀態 | 目前測到哪 |
 |---|---|---|---|
-| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.8 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試通過。「乾淨電腦安裝」檢查：有裝 Claude Code 的最近一次在 v0.9.7 跑，只裝 Codex 的在 v0.9.5 跑。Linux 沒有固定在測。 |
+| 1 | 網頁版（伺服器＋手機網頁） | **v0.9.9 Beta** | 作者每天在 macOS 上用。在 macOS 上自動測試通過。「乾淨電腦安裝」檢查：有裝 Claude Code 的最近一次在 v0.9.9 跑，只裝 Codex 的在 v0.9.5 跑。Linux 沒有固定在測。 |
 | 2 | Mac App | **v0.4.3 Beta** | 一個原生視窗開網頁、背景小幫手、macOS 系統通知、瀏海膠囊（動態島，左右切換對話）、設定頁「供應商」。能從原始碼建起來（有沒有 Apple Development 憑證都可以），離線測試通過。實際使用時間還短；重開機後背景小幫手會不會自己把伺服器開起來，還沒測。 |
 | 3 | Windows（WSL2） | **v0.1.0 Beta** | **還沒實測。** 下面的步驟是在 WSL2 裡照 Linux 方式裝。 |
 
@@ -429,7 +430,8 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 - **Claude in Chrome**：裝了 Claude in Chrome 擴充，手機開的對話自動帶 `--chrome`。
 - **右上角選單設定自動壓縮**：在 Claude 對話右上角的小選單，可以開關自動壓縮、設定什麼時候壓縮（自動、200K、350K、500K、1M）。開關改的是這個帳號的 Claude Code 設定檔，用同一份設定檔的對話（包括電腦上開的）都會一起改；選單上會寫清楚影響哪些帳號，改之前會先備份設定檔（留最近 20 份）。壓縮時機是送 `/autocompact` 給對話，改的是目前這個模型；對話正在跑時，要等它閒下來才會改。關掉自動壓縮後，對話滿了會停住，要自己按壓縮。
 - **從主視窗交接**：在主要的 Claude 視窗（桌面 App 或終端機）寫一張交接單，到 BridgeCLI 選別的帳號、Codex 或 Gemini 接手，結論自動傳回主視窗（選用，見下面）。
-- **做到一半換家，同一個畫面接著聊**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後開一個新對話，把到目前為止的內容帶過去。新的那段接在同一個畫面的分隔線下面，清單上兩段算同一列。
+- **新增與解綁帳號**：新增 Codex 或 Gemini 時，由你登入、確認條款。程式會試開對話，Chrome 未接通會另外提示。解綁只移除 BridgeCLI 的帳號登記，保留本機登入和對話。
+- **做到一半換家，同一個畫面接著聊**：對話做到一半，換別的帳號、Codex 或 Gemini 接著做。換之前先列出兩邊哪裡不一樣（權限模式、工具），確認後由另一家接手，較早的訊息可能會節錄。從舊連結也能回到接手後的聊天室。新的那段接在同一個畫面的分隔線下面，清單上兩段算同一列。
 - **對話右上角的兩層選單**：每個對話都能換家。Claude 對話還有模型、思考深度（`/effort`）、自動壓縮（開關和時機）。Codex、Gemini 對話列出各自 CLI 回報的模型和思考深度，讀不到清單時會提示「在 CLI 選」；點「手動壓縮」會送出 `/compact`；自動壓縮時機可選預設、200K、350K、500K（沒有「關」），改了要重開那個對話才生效。
 - **主帳號哪一家都可以**：設定 → 帳號 → 主帳號，選一個帳號（Claude、Codex、Gemini 都可以），開新對話、排程預設用它，帳號清單排第一（用量列看得到額度的也排第一）（設定檔 `mainAccountId`）。
 - **設定分四類**：顯示方式、快速鍵、帳號、其他。電腦版分類在左邊，手機版是上方分頁。
@@ -585,7 +587,7 @@ node bin/bridgecli-service.mjs install --print   # 只印出要寫的檔，不�
 
 設定檔寫 `"browser": { "shared": { "enabled": true, "profile": "Default" } }`，並在那個 Chrome 使用者設定檔（人員）裝 [Playwright MCP Bridge](https://chromewebstore.google.com/detail/playwright-mcp-bridge/mmlmfjhmonkocbjadbfplnigmagldckm) 擴充，每個帳號（Claude、Codex、Gemini）都會接上同一個 `shared-chrome` 瀏覽器工具。不要的帳號可以在 設定 → 帳號登入 → 共用 Chrome 個別關掉。
 
-預設每次 AI 連 Chrome，Chrome 都會跳「允許」。不想一直按，就在同一個地方（Mac App 視窗裡的網頁設定也有）打開 **「讓 AI 用 Chrome 不再每次問」**：BridgeCLI 會自己從這台電腦 Chrome 的本機儲存讀出擴充的連線碼（你不用複製任何東西），存成只有你讀得到的檔（`~/.bridgecli/playwright-token`，或設定檔的 `browser.shared.tokenFile`），再用 `PLAYWRIGHT_MCP_EXTENSION_TOKEN` 寫進每個帳號的工具設定檔（Claude 的 `~/.claude.json`、Codex 的 `config.toml`、Gemini 的 `mcp_config.json`）。每分鐘會再對一次，在擴充裡重新產生連線碼也會自動跟上；關掉會刪掉這個檔，下一次檢查（一分鐘內）也會把那些設定檔裡的連線碼拿掉；Codex、Gemini 設定檔之前留下的 `.bak-BridgeCLI` 備份裡可能還有，介意的話自己刪掉。BridgeCLI 不會把連線碼顯示在畫面上或寫進它的紀錄。已經開著的對話要重開才吃得到。Chrome 裡如果還沒有連線碼，先讓任一個 AI 用一次 Chrome、按一次「允許」，再打開這個開關。
+Codex、Gemini 每次連 Chrome 都要核准。選用「讓 Claude 用 Chrome 不再每次問」時，程式會從 Chrome 讀出連線碼，存到只有你能讀的檔案（`~/.bridgecli/playwright-token` 或 `browser.shared.tokenFile`）和 Claude 的工具設定檔。關掉後下次同步會移除程式管理的連線碼，舊設定備份可能仍有副本。已開啟的對話要重開才會套用。
 
 代價：打開的期間，這台電腦上用你帳號跑的程式，都能不經詢問操作這個 Chrome，包括已經登入的網站；BridgeCLI 開的每個 AI 對話（包括排程、全自動的）和打得開你 BridgeCLI 網頁的人也一樣。只在自己的電腦打開，也可以另外開一個只登入想讓 AI 用的網站的 Chrome 使用者設定檔。
 

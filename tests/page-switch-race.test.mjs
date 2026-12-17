@@ -394,3 +394,22 @@ test('第 1、2 題補充（跟 Mac 膠囊同一套）：第一項是「以後�
     assert.equal(await page.eval(`document.querySelector('#waitOpts button[data-k="1"]').classList.contains('y')`), true);
   } finally { await done(); }
 });
+
+test('換家先取得新編號，仍須等人完成登入才接回', async () => {
+  const {page,done}=await open();
+  try {
+    await go(page,KC);
+    const result=await page.eval(`(() => {
+      const from=CUR.key, key=${JSON.stringify(NEWK)}, name='ask-1';
+      LIST.push({...CUR,key,prev:from,swName:name});
+      SWJOB={from,name,to:'帳U',at:Date.now()};
+      swTick([{name,key,state:'登入',ask:true}]);
+      const waiting=CUR.key===from && PENDNAME===name;
+      swTick([{name,key,state:'開啟中'}]);
+      const stayed=CUR.key===from;
+      swTick([{name,key,state:'好了'}]);
+      return [waiting,stayed,CUR.key===key,!PENDNAME];
+    })()`);
+    assert.deepEqual(result,[true,true,true,true]);
+  } finally { await done(); }
+});

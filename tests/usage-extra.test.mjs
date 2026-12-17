@@ -9,9 +9,11 @@ const iso=t=>new Date(t).toISOString();
 const s={key:'a:uuid',kind:'codex',acctLabel:'A',canType:true,status:'idle',err:'quota',mtime:now,last:'額度用完'};
 const full={name:'A',five:100,fiveReset:iso(now+minute),week:85,at:iso(now)};
 const fresh={...full,five:2,at:iso(now+minute)};
-test('單檔頁面的估算、建議與排行使用相同實作',()=>{
+test('正式頁面的建議與排行使用相同實作，不顯示預估分鐘',()=>{
   const read=f=>fs.readFileSync(new URL(f,import.meta.url),'utf8');
-  assert.ok(read('../public/index.html').includes(read('../lib/usage-extra.mjs').split('// 以上純函式')[0].replaceAll('export function','function')));
+  const page=read('../public/index.html');
+  assert.doesNotMatch(page,/estimateMinutes|分後用完/);
+  for (const fn of [suggestAccount,rankBurn]) assert.ok(page.includes(fn.toString()));
 });
 test('按一小時內的增速估算，排除過期樣本及先重置的額度',()=>{
   const a=[{at:now-70*minute,p:3},{at:now-5*minute,p:70},{at:now,p:80}];

@@ -34,6 +34,8 @@ after(async () => {
 
 let key;
 test('a. 開新對話遇到 Codex 更新提示：按 Esc 跳過、第一句照常送出，不選 Update', async () => {
+  // 固定在開啟中直到第二句排入，避免慢速查詢讓測試錯過這個狀態。
+  fs.writeFileSync(ctrl, 'starting');
   const r = await I.post('/api/new', { acct: 'X', text: '第一句：只回收到' });
   assert.equal(r.status, 200, r.text);
   // 還在開（第一句還沒送）時手機就打字：要排隊、第一句送完才送，兩句不能黏在一起
@@ -42,6 +44,7 @@ test('a. 開新對話遇到 Codex 更新提示：按 Esc 跳過、第一句照�
   assert.ok(!lines().length, '這時第一句還沒送');
   const early = await I.post('/api/send', { key, text: '搶先打的字' });
   assert.equal(early.status, 200, early.text);
+  fs.writeFileSync(ctrl, 'ready');
   assert.ok(early.json.queued, '開啟中打的字要排隊：' + early.text);
   await waitFor(() => lines().includes('搶先打的字'), { timeout: 25000, what: '假 Codex 收到搶先打的字' });
   const e = evs();

@@ -16,7 +16,7 @@ import crypto from 'node:crypto';
 import { startInstance, prodCaps, sleep, waitFor, FAKE, BRIDGE } from './lib/instance.mjs';
 
 // ---------- 一、第 5 題：直接拿 server.mjs 的 body() 餵切在中文字中間的資料 ----------
-const SRC = fs.readFileSync(path.join(BRIDGE, 'server.mjs'), 'utf8');
+const SRC = fs.readFileSync(path.join(BRIDGE, 'lib/core/runtime.mjs'), 'utf8');
 const body = new Function('Buffer', SRC.slice(SRC.indexOf('async function body(req)'), SRC.indexOf('\n', SRC.indexOf('return s ? JSON.parse(s) : {};')) + 3) + '\nreturn body;')(Buffer);
 const LONG = '這是一段很長的中文，用來測試會不會變亂碼。'.repeat(3000); // 6 萬字
 async function* chunked(buf, size) { for (let i = 0; i < buf.length; i += size) yield buf.subarray(i, i + size); }

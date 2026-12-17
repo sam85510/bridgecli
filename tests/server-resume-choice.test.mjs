@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 import { startInstance, prodCaps, waitFor, sleep, FAKE, BRIDGE } from './lib/instance.mjs';
 
 // ---------- 一、偵測（假畫面文字） ----------
-const SRC = fs.readFileSync(path.join(BRIDGE, 'server.mjs'), 'utf8');
+const SRC = fs.readFileSync(path.join(BRIDGE, 'lib/core/terminal.mjs'), 'utf8');
 const seg = SRC.slice(SRC.indexOf('const RESUME_OPT'), SRC.indexOf('// 看到就照設定按'));
 const resumeChoiceMenu = new Function(seg + '\nreturn resumeChoiceMenu;')();
 

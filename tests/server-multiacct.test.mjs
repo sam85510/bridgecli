@@ -48,15 +48,28 @@ before(async () => {
     fs.symlinkSync(node, path.join(box, 'bin', 'fake' + k));
     fs.writeFileSync(path.join(box, 'bin', k + 'cmd'), `#!/bin/sh\nexec ${JSON.stringify(path.join(box, 'bin', 'fake' + k))} ${JSON.stringify(path.join(FAKE, 'multi-cli.mjs'))} ${k} "$@"\n`, { mode: 0o755 });
   }
+  fs.writeFileSync(path.join(codexMain,'config.toml'),'[tui]\ntheme = "dali"\n[projects."/work"]\ntrust_level = "trusted"\n[secrets]\nkey="private"');
+  fs.writeFileSync(path.join(codexMain,'AGENTS.md'),'rules');
+  fs.writeFileSync(path.join(gemMain,'GEMINI.md'),'rules');
+  fs.writeFileSync(path.join(gemMain,'antigravity-cli/settings.json'),JSON.stringify({colorScheme:'solarized light',trustedWorkspaces:['/work'],permissions:{allow:['private']}}));
+  fs.mkdirSync(path.join(home,process.platform==='darwin'?'Library/Application Support/Google/Chrome':'.config/google-chrome','Default/Extensions/mmlmfjhmonkocbjadbfplnigmagldckm'),{recursive:true});
+  fs.writeFileSync(path.join(box,'bin/npx'),`#!${node}
+require('readline').createInterface({input:process.stdin}).on('line',line=>{
+ const {id,method,params}=JSON.parse(line);
+ if(!id)return;
+ const result = id===1 ? {protocolVersion:'2025-06-18'} :
+   method==='tools/call' && params.name==='browser_tabs' && params.arguments.action==='list' && !process.env.PLAYWRIGHT_MCP_EXTENSION_TOKEN && !require('fs').existsSync(__dirname+'/deny') ? {content:[{text:'### Open tabs'}]} : {isError:true};
+ console.log(JSON.stringify({id,result}));
+});`,{mode:0o755});
   I = await startInstance({
     config: ({ dirs }) => ({
-      accountsDir: accts,
+      accountsDir: accts, browser:{shared:{enabled:true,token:'private'}},
       codex: { enabled: true, id: 'X', label: 'Codex', command: path.join(box, 'bin', 'codexcmd'), home: codexMain, processNames: ['fakecodex'] },
       gemini: { enabled: true, id: 'G', label: 'Gemini', command: path.join(box, 'bin', 'agycmd'), agyCommand: path.join(box, 'bin', 'agycmd'), processNames: ['fakeagy'],
         brainDir: path.join(gemMain, 'antigravity-cli', 'brain'), loginFile: path.join(gemMain, 'oauth_creds.json'), resumeCwd: dirs.ws, loginCheckSeconds: 1 },
       history: { accountIds: ['T'] },
     }),
-    env: { HOME: home, FAKE_MULTI_LOG: log },
+    env: { PATH:path.join(box,"bin")+":"+process.env.PATH, HOME: home, FAKE_MULTI_LOG: log },
   });
 });
 after(async () => {
@@ -77,7 +90,8 @@ test('b. 加 Codex 第二帳號：config 多一筆、先備份、資料夾建好
   const dir = path.join(accts, 'codex2');
   assert.ok(fs.statSync(dir).isDirectory(), '帳號資料夾要建好');
   const cfg = JSON.parse(fs.readFileSync(I.files.config, 'utf8'));
-  assert.deepEqual(cfg.codex.accounts, [{ id: 'codex2', label: 'Codex二', home: dir }]);
+  assert.equal(cfg.codex.accounts,undefined);
+  assert.deepEqual(cfg.setupAccounts, [{ kind:"codex", id: 'codex2', label: 'Codex二', home: dir }]);
   assert.equal(cfg.codex.id, 'X', '原本那個 Codex 的 id 不變');
   assert.equal(cfg.codex.home, codexMain, '原本那個 Codex 的資料位置不變');
   assert.ok(fs.existsSync(I.files.config + '.bak-加帳號前'), '寫設定前要先備份');
@@ -92,11 +106,15 @@ test('b. 加 Codex 第二帳號：config 多一筆、先備份、資料夾建好
   const ev = logs().find(x => x.kind === 'codex' && x.ev === 'login');
   assert.deepEqual(ev.argv, ['login', '--device-auth']);
   assert.equal(ev.codexHome, dir, '登入帶的是新帳號自己的 CODEX_HOME');
+  await waitFor(async()=> (await I.get('/api/clilogin/screen?name='+lg.json.name)).json.phase==='done',{interval:800,timeout:18000,what:'試開對話及 Chrome'});
   await I.post('/api/clilogin/end', { name: lg.json.name });
   list = (await I.get('/api/clis')).json.list;
   assert.equal(list.find(x => x.id === 'codex2').loggedIn, true, '新帳號登入了');
   assert.equal(list.find(x => x.id === 'X').loggedIn, false, '原本那個不受影響（看自己的 auth.json）');
   assert.ok(!fs.existsSync(path.join(codexMain, 'auth.json')));
+  const toml=fs.readFileSync(path.join(dir,'config.toml'),'utf8');
+  assert.match(toml,/dali/); assert.match(toml,/trusted/); assert.match(toml,/default_tools_approval_mode = "prompt"/);
+  assert.doesNotMatch(toml,/private/); assert.ok(isLink(path.join(dir,'AGENTS.md')));
   const caps = (await I.get('/api/caps')).json;
   assert.ok(caps.accounts.some(a => a.id === 'codex2' && a.provider === 'codex' && a.canLaunch), '換家／開新對話選得到它');
 });
@@ -108,8 +126,12 @@ test('c. 加 Gemini 第二帳號：家目錄項目連過去（.gemini 除外）�
   const dir = path.join(accts, 'gemini2');
   for (const n of ['Downloads', 'Library', '.zshrc']) assert.ok(isLink(path.join(dir, n)) && fs.realpathSync(path.join(dir, n)) === fs.realpathSync(path.join(home, n)), n + ' 要連到真家目錄');
   assert.ok(!fs.existsSync(path.join(dir, '.gemini')) || !isLink(path.join(dir, '.gemini')), '.gemini 不能連到第一個帳號的');
+  assert.ok(isLink(path.join(dir,'.gemini/GEMINI.md')));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'.gemini/antigravity-cli/settings.json'))),{colorScheme:'solarized light',trustedWorkspaces:['/work']});
+  assert.ok(!fs.existsSync(path.join(dir,'.gemini/oauth_creds.json')));
   const cfg = JSON.parse(fs.readFileSync(I.files.config, 'utf8'));
-  assert.deepEqual(cfg.gemini.accounts, [{ id: 'gemini2', label: 'Gemini二', home: dir }]);
+  assert.equal(cfg.gemini.accounts,undefined);
+  assert.deepEqual(cfg.setupAccounts, [{ kind:"gemini", id: 'gemini2', label: 'Gemini二', home: dir }]);
   assert.equal(cfg.gemini.id, 'G');
   // 還沒登入：agy usage 說 Please sign in
   await waitFor(async () => (await I.get('/api/clis')).json.list.find(x => x.id === 'gemini2')?.loggedIn === false && logs().some(x => x.ev === 'usage' && x.home === dir), { what: '新 Gemini 帳號看起來還沒登入' });
@@ -127,6 +149,7 @@ test('c. 加 Gemini 第二帳號：家目錄項目連過去（.gemini 除外）�
   assert.equal(ev.fileToken, '1', 'agy login 帶 AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1');
   assert.ok(!fs.existsSync(path.join(dir, '.gemini', 'KEYCHAIN-HIT')), '不能走鑰匙圈（會蓋掉第一個帳號）');
   assert.ok(!fs.existsSync(path.join(gemMain, 'fake-token')) && !fs.existsSync(path.join(gemMain, 'KEYCHAIN-HIT')), '第一個帳號的 .gemini 沒被動到');
+  await waitFor(async()=> (await I.get('/api/clilogin/screen?name='+lg.json.name)).json.phase==='done',{interval:800,timeout:18000,what:'試開對話及 Chrome'});
   await I.post('/api/clilogin/end', { name: lg.json.name });
   await waitFor(async () => (await I.get('/api/clis')).json.list.find(x => x.id === 'gemini2')?.loggedIn === true, { what: '新 Gemini 帳號登入了' });
 });
@@ -152,7 +175,7 @@ test('d. 舊對話清單分得出帳號；續開帶對的 CODEX_HOME／HOME；�
   assert.equal(gm.items[0].t, '第二個帳號的 Gemini 對話');
   // 續開
   for (const k of ['X:' + C1, 'codex2:' + C2, 'gemini2:' + G2]) { const r = await I.post('/api/resume', { key: k }); assert.equal(r.status, 200, k + ' ' + r.text); }
-  const st = await waitFor(() => { const s = logs().filter(x => x.ev === 'start'); return s.length >= 3 && s; }, { what: '三個續開的都開起來' });
+  const st = await waitFor(() => { const s = logs().filter(x => x.ev === 'start' && x.argv.length); return s.length >= 3 && s; }, { what: '三個續開的都開起來' });
   const c2 = st.find(x => x.kind === 'codex' && x.argv.includes(C2)), c1 = st.find(x => x.kind === 'codex' && x.argv.includes(C1)), g2 = st.find(x => x.kind === 'agy');
   assert.deepEqual(c2.argv, ['resume', C2]); assert.equal(c2.codexHome, path.join(accts, 'codex2'), '第二個 Codex 帶自己的 CODEX_HOME');
   assert.equal(c1.codexHome, codexMain, '第一個 Codex 帶原本的 CODEX_HOME');
@@ -177,4 +200,38 @@ test('e. 用量：新帳號自己算（Codex 讀自己的紀錄、Gemini 跑 agy
   const c = u.find(r => r.name === 'Codex二'), g = u.find(r => r.name === 'Gemini二');
   assert.equal(c.five, 12); assert.equal(c.week, 34);
   assert.equal(g.week, 39, 'Gemini 剩 61% ＝ 用了 39%');
+});
+
+test('拒絕共用 Chrome 不放行，重開可接續。第三帳自己選擇資料設定',async()=>{
+  const ref=path.join(accts,'gemini2/.gemini/antigravity-cli');
+  fs.writeFileSync(path.join(ref,'telemetry_force_disabled'),'');
+  fs.mkdirSync(path.join(ref,'cache'),{recursive:true});
+  fs.writeFileSync(path.join(ref,'cache/onboarding.json'),'{"onboardingComplete":true}');
+  const id=(await I.post('/api/clis/add',{kind:'gemini',label:'Gemini三'})).json.id;
+  assert.equal(id,'gemini3');
+  const dest=path.join(accts,id,'.gemini/antigravity-cli');
+  assert.ok(!fs.existsSync(path.join(dest,'telemetry_force_disabled')));
+  assert.ok(!fs.existsSync(path.join(dest,'cache/onboarding.json')));
+  fs.writeFileSync(path.join(box,'bin/deny'),'');
+  const {name}=(await I.post('/api/clilogin',{id})).json;
+  await waitFor(async()=> (await I.get('/api/clilogin/screen?name='+name)).json.phase==='error',{timeout:12000});
+  await I.reboot();
+  assert.ok(!(await I.get('/api/caps')).json.accounts.some(x=>x.id===id));
+  assert.ok((await I.get('/api/clis')).json.list.some(x=>x.id===id && x.setup));
+});
+
+test('新對話遇到條款、配色及登入時立刻顯示，沒有操作不送第一句',async()=>{
+  const prompts=['Choose a color scheme','Terms of Service – Collect interaction data','Sign in with Google'];
+  for(const [i,prompt] of prompts.entries()){
+    fs.writeFileSync(path.join(accts,'gemini2/.gemini/fake-screen'),prompt);
+    const text='勿提前送出'+i;
+    const result=await I.post('/api/new',{acct:'gemini2',text});
+    const name=result.json.name;
+    assert.ok(name,result.text);
+    await waitFor(async()=> (await I.get('/api/list')).json.pending.some(x=>x.name===name && x.ask && x.setup),{interval:500,timeout:8500,what:prompt});
+    const screen=(await I.get('/api/pend/screen?name='+name)).json.text;
+    assert.ok(screen.includes(prompt));
+    assert.ok(!logs().some(x=>x.text===text || x.ev==='unexpected'));
+    await I.post('/api/pend/key',{name,k:'kill'});
+  }
 });

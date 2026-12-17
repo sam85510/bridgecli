@@ -13,11 +13,17 @@ process.stdout.write('\x1b[?1049h');
 let mode = 'update', said = [], err = '';
 const UPDATE = '  Update available · 0.177.3 → 0.177.4\n  Release notes: https://github.com/openai/codex/releases/latest\n\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n\n  enter continue · esc skip\n';
 function draw() {
+  if (mode === 'chat' && ctrl() === 'starting') {
+    process.stdout.write('\x1b[H\x1b[2J\x1b[3JStarting...\n');
+    return;
+  }
   process.stdout.write('\x1b[H\x1b[2J\x1b[3J' + (mode === 'update' ? UPDATE
     : '  >_ OpenAI Codex (v0.177.3)\n\n' + said.map(t => '› ' + t + '\n').join('') + (err ? '\n■ ' + err + '\n' : '') + '\n› Ask Codex to do anything\n\n  ? for shortcuts\n'));
 }
 draw();
-setInterval(() => { if (mode === 'chat' && ctrl() === 'update') { fs.writeFileSync(E.FAKE_CODEX_CTRL, ''); mode = 'update'; draw(); } }, 100);
+setInterval(() => {
+  if (mode === 'chat' && ctrl() === 'ready') { fs.writeFileSync(E.FAKE_CODEX_CTRL, ''); draw(); }
+  if (mode === 'chat' && ctrl() === 'update') { fs.writeFileSync(E.FAKE_CODEX_CTRL, ''); mode = 'update'; draw(); } }, 100);
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.setEncoding('utf8');
 let buf = '';

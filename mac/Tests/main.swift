@@ -71,8 +71,7 @@ check(!Server.sameOrigin(URL(string:"http://127.0.0.1:3101/"),Server.local), "�
 check(!Server.sameOrigin(URL(string:"https://127.0.0.1:3100/"),Server.local), "不同協定")
 
 // 載入原站的兩個開啟函式，隔離 DOM 和網路，確認同一個頭像代號進到 CUR 或 PENDNAME。
-let bundledPage = "build/BridgeCLI.app/Contents/Resources/index.html"
-let html = try String(contentsOfFile: FileManager.default.fileExists(atPath:bundledPage) ? bundledPage : "../public/index.html", encoding: .utf8)
+let html = try String(contentsOfFile: "../public/index.html", encoding: .utf8)
 func fragment(_ start: String, _ end: String) -> String {
     let a = html.range(of: start)!.lowerBound
     let b = html.range(of: end, range: a..<html.endIndex)!.lowerBound
@@ -82,15 +81,17 @@ let context = JSContext()!
 context.exceptionHandler = { _, ex in print("JS錯誤", ex?.toString() ?? ""); failures += 1 }
 context.setObject(payload["/api/list"], forKeyedSubscript: "sample" as NSString)
 context.evaluateScript("""
-    var LIST = sample.list, location = { hash:'' }, history={pushState(){}}, app={classList:{add(){}}},
+    var LIST = sample.list, location = { hash:'' }, history={pushState(){}}, app={classList:{add(){},remove(){}}},
         CUR = null, PENDNAME='', pendTimer=null, msgTimer=null, DOM = {classList:{contains(){return false}}};
+    var chatVisit=0, recentChats=new Map(), quickTalk=noop, sayStop=noop, IN_MAC_APP=false,
+        RESTORE_ROOM='', viewingSegment=false, paintWaitOpts=noop, document={hidden:false};
     function noop(){}
     function $(){return DOM}
-    var clearInterval=noop, setInterval=noop, renderList=noop, refresh=noop, sh=noop, pendShow=noop,
+    var rememberPosition=noop,clearInterval=noop, setInterval=noop, renderList=noop, refresh=noop, sh=noop, pendShow=noop,
         STTOK=noop, slashOff=noop, setView=noop, mdlClose=noop, lnkClose=noop, pinClose=noop, msgPopOff=noop,
         notesReadKey=noop, draftLoad=noop, head=noop, loadMsgs=noop, micStop=noop, draftSave=noop,
         chainLoad=noop, sttWarm=noop, micOn=noop, FOLDED=[], SWJOB=null, MODEL={}, LASTMODE='';
-    """ + fragment("function openChat(key", "function closeChat()") +
+    """ + fragment("function roomTarget(id", "function closeChat()") +
           fragment("function pendOpen(name)", "$('#pendSheet').addEventListener"))
 let req = try Server.request("/api/list")
 check(req.httpMethod == "GET" && req.url?.absoluteString == "http://127.0.0.1:3100/api/list" && req.httpBody == nil, "原生清單 GET 的完整網址")

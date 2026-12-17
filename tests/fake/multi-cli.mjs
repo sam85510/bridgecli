@@ -19,6 +19,14 @@ if (kind === 'agy' && args[0] === 'usage') {
   else console.log('Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.');
   process.exit(0);
 }
+if (args[0] === 'mcp') {
+  console.log(kind==='agy'?'shared-chrome  stdio enabled':'shared-chrome');
+  process.exit(0);
+}
+if (kind==='codex' && args[0]==='login' && args[1]==='status') {
+  console.log(fs.existsSync(path.join(E.CODEX_HOME,'auth.json'))?'Logged in using ChatGPT':'Not logged in');
+  process.exit(0);
+}
 if (args[0] === 'login') {
   note({ ev: 'login' });
   if (kind === 'codex') {
@@ -31,9 +39,17 @@ if (args[0] === 'login') {
     fs.writeFileSync(path.join(g, E.AGY_CLI_FORCE_FILE_TOKEN_STORAGE === '1' ? 'fake-token' : 'KEYCHAIN-HIT'), 'x');
     console.log('Signed in');
   }
+  console.log('Successfully logged in');
   stay();
 } else {
   note({ ev: 'start' });
+  const screen=path.join(E.HOME,'.gemini/fake-screen');
+  if (kind==='agy' && fs.existsSync(screen)) {
+    process.stdout.write(fs.readFileSync(screen,'utf8')+'\n? for shortcuts\n');
+    if(process.stdin.isTTY)process.stdin.setRawMode(true);
+    process.stdin.on('data',()=>note({ev:'unexpected'}));
+    await new Promise(()=>stay());
+  }
   process.stdout.write(kind === 'codex' ? '  >_ OpenAI Codex (fake)\n\n› Ask Codex to do anything\n\n  ? for shortcuts\n' : '  Antigravity (fake)\n\n> Type your message\n');
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdin.setEncoding('utf8');

@@ -12,7 +12,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { startInstance, prodCaps, waitFor, BRIDGE } from './lib/instance.mjs';
 
-const SRC = fs.readFileSync(path.join(BRIDGE, 'server.mjs'), 'utf8');
+const SRC = fs.readFileSync(path.join(BRIDGE, 'lib/core/terminal.mjs'), 'utf8') + '\n' +
+  fs.readFileSync(path.join(BRIDGE, 'lib/providers/workspace.mjs'), 'utf8');
 const cut = (a, b) => SRC.slice(SRC.indexOf(a), SRC.indexOf(b));
 const otherAcctScreen = new Function(cut('function otherAcctScreen', '// 看到就照設定按') + '\nreturn otherAcctScreen;')();
 const lastOwnerIn = new Function(cut('function lastOwnerIn', 'async function sessionOwnerUuid') + '\nreturn lastOwnerIn;')();

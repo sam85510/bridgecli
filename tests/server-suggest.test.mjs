@@ -7,8 +7,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BRIDGE } from './lib/instance.mjs';
 
-const SRC = fs.readFileSync(path.join(BRIDGE, 'server.mjs'), 'utf8');
-const seg = SRC.slice(SRC.indexOf('const SUGGEST_SGR'), SRC.indexOf('// 只認終端機真的跳出選單'));
+const SRC = fs.readFileSync(path.join(BRIDGE, 'lib/core/terminal.mjs'), 'utf8');
+const seg = SRC.slice(SRC.indexOf('const SUGGEST_SGR'), SRC.indexOf('const WAIT_RE ='));
 const promptSuggestion = new Function(seg + '\nreturn promptSuggestion;')();
 
 const E = '\x1b[', NB = ' ';
