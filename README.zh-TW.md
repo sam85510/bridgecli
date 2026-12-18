@@ -2,6 +2,8 @@
 
 [English](README.md) · **繁體中文**　｜　[快速開始](#快速開始) · [使用手冊](docs/guide.zh-TW.md) · [版本列表](https://github.com/sam85510/bridgecli/tags)
 
+[參與開發](CONTRIBUTING.md) · [給 AI 的指引](AGENTS.md) · [Windows 實測表](docs/windows-testing.md) · [回報錯誤](https://github.com/sam85510/bridgecli/issues/new?template=bug.yml)
+
 **用手機接著做電腦上的工作。從 Claude 換到 Codex 或 Gemini，留在同一個聊天室。**
 
 例如，請 Claude 找出日期為什麼少了一天，再換 Codex 修正、補測試。往上滑就能看到 Claude 的分析。

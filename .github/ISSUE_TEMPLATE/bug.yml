@@ -1,0 +1,67 @@
+name: 錯誤回報 / Bug report
+description: 回報可重現的問題。Report a reproducible problem in English or Traditional Chinese.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        內容會公開。請先搜尋 [Issues](https://github.com/sam85510/bridgecli/issues) 和 [PR](https://github.com/sam85510/bridgecli/pulls)。
+        Reports are public. Remove passwords, tokens, email addresses, private paths, links, chat content and personal data. Never attach config files or raw logs.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 使用環境 / Platform
+      options:
+        - Windows + WSL2
+        - Windows without WSL
+        - macOS web
+        - Mac app
+        - Linux
+        - Mobile browser
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: BridgeCLI 版本或提交編號 / Version or commit
+      description: 請在專案資料夾執行 git rev-parse --short HEAD，或填入下載的版本。Use unknown if unavailable.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: 系統及工具版本 / Environment
+      description: 填寫電腦與瀏覽器版本、Node、tmux、相關 CLI。Windows 請補 WSL 和 Linux 發行版。Include only version numbers and product names.
+      placeholder: Windows 11, WSL2, Ubuntu 24.04, Node 22, tmux 3.4, Edge, Codex
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: 重現步驟 / Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期結果 / Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 實際結果與已遮蔽的錯誤訊息 / Actual behavior and redacted error
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 公開前確認 / Before posting
+      options:
+        - label: 已檢查文字和附件，移除敏感資料。I removed sensitive data from text and attachments.
+          required: true

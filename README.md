@@ -2,6 +2,8 @@
 
 **English** · [繁體中文](README.zh-TW.md)　｜　[Quick start](#quick-start) · [User guide](docs/guide.md) · [Version history](https://github.com/sam85510/bridgecli/tags)
 
+[Contribute](CONTRIBUTING.md) · [AI instructions](AGENTS.md) · [Windows checklist](docs/windows-testing.md) · [Report a bug](https://github.com/sam85510/bridgecli/issues/new?template=bug.yml)
+
 **Control coding sessions on your computer from your phone. Switch between Claude Code, Codex and Gemini in the same chat.**
 
 Ask Claude why a date is off by one day. Switch to Codex to fix it and add a test. Scroll up to see Claude’s diagnosis.
