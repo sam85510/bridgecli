@@ -2632,7 +2632,7 @@ async function refresh() {
     LIST = j.list; FOLDED = Array.isArray(j.folded) ? j.folded : []; ORDER = j.order || []; applyPinLocal(); renderList(); renderPending(j.pending || []); rejoinTick(j.pending || []); NOTESRV = Array.isArray(j.notes) ? j.notes : []; if (Array.isArray(j.lpins)) LPALL = j.lpins; renderNotes(); pfStrip(j.perfAlerts); sysPaint(j.sys);
     if (CUR && !viewingSegment) {
       const next = roomTarget(CUR.key);
-      if (next && next.key !== CUR.key && (next.roomKeys?.includes(CUR.key) || next.childKeys?.includes(CUR.key))) {
+      if (next && next.key !== CUR.key && (next.startKey === CUR.key || next.roomKeys?.includes(CUR.key) || next.childKeys?.includes(CUR.key))) {
         if (SWJOB?.from === CUR.key) swEnd();
         continueRoom(next);
       }
@@ -2839,7 +2839,7 @@ function quickTalk(x, visit, carry) {
 function roomTarget(id) {
   const folded = FOLDED.find(x => x.key === id)?.foldedInto;
   return LIST.find(x => x.key === id) || LIST.find(x => x.key === folded) ||
-    LIST.find(x => x.childKeys?.includes(id) || x.roomKeys?.includes(id) || x.room === id || x.prev === id);
+    LIST.find(x => (id && x.startKey === id) || x.childKeys?.includes(id) || x.roomKeys?.includes(id) || x.room === id || x.prev === id);
 }
 function keepRoom(row) {
   const room = row?.room || row?.key;
@@ -3231,15 +3231,28 @@ const HK_ACT = [
   ['close', '收起這個對話', '⌘⇧A', () => closeCur()],
 ];
 // 收起目前這個對話（選單的「收起」和快速鍵共用）
-async function closeCur() {
-  if (!CUR) return;
-      if (!confirm('收起這個對話？它會停下來，之後可以從「新增 → 舊對話」重開。')) return;
-      const k = CUR.key;
-      await api('/api/close', { key: k }); cmdSheet(false); closeChat();
-      const x = LIST.find(i => i.key === k); if (x) { x.status = 'closing'; LISTH = ''; renderList(true); }
-      toast('正在關，清單上會標「關閉中」');
-      [2500, 5000, 8000, 12000].forEach(ms => setTimeout(refresh, ms));
+const closingChats = new Set();
+async function closeRoom(x) {
+  const k = x.key;
+  if (closingChats.has(k)) return;
+  const scope = x.roomKeys?.length > 1 ? '換帳號前仍開著的對話也會一起停下。' : '';
+  if (!confirm('收起〈' + (x.title || '這個對話') + '〉？' + scope + '之後可以從「新增 → 舊對話」重開。')) return;
+  closingChats.add(k);
+  const row = LIST.find(i => i.key === k), status = row?.status;
+  if (row) { row.status = 'closing'; LISTH = ''; renderList(true); }
+  try {
+    const result = await api('/api/close', {key:k}, 60000);
+    if (CUR && (result.closed || [k]).includes(CUR.key)) closeChat();
+    itemPopOff();
+  } catch (e) {
+    if (row) row.status = status;
+    toast('未能完整關閉，' + e.message);
+  } finally {
+    closingChats.delete(k);
+    refresh();
+  }
 }
+async function closeCur() { if (CUR) await closeRoom(CUR); }
 let HK = {}; try { HK = JSON.parse(localStorage.getItem('bhotkeys') || '{}'); } catch {}
 // 修飾鍵統一排成 ⌃⌥⇧⌘，預設寫「⌘⇧A」跟按下去記成「⇧⌘A」才對得上
 const hkNorm = c => { const m = String(c || '').match(/^[⌃⌥⇧⌘]*/)[0]; return [...'⌃⌥⇧⌘'].filter(x => m.includes(x)).join('') + String(c || '').slice(m.length); };
@@ -3786,8 +3799,8 @@ function sheet(show) { sh('sheet', show); }
 $('#plus').onclick = async () => {
   setWay('new'); ['#newErr', '#oldErr', '#tkErr'].forEach(k => $(k).textContent = '');
   sheet(true);
-  let last = CAPS.defaultWorkspaceId;
-  try { last = localStorage.getItem('bsec') || last; } catch {}
+  let last = CUR?.section || CAPS.defaultWorkspaceId;
+  if (!CUR) try { last = localStorage.getItem('bsec') || last; } catch {}
   const options = [...CAPS.workspaces, ...ORDER.filter(label => !CAPS.workspaces.some(w => w.label === label)).map(label => ({ id: label, label }))];
   const selected = options.find(w => w.id === last || w.label === last)?.id || CAPS.defaultWorkspaceId;
   $('#secSel').innerHTML = options.map(w => `<option value="${esc(w.id)}"${w.id === selected ? ' selected' : ''}>${esc(w.label)}</option>`).join('');
@@ -3865,13 +3878,7 @@ $('#ipSec').onchange = () => ipDo(async x => {
   toast(v ? '已移到「' + v + '」' : '已改回原本的分區');
 });
 $('#ipPin').onclick = () => ipDo(async x => { await togglePin(x); itemPopOff(); });
-$('#ipClose').onclick = () => ipDo(async x => {
-  if (!confirm('收起〈' + (x.title || '這個對話') + '〉？它會停下來，之後可以從「新增 → 舊對話」重開。')) return;
-  await api('/api/close', { key: x.key }); itemPopOff();
-  if (CUR && CUR.key === x.key) closeChat();
-  const it = LIST.find(i => i.key === x.key); if (it) { it.status = 'closing'; LISTH = ''; renderList(true); }
-  toast('正在關，清單上會標「關閉中」'); [2500, 5000, 8000, 12000].forEach(ms => setTimeout(refresh, ms));
-});
+$('#ipClose').onclick = () => ipDo(closeRoom);
 // 指令清單：官方內建＋自己做的，可加星當常用；點一列只填進輸入框，不送出
 let SLASH = { kind: '', official: [], mine: [] };
 let STAR = {}; try { STAR = JSON.parse(localStorage.getItem('bstar') || '{}') || {}; } catch {}
@@ -4371,6 +4378,7 @@ function newbarTick(p) {
   const x = (p || LASTPEND || []).find(i => i.name === NEWJOB.name), secs = Math.round((Date.now() - NEWJOB.at) / 1000);
   if (!x) return;
   if (x.state === '好了') {
+    if (x.awaitingRow && !x.key && secs < 30) { $('#nbSub').textContent = '正在確認新對話的視窗'; return; }
     if (PENDNAME === x.name) pendClose();
     const key = x.key, visit = NEWJOB.visit ?? chatVisit; newDone();
 
@@ -5836,7 +5844,7 @@ function swTick(p) {
 function continueRoom(dest,to,at) {
   const from = CUR, box = $('#msgs'), visit = ++chatVisit;
   const top = box.scrollHeight - box.scrollTop - box.clientHeight < 80 ? null : box.scrollTop;
-  const items = dest.childKeys?.includes(from.key) ? null : recentChats.get(from.key)?.items;
+  const items = dest.startKey === from.key || dest.childKeys?.includes(from.key) ? null : recentChats.get(from.key)?.items;
   const carry = items && [...(CHAIN.segs || []), {key:from.key, acctLabel:from.acctLabel,
     items:items.map(m => m.sw ? {r:'sw'} : m), sw:{to:to || dest.acctLabel, at:dest.swAt || at || Date.now()}}];
   draftSave(); carryDraft(from.key,dest.key);

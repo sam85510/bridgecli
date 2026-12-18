@@ -36,7 +36,7 @@ import {
 import {
   RENAME_WANT, TTYOFF, claudeResumeTargets, claudeSessionFiles, closeTask, codexCtx,
   connectSessions, cuLockTick, dedupeClaude, deliver, editSecs, findRollout, findSession,
-  firstLine, hasTalks, killManaged, lastLine, lastTalkOf, listCwd, listFile, listPane, listPid,
+  firstLine, hasTalks, invalidateList, killManaged, lastLine, lastTalkOf, listCwd, listFile, listPane, listPid,
   listRefresh, listSessions, listShared, listedTranscript, newInflight, newTask, notifyManager,
   oldSessions, originalKey, pendWhat, pending, readerFor, renameTick, secOrder, sendToDesktop,
   stamp, trialMay
@@ -51,7 +51,7 @@ import {
   withUnifyPerm
 } from './lib/providers/workspace.mjs';
 import {
-  CHAINS, addAccount, addKinds, canAddAccount, canUnlink, chainSegs, connectAccounts, foldedInto,
+  CHAINS, addAccount, addKinds, canAddAccount, canUnlink, chainOf, chainSegs, connectAccounts, foldedInto,
   gemLinkHome, isSwitchPrompt, loginPanes, loginStart, loginT, mainClaude, resolveChains,
   setupQuestion, setupReady, switchPreview, switchTask, tildify, unlinkAccount, unlinkPlan,
   unsentAfterUnlink, visiblePane
@@ -651,7 +651,7 @@ registerHistory(on, {
   ticketPrompt, transcriptPath, trialMarkOwn, trialRows, usableDir, validKey, webPins, writeJSONAtomic
 });
 registerSessions(on, {
-  ACCOUNTS, ACCTS, CLOSING, LIVE, SOCKET, TRIAL, TRIAL_NO, WAKING, body, chainSegs,
+  ACCOUNTS, ACCTS, CLOSING, LIVE, SOCKET, TRIAL, TRIAL_NO, WAKING, body, chainOf, chainSegs, invalidateList, sleepRows,
   claudeResumeTargets, closeScheduledRun, closeTask, defaultAccount, directLocal, findSession,
   forgetLive, fromDesktopFor, integrationArgv, jsonStr, killManaged, listSessions, newInflight,
   newTask, oldSessions, paste, pending, qDone, queue, readSchedules, readTail, resumedCodex,

@@ -151,4 +151,10 @@ test('來回換三次：每次帶全部、記鏈、清單只留最新一列、�
   assert.equal(m2.prev, keys[1]);
   assert.equal(m2.items[0].sw, 1);
   assert.ok(lines('T').length > before);
+  const close = await I.post('/api/close',{key:keys[3]});
+  assert.equal(close.status,200,JSON.stringify(close.json));
+  assert.deepEqual(close.json.closed,keys);
+  const after = (await I.get('/api/list')).json;
+  assert.ok(![...after.list,...after.folded].some(x => keys.includes(x.key)));
+  assert.ok(L.list.filter(x => !keys.includes(x.key)).every(x => after.list.some(y => y.key === x.key)));
 });
