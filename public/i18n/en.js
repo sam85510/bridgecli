@@ -1,5 +1,7 @@
 // Interface text: Traditional Chinese → English. {0}, {1}… stand for the parts that change.
 window.BRIDGE_EN = {
+"側欄拖曳減少重繪": "Fewer redraws while resizing the sidebar",
+"補測提醒可關閉": "Dismiss notices for tests waiting on quota",
 "空白": "Space", "上一欄": "Previous field", "確定": "Confirm",
 "加帳號時試開對話、檢查 Chrome": "Test chat and Chrome access during account setup",
 "解綁後保留本機登入和對話": "Keep local sign-ins and chats when unlinking",

@@ -163,7 +163,9 @@ export function createCliVersions({ cfg = {}, dataDir, accounts, notify = () => 
       if (!x?.version) continue;
       const t = x.test;
       if (testing.has(kind)) out.push({ id: 'test:' + kind, kind, type: 'testing', label: LABEL[kind], text: `${LABEL[kind]} 換成 ${x.version}，正在自己測一次` });
-      else if (t && t.version === x.version && t.skip) out.push({ id: 'skip:' + kind + ':' + x.version, kind, type: 'testing', label: LABEL[kind], text: `${LABEL[kind]} 換成 ${x.version}，額度用完還沒測，額度回來會自己測` });
+      else if (t && t.version === x.version && t.skip) {
+        if (x.seen?.skip !== x.version) out.push({ id: 'skip:' + kind + ':' + x.version, kind, type: 'deferred', label: LABEL[kind], text: `${LABEL[kind]} 換成 ${x.version}，額度用完還沒測，額度回來會自己測` });
+      }
       else if (t && t.version === x.version && !t.ok) out.push({ id: 'fail:' + kind + ':' + x.version, kind, type: 'fail', label: LABEL[kind], text: `${LABEL[kind]} ${x.version} 測試沒過，先別用`, how: t.msg });
       else if (t && t.version === x.version && t.ok && Date.now() - t.at < 24 * HOUR && x.seen?.ok !== x.version) out.push({ id: 'ok:' + kind + ':' + x.version, kind, type: 'ok', label: LABEL[kind], text: `${LABEL[kind]} 升到 ${x.version}，測過可以用` });
       if (x.latest && newer(x.latest, x.version) && x.seen?.latest !== x.latest) out.push({ id: 'new:' + kind + ':' + x.latest, kind, type: 'new', label: LABEL[kind], text: `${LABEL[kind]} 有新版 ${x.latest}（現在 ${x.version}）`, how: conf[kind]?.how || HOW[kind] });
@@ -180,6 +182,7 @@ export function createCliVersions({ cfg = {}, dataDir, accounts, notify = () => 
     x.seen ||= {};
     if (type === 'new') x.seen.latest = v;
     if (type === 'ok') x.seen.ok = v;
+    if (type === 'skip' && v === x.version) x.seen.skip = v;
     save();
   }
   async function handle(b = {}) {

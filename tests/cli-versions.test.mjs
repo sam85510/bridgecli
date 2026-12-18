@@ -49,3 +49,23 @@ test('自動測試：回空白不算過', async () => {
   const r = await selfTestWith('   ');
   assert.equal(r.test.ok, false);
 });
+
+test('額度不足提醒可按版本收起，保留補測和失敗通知', async () => {
+  const options = {dataDir:fs.mkdtempSync(path.join(tmp,'skip-')), accounts:()=>[{provider:'gemini',id:'g'}]};
+  const cv = createCliVersions({...options, accounts:()=>[]});
+  cv._S().latestAt=Date.now();
+  const x = cv._S().kinds.gemini = {version:'1.6.0',test:{version:'1.6.0',skip:true,ok:false}};
+  const read=()=>createCliVersions(options).items();
+  // handle 也會觸發版本偵測，寫入用的實例不接任何真帳號。
+  await cv.handle({op:'seen',id:'skip:gemini:0.1.0'});
+  assert.equal(read()[0].type,'deferred');
+  await cv.handle({op:'seen',id:'skip:gemini:1.6.0'});
+  assert.equal(read().length,0);
+  assert.equal(x.test.skip,true);
+  x.test.skip=false;
+  await cv.handle({op:'seen',id:'skip:gemini:1.6.0'});
+  assert.equal(read()[0].type,'fail');
+  x.version=x.test.version='1.6.1'; x.test.skip=true;
+  await cv.handle({op:'seen',id:'skip:gemini:1.6.0'});
+  assert.equal(read()[0].type,'deferred');
+});

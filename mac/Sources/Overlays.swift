@@ -17,6 +17,7 @@ struct IslandLink {
 @MainActor
 final class Overlays {
     // 每個要放膠囊的螢幕一顆（螢幕索引 → 膠囊）。
+    weak var monitor: MonitorMenu?
     private(set) var pills: [Int: IslandPanel] = [:]
     var pill: IslandPanel? { pills.keys.min().flatMap { pills[$0] } }
     private(set) var count = 0
@@ -185,6 +186,13 @@ final class Overlays {
     }
     private func makePanel(_ i: Int) -> IslandPanel {
         let p = IslandPanel()
+        if let monitor {
+            let menu = NSMenu()
+            monitor.attach(menu)
+            p.root.menu = menu
+            p.compactArt.menu = menu
+            p.expandedArt.menu = menu
+        }
         p.onPointer = { [weak self] inside in self?.pointer(inside, screen: i) }
         p.onControl = { [weak self] c in self?.perform(c) }
         p.onStep = { [weak self] d in self?.step(d) }

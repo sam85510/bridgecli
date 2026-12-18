@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [繁體中文](guide.zh-TW.md)
 
-[Versions](#versions) · [Features](#features) · [Requirements](#requirements) · [Install and run](#install-and-run) · [Phone access](#phone-access) · [Recommended setup](#recommended-setup) · [Optional](#optional) · [Mac App (v0.4.3 Beta)](#mac) · [Windows via WSL2 (v0.1.0 Beta, not tested yet)](#windows) · [macOS permissions](#macos-permissions) · [Security](#security) · [License](#license)
+[Versions](#versions) · [Features](#features) · [Requirements](#requirements) · [Install and run](#install-and-run) · [Phone access](#phone-access) · [Recommended setup](#recommended-setup) · [Optional](#optional) · [Mac App (v0.5.0 Beta)](#mac) · [Windows via WSL2 (v0.1.0 Beta, not tested yet)](#windows) · [macOS permissions](#macos-permissions) · [Security](#security) · [License](#license)
 
 Manage the Claude Code, Codex and Gemini (Antigravity) CLI sessions running in `tmux` on your computer — from a web page on your phone.
 
@@ -14,12 +14,14 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.9.9 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
-| 2 | Mac App | **v0.4.3 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
+| 1 | Web (server + phone page) | **v0.10.0 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
+| 2 | Mac App | **v0.5.0 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
 ## Features
 
+- **Resize the sidebar** by dragging the divider beside the chat list on desktop. The page processes the last position in each frame and saves the width when you release it.
+- **Dismiss a pending check** when a quota limit delays a CLI version test. This hides the notice for that provider and version. BridgeCLI still retries and reports failures.
 - **English or Traditional Chinese** — the page, its buttons and its notifications. Chat messages, session titles and names you typed stay as written. Some interface text remains in Chinese, including the previous session label in the screenshot. Also in Chinese: the Mac App's own windows and system notifications, and the instructions BridgeCLI sends to the AI (for example `繼續`, and the handoff text when you switch provider).
 - **Swipe right to go back** — on a phone, swipe right anywhere in a chat to return to the session list.
 - **Two views per session** — a chat view (messages read from the CLI's own session files) and a CLI view (the live `tmux` terminal, with keys like Esc / Enter / arrows / Tab).
@@ -311,7 +313,16 @@ cp -i handoff/handoff.md ~/.claude/commands/handoff.md
 
 <a id="mac"></a>
 
-## Mac App (v0.4.3 Beta)
+## Mac App (v0.5.0 Beta)
+
+Click the BridgeCLI menu bar icon or right-click the notch pill. Accounts follow the order on the web page. The menu shows **remaining** five-hour and weekly quotas. A dash means no reading. The app checks the local server about once a minute. Provider readings can be older. Accounts hidden on the web usage strip still appear in the Mac menu.
+
+The app checks three public sites about every five minutes. Click a service to open its status page, or choose 重新整理額度與狀態 to refresh manually. These requests do not include your accounts, quotas or chats.
+
+- [Claude Code](https://status.claude.com/) and [Codex API](https://status.openai.com/) show the official component status.
+- [Vertex Gemini API](https://status.cloud.google.com/) shows ongoing Google Cloud incidents for that product. It does not cover the Antigravity CLI.
+
+These reports do not test your account or login. The menu shows 查詢不到 when it cannot read a report.
 
 The Mac App gives you:
 

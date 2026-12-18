@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="換家後，留在同一個聊天室；加帳號時試開對話、檢查 Chrome；解綁後保留本機登入和對話；額度圈過了重置時間自動恢復；舊對話清單加快；回覆可以朗讀">
+<meta name="bridge-note" content="側欄拖曳減少重繪；補測提醒可關閉">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <!-- 語言：畫面原文是繁體中文；英文時載入 i18n/en.js（對照表）＋ i18n/translate.js（換字）。瀏覽器沒有中文就預設英文，設定裡可以換 -->
 <script>try{const l=localStorage.getItem('blang')||((navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'']).some(x=>/^zh/i.test(x))?'zh':'en');if(l==='en'){document.documentElement.lang='en';for(const f of['en','translate'])document.write('<scr'+'ipt src="/i18n/'+f+'.js"></scr'+'ipt>')}}catch{}</script>
@@ -538,6 +538,8 @@ body:has(#pendSheet.show) #newbar{display:none}
   #app.swiping.swgo #chat{transition:transform .2s ease-out}
 }
 
+/* 拖曳只影響格線和把手，避免整棵訊息樹繼承每一幀的新寬度。 */
+@property --lw{syntax:"<length>";inherits:false;initial-value:360px}
 #split,#lwField{display:none}
 /* 電腦：左清單右對話，各自捲 */
 @media (min-width:900px){
@@ -4549,13 +4551,18 @@ function uOrder() { try { return JSON.parse(localStorage.getItem('buorder') || '
 function uSorted() { const o = uOrder(), at = n => { const i = o.indexOf(n); return i < 0 ? 1e6 : i; }; return USAGE.map((u, i) => [u, i]).sort((a, b) => (at(a[0].name) - at(b[0].name)) || (a[1] - b[1])).map(x => x[0]); }
 // 上方那排一格至少要這麼寬，名字才放得下；放不下就收成「+N」
 const USLOT = 44;
-let UFIT_W = 0;
-function fitUsage() {
+let UFIT_W = 0, usageVisibleCount = 0;
+const usageSlots = w => Math.max(2, Math.floor(w / USLOT));
+function fitUsage(resizeOnly = false) {
   const el = $('#usage'); if (!el || el.hidden) return;
-  const hide = uHide(), show = uSorted().filter(u => !hide.includes(u.name)), w = el.clientWidth;
+  const w = el.clientWidth;
   if (!w) return;
+  const fit = usageSlots(w), prev = usageSlots(UFIT_W);
   UFIT_W = w;
-  const pct = u => Math.max(u.week??0,u.five??0), fit = Math.max(2, Math.floor(w / USLOT));
+  if (resizeOnly && Math.min(prev, usageVisibleCount) === Math.min(fit, usageVisibleCount)) return;
+  const hide = uHide(), show = uSorted().filter(u => !hide.includes(u.name));
+  usageVisibleCount = show.length;
+  const pct = u => Math.max(u.week??0,u.five??0);
   let keep = show, rest = [];
   if (show.length > fit) {
     // 先留還有額度的（照拖好的順序），用完的先收起來
@@ -4569,7 +4576,7 @@ function fitUsage() {
   }).join('') + (rest.length ? `<span class="u umore${warn ? ' hi' : ''}" title="${esc(rest.map(u => `${u.name} ${pct(u)}%`).join('、'))}"><span class="uring" style="${warn ? urc(100) : '--p:0'}"><em>+${rest.length}</em></span><small>其他</small></span>` : '');
 }
 // 側欄拉寬拉窄、視窗變大變小：重新算放得下幾個
-let UFIT_RAF = 0; try { new ResizeObserver(() => { cancelAnimationFrame(UFIT_RAF); UFIT_RAF = requestAnimationFrame(() => { const el = $('#usage'); if (el && el.clientWidth && Math.abs(el.clientWidth - UFIT_W) > 1 && USAGE.length) fitUsage(); }); }).observe($('#usage')); } catch {}
+let UFIT_RAF = 0; try { new ResizeObserver(() => { cancelAnimationFrame(UFIT_RAF); UFIT_RAF = requestAnimationFrame(() => { const el = $('#usage'); if (el && el.clientWidth && el.clientWidth !== UFIT_W && USAGE.length) fitUsage(true); }); }).observe($('#usage')); } catch {}
 function paintUsage() {
   const hide = uHide(), show = uSorted().filter(u => !hide.includes(u.name));
   $('#usage').hidden = !show.length;
@@ -6184,14 +6191,45 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
   const clamp = w => Math.min(max(), Math.max(MIN, Math.round(w)));
   // LW＝使用者要的寬度（存起來的），畫面上實際寬度另外夾在範圍內，視窗縮小再放大會回到原本的
   let LW = 360; try { LW = +localStorage.getItem('blw') || 360; } catch { }
-  const show = () => { const w = clamp(LW); app.style.setProperty('--lw', w + 'px'); document.querySelectorAll('#lwTgs .tg').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.lw - w) < 30)); };
+  let drawn = 0;
+  const draw = w => {
+    if (drawn === w) return;
+    drawn = w;
+    app.style.setProperty('--lw', w + 'px');
+    sp.style.setProperty('--lw', w + 'px');
+  };
+  const show = () => {
+    const w = clamp(LW);
+    draw(w);
+    document.querySelectorAll('#lwTgs .tg').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.lw - w) < 30));
+  };
   const apply = (w, save) => { LW = clamp(w); show(); if (save) try { localStorage.setItem('blw', LW); } catch { } };
   show();
   addEventListener('resize', show);
   let PID = null;
   sp.addEventListener('pointerdown', e => { if (PID !== null || (e.pointerType === 'mouse' && e.button !== 0)) return; e.preventDefault(); PID = e.pointerId; try { sp.setPointerCapture(PID); } catch { } sp.classList.add('drag'); document.body.classList.add('resizing'); });
-  sp.addEventListener('pointermove', e => { if (e.pointerId === PID) apply(e.clientX); });
-  const end = e => { if (PID === null || (e && e.pointerId !== PID)) return; PID = null; sp.classList.remove('drag'); document.body.classList.remove('resizing'); apply(LW, true); };
+  let frame = 0, pendingX = null;
+  const flush = () => {
+    frame = 0;
+    if (pendingX === null) return;
+    LW = clamp(pendingX);
+    pendingX = null;
+    draw(LW);
+  };
+  sp.addEventListener('pointermove', e => {
+    if (e.pointerId !== PID) return;
+    pendingX = e.clientX;
+    if (!frame) frame = requestAnimationFrame(flush);
+  });
+  const end = e => {
+    if (PID === null || e.pointerId !== PID) return;
+    PID = null;
+    if (frame) cancelAnimationFrame(frame);
+    flush();
+    apply(LW, true);
+    sp.classList.remove('drag');
+    document.body.classList.remove('resizing');
+  };
   sp.addEventListener('pointerup', end); sp.addEventListener('pointercancel', end); sp.addEventListener('lostpointercapture', end);
   sp.addEventListener('dblclick', () => { apply(360, true); toast('側欄回到預設寬度'); });
   sp.addEventListener('keydown', e => { if (e.key === 'ArrowLeft') apply(LW - 20, true); if (e.key === 'ArrowRight') apply(LW + 20, true); });

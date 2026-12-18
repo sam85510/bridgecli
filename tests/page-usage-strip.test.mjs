@@ -11,7 +11,6 @@ after(async () => { await B?.close(); assert.equal(await prodCaps(), 200, '跑�
 
 const NAMES = ['Work', 'Personal', 'Side', 'Codex', 'Gemini', 'Codex B', 'Gemini B'];
 const PCT = [62, 100, 30, 45, 12, 95, 100];
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 const info = page => page.eval(`(() => { const u = document.getElementById('usage'), items = [...u.querySelectorAll('.u')]; return { names: items.map(i => i.querySelector('small').textContent), more: u.querySelector('.umore em')?.textContent || '', hot: !!u.querySelector('.umore.hi'), rows: new Set(items.map(i => Math.round(i.getBoundingClientRect().top))).size, over: u.scrollWidth > u.clientWidth + 1, cut: items.filter(i => { const s = i.querySelector('small'); return s.scrollWidth > i.clientWidth + 1; }).length }; })()`);
 
 for (const [label, w, mobile, lw, expect] of [
@@ -25,7 +24,8 @@ for (const [label, w, mobile, lw, expect] of [
   const page = await B.newPage({ width: w, height: 900, mobile });
   try {
     await page.goto(api.url); await page.eval(`localStorage.removeItem('buorder'); localStorage.removeItem('buhide'); ${lw ? `localStorage.setItem('blw','${lw}')` : ''}`); await page.goto(api.url);
-    await page.waitFor(`document.querySelectorAll('#usage .uring').length >= 5`, { what: '用量圓環出現' }); await sleep(300);
+    await page.waitFor(`document.querySelectorAll('#usage .uring').length >= 5`, { what: '用量圓環出現' }); if (lw) await page.waitFor(`document.querySelector('#list').offsetWidth === ${lw} && !document.querySelector('#app').getAnimations().some(a=>a.playState==='running')`, {what:'側欄已套用儲存的寬度'});
+    await page.eval('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
     const r = await info(page);
     assert.deepEqual(r.names, expect.names);
     assert.equal(r.more, expect.more);

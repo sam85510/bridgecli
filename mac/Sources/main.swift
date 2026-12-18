@@ -5,6 +5,7 @@ import AppKit
 final class App: NSObject, NSApplicationDelegate {
     // App ＝ 主視窗（同一個網頁）＋背景小幫手＋系統通知＋動態島（瀏海膠囊）＋選單列等你數。
     let overlays = Overlays()
+    let monitor = MonitorMenu()
     lazy var main = MainWindow()
     let host = ServerHost()
     lazy var settings = SettingsWindow(host: host)
@@ -162,6 +163,11 @@ final class App: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
         menu.addItem(withTitle: "結束 BridgeCLI", action: #selector(quit), keyEquivalent: "q")
         for item in menu.items where !item.isSeparatorItem { item.target = self }
+        #if !BRIDGE_DEBUG
+        monitor.attach(menu)
+        overlays.monitor = monitor
+        monitor.start()
+        #endif
         status.menu = menu
     }
     // 選單列圖示旁的等你數（沒有瀏海的螢幕預設不掛膠囊，就靠這個）。0 只留圖示。

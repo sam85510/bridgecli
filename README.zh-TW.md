@@ -14,7 +14,7 @@
 
 ## 快速開始
 
-網頁版 v0.9.9 Beta。先在 Mac 或 Linux 電腦準備 Git、Node.js 18 以上和 tmux。安裝並登入至少一套命令列工具，Claude Code、Codex 或 Gemini（Antigravity CLI）都可以。
+網頁版 v0.10.0 Beta。先在 Mac 或 Linux 電腦準備 Git、Node.js 18 以上和 tmux。安裝並登入至少一套命令列工具，Claude Code、Codex 或 Gemini（Antigravity CLI）都可以。
 
 ```sh
 git clone https://github.com/sam85510/bridgecli.git bridgecli
@@ -38,6 +38,11 @@ node server.mjs
 - **接收通知**　[開啟推播](docs/guide.zh-TW.md#推播通知)，工作完成或等你核准時收到提醒。
 
 [完整功能](docs/guide.zh-TW.md#功能) · [各平台測試狀態](docs/guide.zh-TW.md#版本) · [MIT 授權](LICENSE)
+
+## 這次更新
+
+- **網頁版 v0.10.0**　拖拉側欄時減少重繪。額度不足而延後測試的版本提醒可按「知道了」收起，背景仍會補測。
+- **[Mac App v0.5.0](docs/guide.zh-TW.md#mac)**　點選單列圖示就能看各帳號的剩餘額度和官方服務狀態。
 
 ## 常見問題
 
