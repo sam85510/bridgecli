@@ -3,6 +3,7 @@ window.BRIDGE_EN = {
 "側欄拖曳減少重繪": "Fewer redraws while resizing the sidebar",
 "補測提醒可關閉": "Dismiss notices for tests waiting on quota",
 "空白": "Space", "上一欄": "Previous field", "確定": "Confirm",
+"往上翻對話時，可一鍵回到最新訊息": "Jump to the latest message while reading earlier replies",
 "加帳號時試開對話、檢查 Chrome": "Test chat and Chrome access during account setup",
 "解綁後保留本機登入和對話": "Keep local sign-ins and chats when unlinking",
 "額度圈過了重置時間自動恢復": "Usage rings reset automatically",

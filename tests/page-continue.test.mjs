@@ -118,6 +118,10 @@ for (const [tag, width, height, mobile] of [['手機', 390, 844, true], ['電腦
         assert.equal(await page.eval(visible('#msgs .chainseg .seghead')), true, '往上捲看得到原本那段');
         await shot(page, `${name}-4-往上看原本那段`);
         assert.equal(await page.eval(noPageScroll), true, '整頁不往下拉，只有對話區自己捲');
+        await page.waitFor("!document.getElementById('latestMsg').hidden");
+        await page.tap('#latestMsg');
+        await page.waitFor("document.getElementById('latestMsg').hidden");
+        assert.ok(await page.eval("(()=>{const b=document.getElementById('msgs');return b.scrollHeight-b.scrollTop-b.clientHeight<2})()"));
         // 清單只留一列、標題沿用
         await page.waitFor(`${rowsShown}.length === 3`, { what: '清單三列' });
         const shown = await page.eval(rowsShown);

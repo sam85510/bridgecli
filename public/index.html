@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="側欄拖曳減少重繪；補測提醒可關閉">
+<meta name="bridge-note" content="往上翻對話時，可一鍵回到最新訊息">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <!-- 語言：畫面原文是繁體中文；英文時載入 i18n/en.js（對照表）＋ i18n/translate.js（換字）。瀏覽器沒有中文就預設英文，設定裡可以換 -->
 <script>try{const l=localStorage.getItem('blang')||((navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'']).some(x=>/^zh/i.test(x))?'zh':'en');if(l==='en'){document.documentElement.lang='en';for(const f of['en','translate'])document.write('<scr'+'ipt src="/i18n/'+f+'.js"></scr'+'ipt>')}}catch{}</script>
@@ -263,7 +263,10 @@ button{font:inherit;color:inherit;cursor:pointer}
 #tty{flex:1;min-height:0;background:var(--term-bg);padding:6px 4px 0;overflow:hidden;animation:viewIn .18s ease}
 #tty .xterm{height:100%}
 #tty{position:relative;touch-action:none}
-#ttyDown{position:absolute;right:12px;bottom:12px;z-index:5;border:0;border-radius:20px;padding:8px 14px;min-height:40px;background:var(--primary);color:var(--primary-fg);font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:up .2s ease}
+.latestDock{position:relative;flex:none;height:0;z-index:4}
+#msgs[hidden]+.latestDock{display:none}
+#latestMsg,#ttyDown{position:absolute;right:12px;bottom:12px;z-index:5;border:0;border-radius:20px;padding:8px 14px;min-height:40px;background:var(--primary);color:var(--primary-fg);font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:up .2s ease}
+#latestMsg{min-height:44px;touch-action:manipulation;cursor:pointer}
 body.ttyon #composer,body.ttyon #wait,body.ttyon #chips,body.ttyon #sugRow{display:none!important}
 .keyrow{display:flex;gap:4px;margin:0 max(8px,calc((100% - 960px) / 2));padding:6px 0 calc(6px + env(safe-area-inset-bottom));overflow-x:auto;scrollbar-width:none;animation:up .2s ease}
 .keyrow::-webkit-scrollbar{display:none}
@@ -1641,6 +1644,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
     </header>
     <div id="pinPanel" hidden><div><div class="pinhead"><span id="pinHead">釘選</span><button type="button" id="pinClose">收起</button></div><div id="pinList"></div></div></div>
     <div id="msgs" class="scroll"></div>
+    <div class="latestDock"><button type="button" id="latestMsg" aria-controls="msgs" hidden>↓ 回到最新</button></div>
     <pre id="screen" class="scroll" hidden></pre>
     <div id="tty" hidden><button id="ttyDown" type="button" hidden>↓ 回到最新</button></div>
     <div class="keyrow" id="keyrow" hidden><button data-t="esc">Esc</button><button data-t="up" aria-label="上">↑</button><button data-t="down" aria-label="下">↓</button><button data-t="enter" class="ent">⏎</button><button data-t="tab">Tab</button><button data-t="btab">⇧Tab</button><button data-t="left" aria-label="左">←</button><button data-t="right" aria-label="右">→</button><button data-t="ctrlc">^C</button><button data-t="kb" aria-label="鍵盤">⌨︎</button></div>
@@ -2805,9 +2809,24 @@ function talkHtml(items, readonly = false) {
       : m.r === 'note' ? `<div class="fold note"><span>${esc(m.t)}</span></div>`
       : `<div class="fold"><span>它做了 ${m.n} 件事：${esc(m.d)}</span></div>`).join('');
 }
-function rememberPosition() {
-  const c = recentChats.get(CUR?.key), box = $('#msgs');
-  if (c && VIEW === 'clean' && lastSig) c.top = box.scrollHeight - box.scrollTop - box.clientHeight < 80 ? null : box.scrollTop;
+// 按鈕放在訊息區外，更新對話時不會被重畫，也不佔輸入框高度。
+{
+  const box = $('#msgs'), latest = $('#latestMsg');
+  let frame = 0;
+  function syncLatest() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      latest.hidden = !box.clientHeight || box.scrollHeight - box.clientHeight - box.scrollTop <= 48;
+    });
+  }
+  box.addEventListener('scroll', syncLatest, {passive:true});
+  box.addEventListener('load', syncLatest, true);
+  box.addEventListener('toggle', syncLatest, true);
+  new MutationObserver(syncLatest).observe(box, {childList:true});
+  new ResizeObserver(syncLatest).observe(box);
+  latest.addEventListener('mousedown', e => e.preventDefault());
+  latest.onclick = () => { box.scrollTop = box.scrollHeight; syncLatest(); };
 }
 function saveTalk(key, items) {
   recentChats.delete(key);
@@ -2822,7 +2841,7 @@ function quickTalk(x, visit, carry) {
     box.innerHTML = chainHtml(key) + html + '<div class="fold quick"><span>更新中…</span></div>';
     box.scrollTop = top ?? box.scrollHeight;
   };
-  if (cached && Date.now() - cached.at < 600000 && cached.items.length) return draw(cached.items, cached.top, true);
+  if (cached && Date.now() - cached.at < 600000 && cached.items.length) return draw(cached.items, null, true);
   if (carry) draw([]);
   else if (x.last && x.status !== 'sleep' && !/請用繁體中文。這個對話是從/.test(x.last)) {
     const me = x.last.startsWith('你：');
@@ -2864,7 +2883,6 @@ function openChat(key, opt = {}) {
   const x = LIST.find(i => i.key === key) || FOLDED.find(i => i.key === key); if (!x) return;
   OPEN_HASH = ''; RESTORE_ROOM = '';
   const visit = ++chatVisit;
-  rememberPosition();
   if (CUR && CUR.key !== key) { try { micStop(true); } catch {} sayStop(); draftSave(); }
   if (SWJOB?.done && SWJOB.from !== key) SWJOB = null;
   slashOff();
@@ -2895,7 +2913,7 @@ function pollChat(visit) {
   clearInterval(msgTimer); msgTimer = setInterval(poll, 2500); poll();
 }
 function waitReset() { $('#wait').hidden = true; WAITFOR = ''; WAITASK = { key: '', sig: '' }; paintWaitOpts([]); $('#waitQ').textContent = '它在等你回答。'; }
-function closeChat() { keepRoom(null); RESTORE_ROOM = ''; sayStop(); rememberPosition(); ++chatVisit; mdlClose(true); lnkClose(true); swAskClose(); pinClose(true); msgPopOff(); draftSave(); slashOff(); if ($('#cmdSheet').classList.contains('show')) cmdSheet(false); waitReset(); if (!app.classList.contains('swiping')) app.classList.remove('swdone'); app.classList.remove('chatting'); ttyClose(); CUR = null; clearInterval(msgTimer); renderList(); }
+function closeChat() { keepRoom(null); RESTORE_ROOM = ''; sayStop(); ++chatVisit; mdlClose(true); lnkClose(true); swAskClose(); pinClose(true); msgPopOff(); draftSave(); slashOff(); if ($('#cmdSheet').classList.contains('show')) cmdSheet(false); waitReset(); if (!app.classList.contains('swiping')) app.classList.remove('swdone'); app.classList.remove('chatting'); ttyClose(); CUR = null; clearInterval(msgTimer); renderList(); }
 $('#back').onclick = () => history.state && history.state.chat ? history.back() : closeChat();
 { // 手機：對話頁任何地方往右滑＝回清單。跟著手指走，滑過三分之一或滑得快就回去，不然彈回來
   const chat = $('#chat'), phone = matchMedia('(max-width:899px)');
