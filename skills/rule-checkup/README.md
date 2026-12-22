@@ -53,13 +53,16 @@ What it reads stays on your computer, but like anything Claude reads in a sessio
 
 ### Undo
 
+More than one account? First change the first line below to the settings folder of the account you want to restore, for example `D="$HOME/.claude-work"`. Left as is, it uses `CLAUDE_CONFIG_DIR`, or `~/.claude` if that is not set.
+
 ```sh
-python3 ~/.claude/skills/rule-checkup/scripts/apply.py list ~/.claude/CLAUDE.md
-python3 ~/.claude/skills/rule-checkup/scripts/apply.py restore ~/.claude/CLAUDE.md --yes
-python3 ~/.claude/skills/rule-checkup/scripts/apply.py restore ~/.claude/CLAUDE.md --at 20260101-093000 --yes
+D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+python3 "$D/skills/rule-checkup/scripts/apply.py" list "$D/CLAUDE.md"
+python3 "$D/skills/rule-checkup/scripts/apply.py" restore "$D/CLAUDE.md"
+python3 "$D/skills/rule-checkup/scripts/apply.py" restore "$D/CLAUDE.md" --at 20260101-093000
 ```
 
-`restore` puts back the newest backup (or the one you name). It backs up the current file first, so a restore can be undone too: running `restore` twice without `--at` makes the second one undo the first. Without `--yes` it only shows what it would do. A plugin that was turned off can be turned back on with `/plugin`; a skill moved out of `skills/` can be moved back.
+`restore` puts back the newest backup (or the one you name). It backs up the current file first, so a restore can be undone too: running `restore` twice without `--at` makes the second one undo the first. Without `--yes` it only shows what it would do: check that the file is the right one, then add `--yes`. A plugin that was turned off can be turned back on with `/plugin`; a skill moved out of `skills/` can be moved back.
 
 ### Tests
 
@@ -118,13 +121,16 @@ python3 ~/.claude/skills/rule-checkup/scripts/measure.py --project "$PWD"
 
 ### 怎麼還原
 
+有好幾個帳號的，先把下面第一行改成要還原的那個帳號的設定資料夾，例如 `D="$HOME/.claude-work"`。不改的話會用 `CLAUDE_CONFIG_DIR`，沒設就是 `~/.claude`。
+
 ```sh
-python3 ~/.claude/skills/rule-checkup/scripts/apply.py list ~/.claude/CLAUDE.md
-python3 ~/.claude/skills/rule-checkup/scripts/apply.py restore ~/.claude/CLAUDE.md --yes
-python3 ~/.claude/skills/rule-checkup/scripts/apply.py restore ~/.claude/CLAUDE.md --at 20260101-093000 --yes
+D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+python3 "$D/skills/rule-checkup/scripts/apply.py" list "$D/CLAUDE.md"
+python3 "$D/skills/rule-checkup/scripts/apply.py" restore "$D/CLAUDE.md"
+python3 "$D/skills/rule-checkup/scripts/apply.py" restore "$D/CLAUDE.md" --at 20260101-093000
 ```
 
-`restore` 會換回最新（或你指定時間）的備份；換之前先備份現在的檔，所以還原也能再還原：不指定時間連打兩次 `restore`，第二次會退回第一次的還原。不加 `--yes` 只顯示會做什麼。關掉的外掛用 `/plugin` 再打開；搬出 `skills/` 的技能搬回去就好。
+`restore` 會換回最新（或你指定時間）的備份；換之前先備份現在的檔，所以還原也能再還原：不指定時間連打兩次 `restore`，第二次會退回第一次的還原。不加 `--yes` 只顯示會做什麼，檔案對了再加 `--yes`。關掉的外掛用 `/plugin` 再打開；搬出 `skills/` 的技能搬回去就好。
 
 ### 測試
 
