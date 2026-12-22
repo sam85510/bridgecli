@@ -47,7 +47,7 @@ python3 ~/.claude/skills/rule-checkup/scripts/measure.py --project "$PWD"
 
 ### Will it change my files?
 
-**No, not unless you say yes to a specific item.** The measurement only reads. When you approve a change, Claude first backs up every file it will touch, next to the file, as `FILE.bak-YYYYMMDD-HHMMSS`. When text is moved out of a file, a line-by-line check flags original lines that are missing from both the new version and the archive. It catches lost lines, not changed meaning, so read the diff before you approve (`apply.py diff <file> <draft>`; Claude shows it to you before swapping in). If lines would be lost and there is no archive file, the swap is refused. Lines another session added in the meantime are kept.
+**No, not unless you say yes to a specific item.** The measurement only reads. When you approve a change, Claude first backs up every file it will touch, next to the file, as `FILE.bak-YYYYMMDD-HHMMSS`. When text is moved out of a file, a line-by-line check flags original lines that are missing from both the new version and the archive, and lists lines that are only similar so they can be read one by one. It catches lost lines, not changed meaning, and it skips very short lines (under 4 characters), so read the diff before you approve (`apply.py diff <file> <draft>`; Claude shows it to you before swapping in). If lines would be lost and there is no archive file, the swap is refused. Lines that are only similar do not stop the swap, so check each pair. New lines another session added while the draft was being written go to the end of the file; a line whose text is already in the file or the draft is skipped. If another session removed a line that the new version still has, the swap stops and shows you that line (very short lines are not checked here either). If someone else edited the file in the meantime, read the diff once more before you approve.
 
 What it reads stays on your computer, but like anything Claude reads in a session, the report goes to the model you are using.
 
@@ -112,7 +112,7 @@ python3 ~/.claude/skills/rule-checkup/scripts/measure.py --project "$PWD"
 
 ### 會不會改我的檔？
 
-**不會，除非你對某一項說好。** 量測只讀。你答應改某一項時，Claude 會先把要動的每個檔備份在原檔旁邊：`檔名.bak-年月日-時分秒`。把段落搬出檔案時，逐行比對會列出新版和封存檔都找不到的原文；它抓得到漏掉的行，抓不到意思被改，換上前請看過差異（`apply.py diff <檔> <瘦身稿>`；Claude 換上前會先給你看）。有原文會不見又沒給封存檔，就不換上。這段時間別的對話新加的行也會保留。
+**不會，除非你對某一項說好。** 量測只讀。你答應改某一項時，Claude 會先把要動的每個檔備份在原檔旁邊：`檔名.bak-年月日-時分秒`。把段落搬出檔案時，逐行比對會列出新版和封存檔都找不到的原文，只是相似的也會一對一對列出來給人看。它抓得到漏掉的行，抓不到意思被改，很短的行（不到 4 個字）也不檢查，所以換上前請看過差異（`apply.py diff <檔> <瘦身稿>`；Claude 換上前會先給你看）。有原文會不見又沒給封存檔，就不換上。只是相似的不會擋，每一對都要看過。做瘦身稿的時候，別的對話新加的行會接在檔案最後；檔案或瘦身稿裡已經有一樣的字，就不會再加一次。別的對話刪掉、新版卻還留著的行，會停下來列給你看（很短的行一樣不檢查）。這段時間有別人改過這個檔，換上前請再看一次差異。
 
 讀到的東西留在你的電腦；但跟對話裡 Claude 讀的任何東西一樣，報告會送到你正在用的模型。
 

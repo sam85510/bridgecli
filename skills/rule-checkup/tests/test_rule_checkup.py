@@ -187,6 +187,44 @@ class MeasureTests(Base):
         self.assertEqual(os.path.relpath(r["rule_files"][0]["path"], self.tmp), "altcfg/CLAUDE.md")
         self.assertIsNone(r["usage_scan"])
 
+    def test_rules_for_matching_files_are_not_in_the_start_total(self):
+        cfg = os.path.join(self.tmp, "pathscfg")
+        w(os.path.join(cfg, "CLAUDE.md"), "- Loaded every time.\n")
+        w(os.path.join(cfg, "rules", "always.md"), "- Also loaded every time.\n")
+        w(os.path.join(cfg, "rules", "web.md"), "---\npaths: src/**\n---\n- Only for web files.\n")
+        env = self.env(CLAUDE_CONFIG_DIR=cfg)
+        r = self.measure(env=env)
+        flags = {os.path.basename(f["path"]): f.get("on_demand") for f in r["rule_files"] if f["path"].startswith(cfg)}
+        self.assertEqual(flags, {"CLAUDE.md": False, "always.md": False, "web.md": True})
+        out = self.run_py(MEASURE, "--project", self.proj, "--lang", "en", env=env).stdout
+        start = sum(f["chars"] for f in r["rule_files"] if not f["on_demand"])
+        self.assertRegex(out, rf"(?m)^ +{start} chars .*Total$")
+        self.assertIn("Not in the total", out)
+
+    def test_usage_counts_go_to_the_right_owner(self):
+        cfg = os.path.join(self.tmp, "ownercfg")
+        w(os.path.join(cfg, "skills", "note", "SKILL.md"), "---\nname: note\ndescription: notes\n---\n")
+        dirs = {n: os.path.join(cfg, "plugins", "cache", "m", n, "1.0") for n in ("tool", "tool_box")}
+        for d in dirs.values():
+            w(os.path.join(d, ".mcp.json"), "{}")
+        w(os.path.join(cfg, "plugins", "installed_plugins.json"),
+          json.dumps({"version": 2, "plugins": {n + "@m": [{"scope": "user", "installPath": d}] for n, d in dirs.items()}}))
+        w(os.path.join(cfg, "settings.json"), json.dumps({"enabledPlugins": {"tool@m": True, "tool_box@m": True}}))
+        now = iso(time.time() - 3600)
+        calls = [{"name": "Skill", "input": {"args": "a, \"b\"", "skill": "note"}}, {"name": "mcp__plugin_tool_box_srv__go", "input": {}}]
+        w(os.path.join(cfg, "projects", "p", "s.jsonl"),
+          "".join(json.dumps({"timestamp": now, "message": {"content": [{"type": "tool_use", **c}]}}) + "\n" for c in calls))
+        uses = {i["name"]: i["uses"] for i in self.measure(env=self.env(CLAUDE_CONFIG_DIR=cfg))["inventory"]}
+        self.assertEqual(uses["note"], 1)  # "args" comes before "skill" in the record
+        self.assertEqual(uses["tool_box"], 1)
+        self.assertEqual(uses["tool"], 0)  # tool_box's record does not count for tool
+
+    def test_odd_settings_and_empty_history(self):
+        cfg = os.path.join(self.tmp, "oddcfg")
+        w(os.path.join(cfg, "settings.json"), json.dumps({"enabledPlugins": ["a"]}))
+        os.makedirs(os.path.join(cfg, "projects"))
+        self.assertIsNone(self.measure(env=self.env(CLAUDE_CONFIG_DIR=cfg))["usage_scan"])  # unknown, not "0 times"
+
     def test_text_output_languages(self):
         for lang, word in (("en", "Rule checkup report"), ("zh", "規則健檢報告"), ("both", "Rule checkup report (read-only) / 規則健檢報告")):
             out = self.run_py(MEASURE, "--project", self.proj, "--memory", "--lang", lang).stdout
@@ -241,11 +279,132 @@ class ApplyTests(Base):
         with open(self.target) as f:
             self.assertEqual(f.read(), self.orig)
 
-    def test_check_misses_changed_meaning(self):
-        # documents the limit: a similar line with the opposite meaning still counts as kept
+    def test_check_lists_similar_lines_as_pairs(self):
+        # the limit: a reworded line with the opposite meaning is not "lost", so it is shown for a person to read
         w(self.draft, "# Notes\n\n## Open\n- Do not call the printer shop about the order.\n- Waiting for the design reply.\n")
         r = self.run_py(APPLY, "check", self.target, self.draft, "--moved", self.moved)
         self.assertIn("found nowhere 0", r.stdout)
+        self.assertIn("< - Call the printer shop about the order.", r.stdout)
+        self.assertIn("> - Do not call the printer shop about the order.", r.stdout)
+        self.assertNotIn("OK:", r.stdout)
+
+    def files(self, original, draft):
+        """A fresh target and draft with their own work folder. Returns (target, draft, snapshot)."""
+        d = tempfile.mkdtemp(dir=self.tmp)
+        target, wd = os.path.join(d, "rules.md"), os.path.join(d, "work")
+        w(target, original)
+        self.run_py(APPLY, "prepare", target, wd)
+        w(os.path.join(wd, "draft.md"), draft)
+        return target, os.path.join(wd, "draft.md"), os.path.join(wd, ".snapshot")
+
+    def text(self, path):
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+
+    def test_look_alike_rule_does_not_cover_for_a_lost_one(self):
+        a, b = "- Client A: send the invoice on the 5th.\n", "- Client B: send the invoice on the 9th.\n"
+        target, draft, _ = self.files(a + b, a)
+        r = self.run_py(APPLY, "check", target, draft, check=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("? " + b.strip(), r.stdout)
+        r = self.run_py(APPLY, "apply", target, draft, "--yes", check=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertEqual(self.text(target), a + b)
+
+    def test_rule_inside_its_opposite_is_not_kept(self):
+        target, draft, _ = self.files("push without asking\n", "never push without asking\n")
+        r = self.run_py(APPLY, "check", target, draft)
+        self.assertIn("< push without asking", r.stdout)
+        self.assertNotIn("OK:", r.stdout)
+
+    def test_second_round_does_not_bring_old_lines_back(self):
+        first, second = "- Reply in short sentences, answer first.\n", "- Short replies, answer first.\n"
+        target, draft, snap = self.files("- Always reply in short sentences, with the answer first.\n", first)
+        self.run_py(APPLY, "apply", target, draft, "--snapshot", snap, "--yes")
+        w(draft, second)
+        self.run_py(APPLY, "apply", target, draft, "--snapshot", snap, "--yes")
+        self.assertEqual(self.text(target), second)
+
+    def test_apply_again_after_restore_does_not_duplicate(self):
+        original, slim = "- Always reply in short sentences, with the answer first.\n", "- Reply in short sentences, answer first.\n"
+        target, draft, snap = self.files(original, slim)
+        self.run_py(APPLY, "apply", target, draft, "--snapshot", snap, "--yes")
+        self.run_py(APPLY, "restore", target, "--yes")
+        self.assertEqual(self.text(target), original)
+        self.run_py(APPLY, "apply", target, draft, "--snapshot", snap, "--yes")
+        self.assertEqual(self.text(target), slim)
+
+    def test_rule_removed_by_someone_else_is_not_brought_back(self):
+        keep, dropped = "- Keep the weekly report on Friday.\n", "- Use the old printer in room two.\n"
+        target, draft, snap = self.files(keep + dropped, keep + dropped)
+        w(target, keep)  # another session removes the second rule after the snapshot
+        r = self.run_py(APPLY, "apply", target, draft, "--snapshot", snap, "--yes", check=False)
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("! " + dropped.strip(), r.stdout)
+        self.assertEqual(self.text(target), keep)
+
+    def test_restore_is_all_or_nothing(self):
+        a, b = os.path.join(self.d, "a.md"), os.path.join(self.d, "b.md")
+        w(a, "one")
+        w(b, "two")
+        self.run_py(APPLY, "backup", a, "--yes")
+        w(a, "changed")
+        r = self.run_py(APPLY, "restore", a, b, "--yes", check=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertEqual(self.text(a), "changed")
+
+    def test_each_round_gets_its_own_backup_time(self):
+        a = os.path.join(self.d, "a.md")
+        for text in ("one", "two", "three"):  # three rounds within the same second
+            w(a, text)
+            self.run_py(APPLY, "backup", a, "--yes")
+        times = [n.split(".bak-")[1] for n in self.baks(a)]
+        self.assertEqual([len(t) for t in times], [15, 15, 15])  # YYYYMMDD-HHMMSS, no "-2" suffix
+        self.run_py(APPLY, "restore", a, "--at", times[1], "--yes")
+        self.assertEqual(self.text(a), "two")
+
+    def test_work_folder_with_a_draft_is_not_reused(self):
+        other = os.path.join(self.d, "other.md")
+        w(other, "# Other\n")
+        r = self.run_py(APPLY, "prepare", other, self.wd, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.text(os.path.join(self.wd, "original.md")), self.orig)
+
+    def test_archive_must_be_a_different_file(self):
+        r = self.run_py(APPLY, "apply", self.target, self.draft, "--moved", self.moved, "--archive", self.target, "--yes", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.text(self.target), self.orig)
+
+    def test_moved_rule_is_archived_even_if_the_archive_has_its_opposite(self):
+        moved_rule, keep = "publish without asking\n", "- Keep the weekly report on Friday.\n"
+        target, draft, snap = self.files(keep + moved_rule, keep)
+        moved, archive = os.path.join(os.path.dirname(draft), "moved.md"), os.path.join(os.path.dirname(target), "archive.md")
+        w(moved, moved_rule)
+        w(archive, "never publish without asking\n")
+        args = ("apply", target, draft, "--moved", moved, "--archive", archive, "--snapshot", snap, "--yes")
+        self.run_py(APPLY, *args)
+        self.assertEqual(self.text(archive).split("\n").count(moved_rule.strip()), 1)
+        w(draft, "- Weekly report: Friday.\n")
+        self.run_py(APPLY, *args)  # second round with the same moved text: not stored twice
+        self.assertEqual(self.text(archive).split("\n").count(moved_rule.strip()), 1)
+
+    def test_archive_must_not_be_a_file_the_script_writes_itself(self):
+        target, draft, snap = self.files("- Keep the weekly report on Friday.\n- Use the printer in room two.\n", "- Keep the weekly report on Friday.\n")
+        r = self.run_py(APPLY, "apply", target, draft, "--archive", snap + ".before", "--snapshot", snap, "--yes", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("room two", self.text(target))
+        archive = os.path.join(os.path.dirname(target), "archive.md")
+        os.link(draft, archive)  # another name for the draft itself
+        r = self.run_py(APPLY, "apply", target, draft, "--archive", archive, "--snapshot", snap, "--yes", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("room two", self.text(target))
+
+    def test_warns_about_text_an_installer_rewrites(self):
+        block = "<!-- 角色機規則開始 v1 -->\n- Say who you are before you start.\n- Write one line in the log.\n<!-- 角色機規則結束 -->\n"
+        target, draft, _ = self.files(block, block.replace("- Write one line in the log.\n", ""))
+        self.assertIn("WARNING", self.run_py(APPLY, "check", target, draft, check=False).stdout)
+        w(draft, block)
+        self.assertNotIn("WARNING", self.run_py(APPLY, "check", target, draft).stdout)
 
     def test_check_ok_and_missing(self):
         r = self.run_py(APPLY, "check", self.target, self.draft, "--moved", self.moved)

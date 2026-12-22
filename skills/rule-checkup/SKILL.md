@@ -40,6 +40,9 @@ Report sections / 報告五段:
 5. **Files over the threshold and memory**: propose a slimmed version (keep open items, decisions, paths, numbers; move finished history to an archive file). **超過門檻的檔、記憶檔**：提瘦身版（留還沒做完的、決定、路徑、數字；做完的過程搬到封存檔）。
 6. **Other**: auto-compact settings, hooks that inject a lot of text at start. Report only; do not change. **其他**：自動壓縮設定、開工時塞很多字的鉤子。只列，不改。
 
+**Text between installer markers is not yours to slim.** Some tools rewrite their own part of `CLAUDE.md` on every update, for example `<!-- 角色機規則開始 … -->` to `<!-- 角色機規則結束 -->` (role-machine-starter). Changes there come back at the next update. Leave that part as it is; if it is too long, tell the user which optional features they can turn off.
+**安裝程式管的段落不要瘦。** 有些工具每次更新都會整段重寫自己在 `CLAUDE.md` 裡的那段，例如「角色機規則開始」到「角色機規則結束」（角色機入門包），瘦了下次更新又會變回來。那段維持原樣；覺得太長，就跟使用者講哪些選裝可以關。
+
 Estimate honestly. Report what can really be saved, not the size of the file. If most of it is needed every day, say so.
 估算要老實：報真的省得下來的量，不是檔案大小；大部分天天要用就照實講。
 
@@ -65,7 +68,7 @@ Give one numbered list. For each item: what changes, about how much it saves (ch
       ```sh
       python3 "<skill>/scripts/apply.py" check <file> <workdir>/draft.md --moved <workdir>/moved.md --snapshot <workdir>/.snapshot
       ```
-      It lists original lines found in neither the draft nor the moved text. It catches lost lines, **not changed meaning** (very short lines are skipped; a similar line counts as kept), so it is no guarantee. Fix anything it lists, and spot-check that open items survived. 它會列出瘦身稿和搬走稿都找不到的原文；抓得到漏行，**抓不到意思被改**（很短的行略過、相似就算有），不是保證。列出來的先補好，再抽查還沒做完的事有沒有留著。
+      It lists original lines found in neither the draft nor the moved text. Original lines that only have a *similar* line in the draft are listed as pairs (`<` original, `>` draft): **read every pair**, a similar line may be a different rule. It catches lost lines, **not changed meaning** (very short lines are skipped), so it is no guarantee. Fix anything it lists, and spot-check that open items survived. 它會列出瘦身稿和搬走稿都找不到的原文；只是相似的會一對一對列出來（`<` 原文、`>` 瘦身稿），**每一對都要看過**，長得像不代表是同一條規則。抓得到漏行，**抓不到意思被改**（很短的行略過），不是保證。列出來的先補好，再抽查還沒做完的事有沒有留著。
    4. **Show the user the diff before swapping in**, and swap in only after they approve this version: **換上前先給使用者看差異**，他看過說好才換上：
       ```sh
       python3 "<skill>/scripts/apply.py" diff <file> <workdir>/draft.md
@@ -75,7 +78,8 @@ Give one numbered list. For each item: what changes, about how much it saves (ch
       ```sh
       python3 "<skill>/scripts/apply.py" apply <file> <workdir>/draft.md --moved <workdir>/moved.md --archive <archive-file> --snapshot <workdir>/.snapshot --yes
       ```
-      It refuses if text would be lost without an archive. Lines added to the file after the snapshot (another session, the user) are kept at the end. The moved text is appended to the archive file. 有原文會不見而且沒給封存檔就不換。快照後別處新加的行會接在最後；搬走的原文接到封存檔。
+      It refuses if text would be lost without an archive. Lines added to the file after the snapshot (another session, the user) are kept at the end; a line whose text is already in the snapshot or the draft is skipped, so read the diff again if the file changed in the meantime. The moved text is appended to the archive file. 有原文會不見而且沒給封存檔就不換。快照後別處新加的行會接在最後，快照或瘦身稿裡已經有一樣的字就不再加，所以這段時間檔案有變就再看一次差異；搬走的原文接到封存檔。
+      Another round after that: the draft and the snapshot were updated to the new file, so edit the same `draft.md` (read it again first), check, show the diff and apply again. 換上後還要再改一輪：瘦身稿和快照已經更新成換上後的內容，重新讀一次同一份 `draft.md` 再改，一樣先比對、給使用者看差異、再換上。
 3. **Moving a section into its own file or skill**: copy it word for word, add a heading saying where it came from, leave a one-line pointer. Afterwards grep for key phrases to make sure nothing important was cut along with it. **把段落搬成獨立檔或技能**：原文照抄，加一行標題寫從哪搬來，原處留一行指路；改完 grep 關鍵字，確認沒被一起刪掉。
 4. **Plugins / settings**: back up, then change only the approved entries. **外掛、設定**：先備份，只改答應的那幾項。
 5. Run `measure.py` again and show a before/after table (number, item, before, after). Say clearly what was not done and why. Tell the user how to undo. 再量一次，給前後對照表（編號、項目、之前、之後）；沒做到的寫清楚；附還原方法。
@@ -95,7 +99,7 @@ Restore backs up the current file first, so it can be undone too. Without `--yes
 
 - Deleting a working phrase together with the text around it (for example dropping the scope words of a rule while shortening it). Grep for it afterwards. 縮短時把規則的適用範圍一起刪掉；改完要 grep。
 - Estimating too high. Report actual savings after measuring again. 估太高；以重新量的數字為準。
-- Trusting the line check as proof that nothing changed. It only finds lost lines; read the diff. 以為逐行比對過就代表沒改到意思；它只抓漏行，要看 diff。
+- Trusting the line check as proof that nothing changed. It only finds lost lines; read the diff. 以為逐行比對過就代表沒改到意思；它只抓漏行，相似的那幾對和 diff 都要看。
 - Treating similarity candidates as facts. They are hints; read the context. 把候選當結論；要讀上下文。
 - Editing without a backup, or editing items the user did not approve. 沒備份就改、改了沒答應的項目。
 - Sending several large files to helper agents at the same time and burning through usage. Do 2–3 at a time. 一次派太多大檔給子助手，額度燒很快；一次 2–3 份。

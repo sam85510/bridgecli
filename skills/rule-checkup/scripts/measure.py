@@ -41,6 +41,9 @@ MSG = {
     "none_found": ("(none found)", "（沒找到）"),
     "nothing": ("none", "沒有"),
     "total": ("Total", "合計"),
+    "on_demand": ("only for matching files", "碰到符合的檔才載入"),
+    "total_on_demand": ("Not in the total: rules that load only for matching files (they set `paths:`)",
+                        "沒算進合計：碰到符合的檔才載入的規則（有寫 `paths:`）"),
     "chars": ("chars", "字"),
     "tok": ("~tokens", "估 token"),
     "lines": ("lines", "行"),
@@ -59,8 +62,8 @@ MSG = {
     "desc": ("description chars (loaded every session)", "說明字數（每次開工都載入）"),
     "scanned": ("Scanned {n} conversation files from the last {d} days ({mb} MB)",
                 "看了最近 {d} 天 {n} 份對話紀錄（{mb} MB）"),
-    "no_history": ("No conversation history found, so usage counts are unknown.",
-                   "找不到對話紀錄，用量不明。"),
+    "no_history": ("No conversation history found for this period, so usage counts are unknown.",
+                   "這段時間找不到對話紀錄，用量不明。"),
     "mem_off": ("Skipped. Add --memory to include memory files.",
                 "沒看。加 --memory 才會看記憶檔。"),
     "mem_200": ("MEMORY.md has {n} lines; usually only the first 200 are loaded",
@@ -168,19 +171,26 @@ def find_imports(text, base):
 
 
 def rule_files(cfg, project):
-    """Return [(path, label)] in load order, with @imports up to depth 3."""
-    found, seen = [], set()
+    """Return [(path, label, on_demand)] in load order, with @imports up to depth 3.
+    on_demand: a rule with `paths:` loads only when Claude works with matching files; what it imports does too."""
+    found, seen = [], {}
 
-    def add(path, label, depth=0):
+    def add(path, label, depth=0, on_demand=False):
         real = os.path.realpath(path)
-        if real in seen or not os.path.isfile(path):
+        if not os.path.isfile(path):
             return
-        seen.add(real)
-        found.append((path, label))
+        text = read(path) or ""
+        on_demand = on_demand or (label in ("user rules", "project rules") and "paths" in frontmatter(text))
+        if real in seen:
+            if on_demand or not found[seen[real]][2]:
+                return
+            found[seen[real]] = (path, label, False)  # also loaded at start from somewhere else: counts as start
+        else:
+            seen[real] = len(found)
+            found.append((path, label, on_demand))
         if depth < 3:
-            text = read(path) or ""
             for imp in find_imports(text, os.path.dirname(path)):
-                add(imp, T("imports") + " " + short(path), depth + 1)
+                add(imp, T("imports") + " " + short(path), depth + 1, on_demand)
 
     add(os.path.join(cfg, "CLAUDE.md"), "user")
     for p in sorted(glob.glob(os.path.join(cfg, "rules", "**", "*.md"), recursive=True)):
@@ -329,7 +339,8 @@ def inventory(cfg, project):
                 data = json.load(f)
         except (OSError, ValueError):
             continue
-        for k, v in (data.get("enabledPlugins") or {}).items():
+        plugins = data.get("enabledPlugins") if isinstance(data, dict) else None
+        for k, v in (plugins if isinstance(plugins, dict) else {}).items():
             enabled[k] = bool(v)  # later files override earlier ones
     installed = {}
     try:
@@ -360,7 +371,10 @@ def inventory(cfg, project):
     return items
 
 
-RX_SKILL = re.compile(rb'"name"\s*:\s*"Skill"\s*,\s*"input"\s*:\s*\{\s*"skill"\s*:\s*"([^"]+)"')
+# other keys (for example "args") may come before "skill": step over them
+RX_SKILL = re.compile(rb'"name"\s*:\s*"Skill"\s*,\s*"input"\s*:\s*\{\s*'
+                      rb'(?:"(?!skill")(?:[^"\\]|\\.)*"\s*:\s*(?:"(?:[^"\\]|\\.)*"|[^"{}\[\],]+)\s*,\s*)*'
+                      rb'"skill"\s*:\s*"([^"]+)"')
 RX_CMD = re.compile(rb"<command-name>/?([^<\s]+)\s*</command-name>")
 RX_AGENT = re.compile(rb'"subagent_type"\s*:\s*"([^"]+)"')
 RX_MCP = re.compile(rb'"name"\s*:\s*"mcp__plugin_([^"]+)"')
@@ -407,10 +421,24 @@ def count_usage(cfg, days):
                             k = m.group(1).decode("utf-8", "replace")
                             bucket[k] = bucket.get(k, 0) + 1
     return {"skills": skills, "commands": cmds, "agents": agents, "mcp": mcps,
-            "files": nfiles, "bytes": nbytes}
+            "files": nfiles, "bytes": nbytes} if nfiles else None  # nothing to read: unknown, not "used 0 times"
 
 
-def uses_of(item, u):
+def all_plugins(cfg):
+    """Names of every installed plugin, also the ones that are off: their records must not count for others."""
+    try:
+        with open(os.path.join(cfg, "plugins", "installed_plugins.json"), encoding="utf-8") as f:
+            return {k.split("@")[0] for k in json.load(f).get("plugins", {})}
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set()
+
+
+def mcp_owner(tool, plugins):
+    """Which plugin a tool belongs to: `tool_box_srv__go` is from `tool_box`, not from `tool` (longest name wins)."""
+    return max((p for p in plugins if tool.startswith(p + "_")), key=len, default=None)
+
+
+def uses_of(item, u, plugins=()):
     n, kind = item["name"], item["kind"]
     if kind == "skill":
         return u["skills"].get(n, 0) + u["commands"].get(n, 0)
@@ -423,7 +451,7 @@ def uses_of(item, u):
         total = 0
         for b in ("skills", "commands", "agents"):
             total += sum(v for k, v in u[b].items() if k.startswith(pre))
-        total += sum(v for k, v in u["mcp"].items() if k.startswith(n + "_"))
+        total += sum(v for k, v in u["mcp"].items() if mcp_owner(k, set(plugins) | {n}) == n)
         return total
     return 0
 
@@ -494,10 +522,10 @@ def main(argv=None):
     # 1
     files = []
     all_units = []
-    for path, label in rule_files(cfg, project):
+    for path, label, on_demand in rule_files(cfg, project):
         text = read(path) or ""
         secs = [{"heading": h, "chars": len(s), "tokens": est_tokens(s)} for h, s in sections(text)]
-        files.append({"path": path, "label": label, "chars": len(text), "tokens": est_tokens(text),
+        files.append({"path": path, "label": label, "on_demand": on_demand, "chars": len(text), "tokens": est_tokens(text),
                       "lines": text.count("\n") + 1 if text else 0, "sections": secs})
         all_units += units(path, text)
     report["rule_files"] = files
@@ -523,8 +551,9 @@ def main(argv=None):
     # 4
     inv = inventory(cfg, project)
     usage = count_usage(cfg, a.days)
+    plugins = all_plugins(cfg) | {i["name"] for i in inv if i["kind"] == "plugin"}
     for it in inv:
-        it["uses"] = uses_of(it, usage) if usage and it.get("countable", True) else None
+        it["uses"] = uses_of(it, usage, plugins) if usage and it.get("countable", True) else None
     report["usage_scan"] = None if usage is None else {"files": usage["files"], "bytes": usage["bytes"]}
     report["inventory"] = inv
 
@@ -549,13 +578,16 @@ def print_report(r, a):
     print("## " + T("s1"))
     if not r["rule_files"]:
         print("  " + T("none_found"))
-    tc = sum(f["chars"] for f in r["rule_files"])
-    tt = sum(f["tokens"] for f in r["rule_files"])
+    start = [f for f in r["rule_files"] if not f["on_demand"]]
+    later = [f for f in r["rule_files"] if f["on_demand"]]
+    tc, tt = sum(f["chars"] for f in start), sum(f["tokens"] for f in start)
     for f in r["rule_files"]:
-        print(f"  {f['chars']:>7} {ch}  {f['tokens']:>6} {tk}  {short(f['path'])}  [{f['label']}]")
+        print(f"  {f['chars']:>7} {ch}  {f['tokens']:>6} {tk}  {short(f['path'])}  [{f['label']}{', ' + T('on_demand') if f['on_demand'] else ''}]")
         for s in f["sections"]:
             print(f"      {s['chars']:>6}  {s['tokens']:>6}  {s['heading']}")
     print(f"  {tc:>7} {ch}  {tt:>6} {tk}  {T('total')}")
+    if later:
+        print(f"  {sum(f['chars'] for f in later):>7} {ch}  {sum(f['tokens'] for f in later):>6} {tk}  {T('total_on_demand')}")
     print()
 
     print("## " + T("s2"))
