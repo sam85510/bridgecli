@@ -14,7 +14,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.10.0 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
+| 1 | Web (server + phone page) | **v0.11.0 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
 | 2 | Mac App | **v0.5.0 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
@@ -49,6 +49,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Pinned messages and links** — pin a message in a chat; links that appeared in a chat are collected under the link button, and you can pin web pages for all chats or for one chat.
 - **Main account from any provider** — Settings → Account → Main account picks one account (Claude, Codex or Gemini) that new chats and schedules start on by default; it comes first in the account lists, and in the usage bar when its quota can be shown (config `mainAccountId`).
 - **Settings in four groups** — Display, Shortcuts, Account and Other. On a computer the groups are listed on the left; on a phone they are tabs at the top.
+- **Share to edit** (off by default) — give someone a link to one page. They point at a part, type what to change, and AI on your computer edits it. [Set it up](#share-to-edit)
 - **Report a problem** — Settings → Other → Report a problem: type one sentence and optionally attach a screenshot (pick from the photo library, or paste on a computer). The phone sends it to the computer running BridgeCLI, where it is saved together with a short summary of the server's state at that moment. BridgeCLI does not forward reports to the developer or any outside service.
 - **Computer status** (macOS only) — a small CPU pill next to the title. Hover over it (or tap it on a phone) for CPU, GPU, RAM, swap, free disk space, load and battery. When something is nearly full, a **Resolve** button opens a details window: memory pressure (the same level as Activity Monitor), disk, server response time, memory used by each session, and a chart of up to the last 24 hours (recorded while the server is running). You can hide the pill in Settings.
 - **CLI version check** — once a day BridgeCLI checks whether Claude Code, Codex or Gemini has a newer version and shows how to update (it never updates by itself). When the installed version changes, it sends one short test message with one account of that CLI, which uses a little of that account's quota, and warns you if no reply comes back. Turn it off with `"versions": { "check": false }` in the config file.
@@ -239,6 +240,32 @@ alias codex='bridgecli-run codex'
 
 Set `BRIDGECLI_NO_TMUX=1` to skip it once. If `tmux` is missing, the command just runs directly.
 
+### Share to edit
+
+Let other people change one of your pages by typing what they want. Off by default.
+
+**You need** Claude Code signed in on this computer, and Tailscale connected ([Phone access](#phone-access)). The other person must be on your Tailscale network, or you must have shared this computer with them in Tailscale.
+
+1. Turn on Settings → Other → **Share to edit**.
+2. Open a page from **Pages** and press the link button at the top. The link is copied.
+3. Send the link. The other person opens it, presses **Edit**, describes the change and presses **Send**. To point at a part, they press **Select** first, then click it.
+
+To stop sharing one page, open it, press **Edit**, then **Turn off link**. Turning off the setting cancels every link you gave out. Turning it back on does not revive them.
+
+**What it can and cannot do**
+
+- Edits use **your** AI quota. A guest can send 20 edits an hour, and all guests together 60. These limits do not apply to you. With several Claude accounts, edits use `claude.defaultAccountId` from the config file, or the first available one if that cannot be used. The Main account setting does not apply.
+- Only pages whose HTML file is on this computer, and that do not use Claude storage, can be shared. Other pages open on claude.ai and have no link icon.
+- AI works on a temporary copy of that page, with only the Read and Edit tools. The file is replaced only after the edit succeeds and only if nobody changed it meanwhile.
+- The previous version is saved in `page-edits` inside the data folder before each edit. The latest edit can be undone unless the file has changed since. Guests can undo each other's edits, but not yours.
+- Guests can see the page's last 8 edits, including your own requests and name, even from before you shared it.
+- Guests can also open the images, styles and media the page uses. Once a guest has edited the page, files added later are visible only to you. To show them to everyone, publish a new page and share that.
+- The change is made to the file on your computer. The same page on claude.ai does not change, and publishing it again from the original chat can overwrite the edits.
+
+**Give links only to people you trust.** Anyone with the link and access to this computer over Tailscale can read and change that page, including adding scripts that run when someone opens it. The page runs in a sandbox, away from BridgeCLI, but it can still show misleading content. Check a page before you publish it elsewhere. Devices with a Tailscale tag have no user identity, so the link does not work on them.
+
+To choose the model, set `"pageShare": { "model": "<model name>" }` in the config file. Without it, the account's own default is used.
+
 ### Usage bar
 
 The bar at the top shows Claude plan usage (5‑hour and weekly %) and Codex limits. With `usage.sources` left empty it finds them by itself:
@@ -418,6 +445,7 @@ If the project or your workspaces are inside **Downloads**, **Documents** or **D
 
 - The server only listens on `127.0.0.1`. Reach it from your phone only through a private network such as Tailscale.
 - Always set a password (`auth.passwordFile` or the `BRIDGE_PASSWORD` variable). Keep the password file private (`chmod 600`). The login cookie is `Secure`, so password login needs HTTPS.
+- Share to edit (off by default) lets people without your password change the pages you give out links to. They get no other access to BridgeCLI. Do not add them to `auth.tailscaleAllowedLogins` or `auth.tailscaleLoginsFile`: those logins get full access. [Details](#share-to-edit)
 - Never expose it to the public internet: whoever can open the page can run commands on your computer through the CLIs.
 
 ## License

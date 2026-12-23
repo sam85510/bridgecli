@@ -1898,6 +1898,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="vrow" id="roleMenu" hidden><button data-open="roleSheet">角色機（選裝）</button></div>
   <div class="sub macgear" id="macGearNote" hidden>通知、隱藏列、手機 QR code、讓 Claude 用 Chrome 不再每次問：到 App 的齒輪改（或 Dock 圖示按右鍵 →「設定…」）。</div>
   <label class="inrow"><span>自動檢查更新<small>到 GitHub 看 BridgeCLI 和角色機有沒有新版</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="optUpd"></span></label>
+  <label class="inrow" id="shareRow" hidden><span>共編連結<small id="shareNote">拿到連結的人能叫 AI 改那一頁，用你的額度</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="optShare"></span></label>
   </section>
   </div>
 </div>
@@ -2085,6 +2086,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <header class="vhead">
     <button class="bk" id="artifactViewBack" type="button" aria-label="回頁面清單"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-back"/></svg></button>
     <h2 id="artifactViewTitle"></h2>
+    <button class="bk" id="artifactShare" type="button" aria-label="共編連結" title="複製共編連結，拿到的人能叫 AI 改這一頁" hidden><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-link"/></svg></button>
     <button class="bk" id="artifactViewReload" type="button" aria-label="重新整理" title="重新整理"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-reload"/></svg></button>
     <a class="done" id="artifactViewOut" target="_blank" rel="noopener noreferrer">到 Claude 開</a>
   </header>
@@ -2246,6 +2248,16 @@ async function updLoad(post) {
   try { const j = await api('/api/updates', post); UPDS = Array.isArray(j.list) ? j.list : []; $('#optUpd').checked = !!j.on; renderPending(LASTPEND || []); } catch { }
 }
 async function updSeen(id) { await updLoad({ op: 'seen', id }); toast('好，這一版不再提醒'); }
+// 共編連結的開關（存在電腦上，每台裝置看到的一樣）。預設關
+let PAGESHARE = false;
+async function shareLoad(on) {
+  const post = typeof on === 'boolean' ? { on } : undefined;
+  try { const j = await api('/api/page-share', post); PAGESHARE = !!j.on; $('#shareRow').hidden = !j.can; if (post && j.on && !j.claude) toast('已打開，但這台還沒裝好 Claude Code，AI 改不了', 5000); else if (post) toast(j.on ? '已打開。到「頁面」打開一頁，按上方的連結圖示' : '已關掉，之前給出去的連結都作廢了', 4000); }
+  catch (e) { if (post) toast(e.message); }
+  $('#optShare').checked = PAGESHARE;
+}
+shareLoad();
+$('#optShare').onchange = e => shareLoad(e.target.checked);
 $('#optUpd').onchange = e => updLoad({ op: 'toggle', on: e.target.checked }).then(() => toast(e.target.checked ? '會自動檢查更新' : '不檢查更新了'));
 setTimeout(() => updLoad(), 3000); setInterval(() => updLoad(), 30 * 60e3);
 function showLogin(canUsePassword) {
@@ -6488,21 +6500,25 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
     viewerFromChat = fromChat;
     $('#artifactViewTitle').textContent = x.title;
     $('#artifactViewOut').href = x.url;
-    viewSrc = '/api/view/' + encodeURIComponent(x.id) + '/'; viewVer = '';
-    frame.src = viewSrc; viewStamp();
-    clearInterval(viewTimer); viewTimer = setInterval(viewCheck, 10000);
+    // 共編開著：用有「修改」鈕的外框開，外框自己會換新版（外框是 BridgeCLI 的，頁面在它裡面另外用沙盒隔開）
+    viewId = x.id; viewShare = PAGESHARE; $('#artifactShare').hidden = !viewShare;
+    viewSrc = (viewShare ? '/p/' : '/api/view/') + encodeURIComponent(x.id) + '/'; viewVer = '';
+    frame.setAttribute('sandbox', FRAME_BOX + (viewShare ? ' allow-same-origin' : ''));
+    frame.src = viewSrc + (viewShare ? '?embed=1' : '');
+    clearInterval(viewTimer); if (!viewShare) { viewStamp(); viewTimer = setInterval(viewCheck, 10000); }
     viewer.classList.remove('closing');
     viewer.hidden = false;
     if (panel.open) panel.close();
     $('#artifactViewBack').focus({ preventScroll: true });
   }
   // 頁面開著時發了新版：每 10 秒問電腦一次版本，換了就自己重新載入、跳一句；標題列也有重新整理鈕
-  let viewSrc = '', viewVer = '', viewTimer = 0;
+  let viewSrc = '', viewVer = '', viewTimer = 0, viewId = '', viewShare = false;
+  const FRAME_BOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads';
   const viewHead = async () => { try { const r = await fetch(viewSrc, { method: 'HEAD', cache: 'no-store' }); return r.ok ? r.headers.get('x-view-ver') || '' : ''; } catch { return ''; } };
   const viewStamp = async () => { const src = viewSrc, v = await viewHead(); if (src === viewSrc && v) viewVer = v; };
-  const viewReload = () => { frame.src = viewSrc + '?v=' + Date.now(); viewStamp(); };
+  const viewReload = () => { frame.src = viewSrc + (viewShare ? '?embed=1&v=' : '?v=') + Date.now(); if (!viewShare) viewStamp(); };
   async function viewCheck() {
-    if (viewer.hidden || document.hidden || !viewSrc) return;
+    if (viewer.hidden || document.hidden || !viewSrc || viewShare) return;
     const src = viewSrc, v = await viewHead();
     if (src !== viewSrc || !v) return;
     if (viewVer && v !== viewVer) { viewVer = v; frame.src = viewSrc + '?v=' + Date.now(); toast('已換成新版'); }
@@ -6510,6 +6526,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) { re
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) viewCheck(); });
   $('#artifactViewReload').onclick = viewReload;
+  $('#artifactShare').onclick = async e => {
+    const b = e.currentTarget; b.disabled = true;
+    try {
+      const { url } = await api('/p/' + encodeURIComponent(viewId) + '/share', {});
+      toast(await copyText(url) ? '共編連結已複製，只給信任的人。有連結、又能用 Tailscale 連到這台電腦的人都能改，用你的 AI 額度' : '共編連結：' + url, 6000);
+    } catch (err) { toast(err.message, 5000); }
+    finally { b.disabled = false; }
+  };
   function closeViewer() {
     if (viewer.hidden || viewer.classList.contains('closing')) return;
     clearInterval(viewTimer); viewSrc = '';

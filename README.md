@@ -16,7 +16,7 @@ Ask Claude why a date is off by one day. Switch to Codex to fix it and add a tes
 
 ## Quick start
 
-Web v0.10.0 Beta. On macOS or Linux, install Git, Node.js 18 or later and tmux. Install and sign in to at least one CLI in a terminal — Claude Code, Codex or Gemini (Antigravity CLI).
+Web v0.11.0 Beta. On macOS or Linux, install Git, Node.js 18 or later and tmux. Install and sign in to at least one CLI in a terminal — Claude Code, Codex or Gemini (Antigravity CLI).
 
 ```sh
 git clone https://github.com/sam85510/bridgecli.git bridgecli
@@ -37,13 +37,14 @@ node server.mjs
 - **Use the terminal** to respond to prompts, then return to chat.
 - **Manage accounts** with separate sign-ins and usage records.
 - **Check usage** by project and see Claude and Codex limits.
+- **Share a page to edit.** Others type a change and your AI makes it, using your quota. Off by default. [Set it up](docs/guide.md#share-to-edit)
 - **Get notified** when a task finishes or needs approval. [Enable push notifications](docs/guide.md#push-notifications)
 
 [All features](docs/guide.md#features) · [Platform test status](docs/guide.md#versions) · [MIT license](LICENSE)
 
 ## What’s new
 
-- **Web v0.10.0** reduces redraws when you resize the sidebar. Dismiss a version check postponed by a quota limit without canceling the retry.
+- **Web v0.11.0** adds [Share to edit](docs/guide.md#share-to-edit). Send a page link to someone who can reach this computer over Tailscale, and they can ask AI to change that page. Off by default. Edits use your AI quota, so share only with people you trust.
 - **[Mac app v0.5.0](docs/guide.md#mac)** shows remaining account quotas and official service status in the menu bar.
 
 ## FAQ

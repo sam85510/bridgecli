@@ -1,5 +1,16 @@
 // Interface text: Traditional Chinese → English. {0}, {1}… stand for the parts that change.
 window.BRIDGE_EN = {
+"共編連結": "Share to edit",
+"拿到連結的人能叫 AI 改那一頁，用你的額度": "People with the link can ask AI to edit that page. Uses your quota.",
+"複製共編連結，拿到的人能叫 AI 改這一頁": "Copy an edit link. Anyone with it can ask AI to change this page.",
+"已打開。到「頁面」打開一頁，按上方的連結圖示": "On. Open a page from Pages, then tap the link icon at the top.",
+"已打開，但這台還沒裝好 Claude Code，AI 改不了": "On, but Claude Code is not installed on this computer, so AI cannot edit yet.",
+"已關掉，之前給出去的連結都作廢了": "Off. All links you gave out have stopped working.",
+"共編連結已複製，只給信任的人。有連結、又能用 Tailscale 連到這台電腦的人都能改，用你的 AI 額度": "Edit link copied. Share it only with people you trust. Anyone with it who can reach this computer over Tailscale can edit, using your AI quota.",
+"共編連結：{0}": "Edit link: {0}",
+"這台還沒接上 Tailscale，先到「設定 → 其他 → 設定引導」接好": "Tailscale is not connected. Set it up first: Settings → Other → Setup guide.",
+"共編功能已經關掉": "Shared editing is turned off",
+"這頁不能共編": "This page cannot be shared",
 "側欄拖曳減少重繪": "Fewer redraws while resizing the sidebar",
 "補測提醒可關閉": "Dismiss notices for tests waiting on quota",
 "空白": "Space", "上一欄": "Previous field", "確定": "Confirm",

@@ -2,6 +2,7 @@
 import http from 'node:http';
 import { createRouter } from './lib/http/router.mjs';
 import { publicHandler } from './lib/http/public.mjs';
+import { createPageShare } from './lib/page-share.mjs';
 import { registerSystem } from './lib/http/system.mjs';
 import { registerWorkspace } from './lib/http/workspace.mjs';
 import { registerAccounts } from './lib/http/accounts.mjs';
@@ -60,7 +61,7 @@ import {
   ANSWERED, ArtifactInputError, BUSY_RE, CLOSING, CMDS, KEYLOCK, KEYS, QDONE, artifactView, askSig,
   b_key, compactInfo, compactSet, invalidateUsage, modeOf, otherCommand, otherCompact, otherModels,
   otherStatus, otherWindows, pendT, qDone, qPush, queue, readArtifactState, saveQueue,
-  serveArtifactView, startArtifactScan, udCache, udNum, updateArtifactState, usage, usageDetail,
+  pageShareFile, pageShareTitle, serveArtifactView, startArtifactScan, udCache, udNum, updateArtifactState, usage, usageDetail,
   usageResume, usageSend, usageSources
 } from './lib/tasks/usage.mjs';
 import {
@@ -611,12 +612,25 @@ function currentAlerts() {
   return Date.now() - PERF_ALERTS.at < 5 * 60e3 ? PERF_ALERTS.list : [];
 }
 
+// 共編連結：在設定裡打開才有（prefs.json 的 pageShare），預設關；試用模式不提供。用預設的 Claude 帳號改，config 的 pageShare.model 可指定模型
+const pageShare = TRIAL ? null : createPageShare({
+  send, authed, body, DATA, pageFile: pageShareFile, pageTitle: pageShareTitle,
+  isOn: () => prefs().pageShare === true, setOn: on => setPref('pageShare', on),
+  claude: () => { const a = ACCTS[defaultClaude()]; return a?.cmd ? { cmd: a.cmd, env: a.env, model: CFG.pageShare?.model || '' } : null; },
+  origin: async () => (await tailscaleState()).url || '',
+});
+
 // HTTP 入口只串接各功能所需的服務。
 const { on, handleRequest, checkedTarget } = createRouter({
-  PW, TRIAL, TRIAL_NO, authed, push, send, serveArtifactView, trialTarget
+  PW, TRIAL, TRIAL_NO, authed, push, send, serveArtifactView, trialTarget, pageShare: pageShare?.handle
 }, publicHandler({
   APP_NAME, DIR, PW, SW, TOKEN, body, escapeHTML, pipeSafe, push, sameSecret, send, serveAsset, sleep
 }));
+on('*', '/api/page-share', async (req, res) => {
+  if (!pageShare) return send(res, 200, { on: false, can: false });
+  if (req.method === 'POST') { const b = await body(req); if (typeof b?.on !== 'boolean') return send(res, 400, { error: '要寫開或關' }); pageShare.toggle(b.on); }
+  return send(res, 200, { on: pageShare.isOn(), can: true, claude: !!ACCTS[defaultClaude()]?.cmd });
+});
 registerSystem(on, {
   CLIVER, DATA, SYSNOW, body, bugReport, capabilities, directLocal, notifyManager, perfData, send,
   setupMark, setupStatus, setupTailscale
