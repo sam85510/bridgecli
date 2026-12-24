@@ -66,3 +66,9 @@ test('外站的 JSON POST 會被瀏覽器先問（OPTIONS），伺服器不給�
   const g = await I.get('/api/caps', { headers: { origin: 'https://evil.example' } });
   assert.equal(g.headers['access-control-allow-origin'], undefined, '一般回應也不能帶跨站許可');
 });
+
+test('允許名單的帳號：從 Tailscale 網址進來照常，別的網域自己加標頭不算登入', async () => {
+  const ask = host => I.get('/api/caps', { headers: { ...TS, host } }).then(r => r.status);
+  for (const h of ['mac.tail1.ts.net', 'mac.tail1.ts.net:3445', 'localhost:3100']) assert.equal(await ask(h), 200, h);
+  for (const h of ['evil.example', 'evil.ts.net.example', 'localhost.evil.example']) assert.equal(await ask(h), 401, h);
+});
