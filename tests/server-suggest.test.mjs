@@ -8,7 +8,7 @@ import path from 'node:path';
 import { BRIDGE } from './lib/instance.mjs';
 
 const SRC = fs.readFileSync(path.join(BRIDGE, 'lib/core/terminal.mjs'), 'utf8');
-const seg = SRC.slice(SRC.indexOf('const SUGGEST_SGR'), SRC.indexOf('const WAIT_RE ='));
+const seg = SRC.slice(SRC.indexOf('const SUGGEST_SGR'), SRC.indexOf('async function skipCodexUpdate'));
 const promptSuggestion = new Function(seg + '\nreturn promptSuggestion;')();
 
 const E = '\x1b[', NB = ' ';

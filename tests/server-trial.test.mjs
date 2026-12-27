@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { inputBlock, waitingNow } from '../lib/chat-input.mjs';
 import { startInstance, BRIDGE, waitFor, FAKE, tmuxBin } from './lib/instance.mjs';
 import { registerSocket, rememberSocket, closeOwned } from './lib/run-guard.mjs';
 
@@ -225,8 +226,8 @@ function scenario() {
     writeJSONAtomic: (file, ids) => events.push([...ids]), saveLive: () => events.push('live'),
     launchFlags: async () => [], newTask: async () => events.push('new'),
     skipCodexUpdate: async () => events.push('esc'), paste: async () => events.push('paste'),
-    launching: () => false, capture: async () => '', WAIT_RE: /wait/, BUSY_RE: /busy/,
-    saveQueue() {}, qDone() {}, qPush: () => events.push('queue'),
+    launching: () => false, capture: async () => '─────\n❯ \n─────', WAIT_RE: /wait/, BUSY_RE: /busy/,
+    saveQueue: () => true, qDone() {}, setTimeout, sendingChat: new Set(), inputBlock, waitingNow, GEM_BUSY: /busy/, pasteChat: async () => { events.push('paste'); return { ok: true }; }, qPush: () => events.push('queue'),
     CFG: { notify: { managerTitle: '主管' } }, pickManagers: async rows => rows,
     listSessions: async () => [{ ...row, [listPane]: external.t }],
     deliver: async () => events.push('deliver'), renameWant: () => ({ [MINE]: '改名' }),
@@ -244,7 +245,7 @@ function scenario() {
     part('const liveable =', 'function checkWaking'),
     part('const NOTIFIED =', 'async function findSession'),
     part('const renameTried =', '// 開在哪個分區'),
-    part('async function flushQueues', '// ---------- 分出去做'),
+    part('async function flushOne', '// ---------- 分出去做'),
     part('async function checkSpawns', 'export {'),
     '({ trialTarget, trialResume, recheckTrial, recordLive, trialMarkOwn, TRIAL_OWN, notifyManager, renameTick, flushQueues, checkSpawns })',
   ].join('\n'), ctx);

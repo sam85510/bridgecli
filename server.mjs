@@ -60,7 +60,7 @@ import {
 import {
   ANSWERED, ArtifactInputError, BUSY_RE, CLOSING, CMDS, KEYLOCK, KEYS, QDONE, artifactView, askSig,
   b_key, compactInfo, compactSet, invalidateUsage, modeOf, otherCommand, otherCompact, otherModels,
-  otherStatus, otherWindows, pendT, qDone, qPush, queue, readArtifactState, saveQueue,
+  otherStatus, otherWindows, outboxBroken, pendT, qDone, qPush, queue, readArtifactState, saveQueue,
   pageShareFile, pageShareTitle, serveArtifactView, startArtifactScan, udCache, udNum, updateArtifactState, usage, usageDetail,
   usageResume, usageSend, usageSources
 } from './lib/tasks/usage.mjs';
@@ -609,7 +609,9 @@ function warmSpeech() {
 }
 
 function currentAlerts() {
-  return Date.now() - PERF_ALERTS.at < 5 * 60e3 ? PERF_ALERTS.list : [];
+  const list = Date.now() - PERF_ALERTS.at < 5 * 60e3 ? PERF_ALERTS.list : [];
+  return outboxBroken && Date.now() - outboxBroken.at < 86400e3
+    ? [...list, { type: 'outbox', level: 'red', message: '排隊紀錄壞了，已另存一份；重開前還沒送出的話，請到對話裡核對後再送' }] : list;
 }
 
 // 共編連結：在設定裡打開才有（prefs.json 的 pageShare），預設關；試用模式不提供。用預設的 Claude 帳號改，config 的 pageShare.model 可指定模型
@@ -683,7 +685,7 @@ registerCommands(on, {
   touchSchedule, trialMay, checkedTarget, usageSend, visiblePane, wakeSession, withCfgLock
 });
 registerMessages(on, {
-  ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, WAIT_RE, b_key, capture, changedFiles,
+  ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, b_key, capture, changedFiles,
   claudeResumeTargets, codexScreenErr, findSession, fromDesktopFor, gQuota, hasTalks, isSwitchPrompt,
   lastSettings, listFile, listedTranscript, modeOf, modelLabel, msgPinsOf, promptSuggestion, queue,
   readerFor, scheduledWait, send, tm, transcriptPath, usableDir, withResumeNotes

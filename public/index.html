@@ -7003,7 +7003,7 @@ let pfRO = null; try { pfRO = new ResizeObserver(() => requestAnimationFrame(() 
 // 主畫面上方的警報：只在頁面（和 Mac App 裡的這一頁）顯示，不推手機；按叉叉 30 分鐘內同樣的警報不再出現
 function pfStrip(al) {
   const el = $('#pfStrip'); if (!el) return;
-  const list = CAPS.perf && Array.isArray(al) && SYSON() ? al : [];
+  const list = (Array.isArray(al) ? al : []).filter(a => a.type === 'outbox' || (CAPS.perf && SYSON())); // 排隊紀錄壞了一定要講，不管有沒有開電腦狀態
   const sig = list.map(a => a.type + ':' + a.level).join('|');
   let dis = {}; try { dis = JSON.parse(localStorage.getItem('bpfdis') || '{}'); } catch { }
   if (!list.length || (dis.sig === sig && Date.now() - dis.at < 30 * 60e3)) { el.hidden = true; return; }

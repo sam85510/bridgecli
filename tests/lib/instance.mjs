@@ -182,9 +182,11 @@ export async function startInstance(opts = {}) {
     },
     track: pid => extraKill.add(pid), extra: extraKill,
     // 模擬重開機：伺服器直接被殺（不走正常關閉）、測試 tmux 整個關掉（裡面的對話全停），再用同一份設定和資料夾開回來
-    async reboot() {
+    // keepTmux＝只有伺服器被殺，終端機裡的對話還在；before＝關掉後、開回來前要做的事
+    async reboot({ keepTmux = false, before } = {}) {
       if (inst.alive()) { child.kill('SIGKILL'); await Promise.race([exited, sleep(3000)]); }
-      if (!opts.noTmux) try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
+      await before?.();
+      if (!opts.noTmux && !keepTmux) try { execFileSync(tmuxBin(), ['-L', host, 'kill-server'], { stdio: 'ignore', timeout: 5000 }); } catch { }
       await sleep(500);
       await boot();
     },

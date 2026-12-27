@@ -62,6 +62,8 @@ window.BRIDGE_EN = {
 "還沒收到 Codex 的收件紀錄": "Codex has not confirmed your first message. Check its screen before sending again.",
 "第一句還沒送出": "Your first message has not been sent",
 "開啟中，等終端機回應": "Starting. Waiting for the terminal to respond",
+"排隊紀錄壞了，已另存一份；重開前還沒送出的話，請到對話裡核對後再送": "The message queue file was damaged. A copy was kept. Check your sessions for anything unsent before the restart, then send it again.",
+"排隊紀錄暫時存不進去，這句沒有送出": "Can’t save to the message queue right now. This message was not sent.",
 "系統不讓 BridgeCLI 讀工作資料夾「{0}」，對話沒有開。請到系統設定允許存取，或換一個資料夾": "The system won’t let BridgeCLI read the workspace folder “{0}”, so no session was started. Allow access in your system settings, or choose another folder.",
 "工作資料夾「{0}」不在了，對話沒有開": "Workspace folder “{0}” no longer exists. No session was started.",
 "工作資料夾「{0}」一直讀不到，對話沒有開。電腦上可能有權限視窗在等人按，或外接碟沒回應": "Workspace folder “{0}” isn’t responding, so no session was started. Your computer may be showing a permission prompt, or an external drive may not be responding.",
