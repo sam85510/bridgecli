@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {submitChat} from '../lib/chat-input.mjs';
+import fs from 'node:fs';
+import {bare,hasDraft,submitChat} from '../lib/chat-input.mjs';
 import {WAIT_RE,waitingNow} from '../lib/chat-input.mjs';
 const menu='Screen Recording: ✘ not granted\n  Open System Settings → Screen Recording\n❯ Try again\n  enter to confirm · esc to cancel';
 const run=async frames=>{
@@ -144,4 +145,78 @@ for (const [name, frame] of [
   const blank = name === 'Claude' ? frame('❯', '') : frame('›', 'Ask Codex to do anything');
   assert.deepEqual(await go(blank, frame('!', 'ls -la')), [true, 1, 1]);
   assert.deepEqual(await go(frame('!', 'rm'), frame('!', 'rm!ls -la')), [false, 0, 0]);
+});
+
+// ---------- 真的 CLI 畫面（tests/real-boxes.json：只留輸入框，狀態列已換掉）----------
+const REAL = JSON.parse(fs.readFileSync(new URL('./real-boxes.json', import.meta.url), 'utf8'));
+const full = x => '\n'.repeat(x.above) + x.screen + '\n'.repeat(Math.max(0, x.rows - x.above - x.screen.split('\n').length)); // 補回框以外的空行，框佔畫面多高要一樣
+const press = async (text, blank, filled) => {
+  let put = 0, enter = 0;
+  const r = await submitChat(text, { read: async () => put && !enter ? filled : blank, waiting: waitingNow, put: () => put++, enter: () => enter++, sleep: async () => { } });
+  return { put, enter, ok: !!r.ok };
+};
+for (const [cli, sizes] of Object.entries(REAL.boxes)) for (const [size, shots] of Object.entries(sizes)) test(`真的 ${cli} ${REAL.versions[cli]} 畫面 ${size}：整句是我們的就按一次 Enter，混了別的字就不按，空框不算有草稿`, async () => {
+  const blank = full(shots.empty);
+  assert.equal(hasDraft(blank), false, '灰色提示不是草稿');
+  for (const [name, shot] of Object.entries(shots)) {
+    if (name === 'empty') continue;
+    const text = REAL.texts[name], screen = full(shot);
+    assert.equal(hasDraft(screen), true, name + '：框裡有字');
+    if (Array.isArray(text)) { // 先有草稿、再貼一句
+      assert.deepEqual(await press(text[1].trim(), blank, screen), { put: 1, enter: 0, ok: false }, name);
+      continue;
+    }
+    assert.deepEqual(await press(text.trim(), blank, screen), { put: 1, enter: 1, ok: true }, name);
+    assert.deepEqual(await press(text.trim(), screen, screen), { put: 0, enter: 0, ok: false }, name + '：框裡本來就有字，不貼');
+    if (!/\[Pasted (text|Content)/.test(shot.screen)) assert.equal((await press(text.trim() + '還有', blank, screen)).enter, 0, name + '：少了最後兩個字');
+    // 框還沒高到要捲動，就一定看得到整句：前面多了、少了都不按
+    const high = shot.screen.split('\n').slice(1).findIndex(l => /^─/.test(bare(l)));
+    if (!/\[Pasted (text|Content)/.test(shot.screen) && high < shot.rows / 2) assert.equal((await press('還有' + text.trim(), blank, screen)).enter, 0, name + '：少了最前面兩個字');
+  }
+});
+
+// ---------- 外審找到的反例 ----------
+const claude = body => `${edge}\n❯\xa0${body}\n${edge}\n  ⏵⏵ bypass permissions on`, GREY = '\x1b[38;5;240m', PLAIN = '\x1b[39m';
+const oldCodex = body => `› 上一句\n\n• 好了\n\n› ${body}\n${edge}\n  GPT-6.3 high · Context 90% left\n  ? for shortcuts`; // 0.177：只有下面一條線
+test('框裡只有「|」、第一行空白第二行有草稿、沒框線的第二行有草稿：都不貼', async () => {
+  for (const s of [claude('|'), claude('\n  草稿'), '好了\n\n› \n  草稿\n\n  ? for shortcuts', oldCodex('\n  草稿')]) assert.deepEqual(await press('乙', s, s), { put: 0, enter: 0, ok: false }, s);
+});
+test('貼完看到「|乙」、別的草稿在第二行：不按 Enter', async () => {
+  assert.equal((await press('乙', claude(''), claude('|乙'))).enter, 0);
+  assert.equal((await press('乙', '› Ask Codex to do anything\n\n  ? for shortcuts', '› 乙\n  草稿\n\n  ? for shortcuts')).enter, 0);
+});
+test('長句只畫出一段：不按 Enter', async () => {
+  const say = '甲'.repeat(250), part = '甲'.repeat(80) + '\n  ' + '甲'.repeat(78) + '\n  ' + '甲'.repeat(42);
+  for (const face of [claude, oldCodex]) assert.equal((await press(say, face(GREY + 'Ask' + PLAIN).replace('Ask', face === claude ? 'Try "x"' : 'Ask Codex to do anything'), face(part))).enter, 0);
+});
+test('引用「> 」換行、折疊記號自己折行、整句就是 Try "example"：照按一次', async () => {
+  const blank = claude(GREY + 'Try "fix lint errors"' + PLAIN);
+  for (const [text, body] of [['一\n> 二', '一\n  > 二'], ['Try "example"', 'Try "example"'], [Array(11).fill('長').join('\n'), '[Pasted text #2\n  +10 lines]']])
+    for (const [face, none] of [[claude, blank], [oldCodex, oldCodex('Ask Codex to do anything')]]) assert.deepEqual(await press(text, none, face(body)), { put: 1, enter: 1, ok: true }, text);
+});
+test('建議句用 256 色、紅綠藍灰、游標蓋住第一個字：都不算草稿；有顏色的指令名稱算人打的', () => {
+  for (const g of ['\x1b[38;5;245m', '\x1b[38;5;240m', '\x1b[38;2;128;128;128m', '\x1b[90m', '\x1b[2m']) {
+    assert.equal(hasDraft(claude(g + '接著跑測試\x1b[0m')), false, JSON.stringify(g));
+    assert.equal(hasDraft(claude('\x1b[7m接\x1b[27m' + g + '著跑測試\x1b[0m')), false, JSON.stringify(g));
+  }
+  assert.equal(hasDraft(claude('\x1b[38;5;63m/help\x1b[39m')), true);
+  assert.equal(hasDraft(claude('草稿\x1b[38;5;240m 建議\x1b[39m')), true);
+});
+test('折疊記號的行數、字數跟我們的不一樣，或有兩個：是別人貼的，不按', async () => {
+  const blank = claude(''), text = Array(50).fill('字').join('\n');
+  for (const body of ['[Pasted text #1 +3 lines]', '[Pasted Content 9000 chars]', '[Pasted text #1 +3 lines][Pasted text #2 +49 lines]']) assert.equal((await press(text, blank, claude(body))).enter, 0, body);
+  assert.equal((await press(text, blank, claude('[Pasted text #1 +49 lines]'))).enter, 1);
+});
+test('自己寫的分隔線、多行裡有選單樣子的字：不會被當成框線或選單', async () => {
+  const text = '上面\n────────────\n1. Yes\n下面 (y/n)', body = text.replaceAll('\n', '\n  ');
+  assert.deepEqual(await press(text, claude(''), claude(body)), { put: 1, enter: 1, ok: true });
+});
+test('貼完讀不到畫面，恢復後多行的整句還在：照按一次', async () => {
+  let n = 0, enter = 0; const text = '第一行\n第二行';
+  const r = await submitChat(text, { read: async () => { n++; if (n === 2) throw Error('busy'); return n > 2 && !enter ? claude('第一行\n  第二行') : claude(''); }, waiting: waitingNow, put() { }, enter: () => enter++, sleep: async () => { } });
+  assert.deepEqual([!!r.ok, enter], [true, 1]);
+});
+test('沒有框線的舊版面：我們自己的字有空行、或某一行剛好像狀態列，照按一次', async () => {
+  for (const text of ['第一段\n\n第二段', '比較這兩個\nGPT-6 和別家\n哪個好', '看\n? for shortcuts 是什麼意思']) for (const foot of ['\n\n  ? for shortcuts', '\n' + edge + '\n  GPT-6.3 high · Context 90% left', '\n\n  沒看過的狀態列'])
+    assert.deepEqual(await press(text, '› Ask Codex to do anything' + foot, '› ' + text.replaceAll('\n', '\n  ') + foot), { put: 1, enter: 1, ok: true }, text + foot);
 });

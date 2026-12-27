@@ -38,7 +38,7 @@ import {
   RENAME_WANT, TTYOFF, claudeResumeTargets, claudeSessionFiles, closeTask, codexCtx,
   connectSessions, cuLockTick, dedupeClaude, deliver, editSecs, findRollout, findSession,
   firstLine, hasTalks, invalidateList, killManaged, lastLine, lastTalkOf, listBorn, listCwd, listFile, listPane, listPid,
-  listRefresh, listSessions, listShared, listedTranscript, movedKey, newInflight, newTask, notifyManager,
+  listRefresh, listSessions, listShared, listedTranscript, movedKey, newInflight, newTask, notifyManager, oldNewId,
   oldSessions, originalKey, pendWhat, pending, readerFor, renameTick, secOrder, sendToDesktop,
   stamp, trialMay, unlinking
 } from './lib/core/sessions.mjs';
@@ -682,7 +682,7 @@ registerNotifications(on, {
 registerCommands(on, {
   ACCOUNTS, ANSWERED, CFG, CMDS, KEYLOCK, KEYS, LIVE, SOCKET, TOO_OLD, TRIAL, TRIAL_NO, WAKING, askSig,
   available, body, capture, compactInfo, compactSet, deliver, doneRows, findSession, otherCommand, otherCompact,
-  kickQueue, movedKey, otherModels, otherStatus, otherWindows, paste, pendT, pending, qPush, queuedIn, send, setupQuestion, tm, tooOld, unlinking,
+  kickQueue, movedKey, oldNewId, otherModels, otherStatus, otherWindows, paste, pendT, pending, qDone, qPush, queuedIn, saveQueue, send, setupQuestion, tm, tooOld, unlinking,
   touchSchedule, trialMay, checkedTarget, usageSend, visiblePane, wakeSession, withCfgLock
 });
 registerMessages(on, {

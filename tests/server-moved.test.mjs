@@ -93,11 +93,28 @@ test('程序號被別的視窗接手：舊編號對不上就不送', async () =>
   await waitFor(() => count('後來才開的視窗') === 1, { timeout: 25000, what: '第一句送出' });
   const key = (await waitFor(async () => (await list()).find(x => isNew(x.startKey, pid)), { timeout: 15000, what: '正式編號' })).startKey;
   // 同一個程序號、但不是同一次啟動；以及上一版主機留下、分不出是哪一次啟動的舊編號
-  for (const old of [key.replace(/\d+$/, n => String(n - 3600)), 'X:new-' + pid]) {
+  for (const [old, code, why] of [[key.replace(/\d+$/, n => String(n - 3600)), 400, /不能從這裡打字/], ['X:new-' + pid, 409, /核對/]]) {
     const body = { key: old, text: '給上一個視窗的話', clientId: id() };
     const x = await I.post('/api/send', body);
-    assert.equal(x.status, 400, old + '：' + x.text); assert.match(x.json.error, /不能從這裡打字/);
+    assert.equal(x.status, code, old + '：' + x.text); assert.match(x.json.error, why);
   }
   await sleep(5500);
   assert.equal(count('給上一個視窗的話'), 0);
+});
+
+test('上一版留下、沒有啟動時間的編號：主機重開也不能證明是同一個視窗，新來的不送；早就排好的，那時候這個程序已經在跑才送', async () => {
+  fs.writeFileSync(codexCtrl, '');
+  const r = await I.post('/api/new', { acct: 'X', text: '升級前開的視窗' });
+  const pid = await waitFor(() => pidOf(r.json.name), { what: '假 Codex 啟動' });
+  await waitFor(() => count('升級前開的視窗') === 1, { timeout: 25000, what: '第一句送出' });
+  const old = 'X:new-' + pid, now = Date.now(), file = path.join(I.dirs.data, 'queue.json');
+  const row = (text, at) => ({ id: id(), text, at });
+  await I.reboot({ keepTmux: true, before: () => fs.writeFileSync(file, JSON.stringify({ q: { [old]: [row('升級前排的', now)] }, done: {} })) });
+  await waitFor(() => count('升級前排的') === 1, { timeout: 25000, what: '證明得了的照送' });
+  const x = await I.post('/api/send', { key: old, text: '升級後用舊編號', clientId: id() });
+  assert.equal(x.status, 409, x.text); assert.match(x.json.error, /核對/);
+  await I.reboot({ keepTmux: true, before: () => fs.writeFileSync(file, JSON.stringify({ q: { [old]: [row('給上一個程序的', now - 3600e3)] }, done: {} })) });
+  await waitFor(async () => (await list()).length, { timeout: 15000, what: '重開' });
+  await sleep(6500);
+  assert.equal(count('給上一個程序的'), 0); assert.equal(count('升級後用舊編號'), 0); assert.equal(count('升級前排的'), 1);
 });

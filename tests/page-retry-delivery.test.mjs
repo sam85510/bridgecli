@@ -271,7 +271,7 @@ test('設定裡看得到「待送的話」存在哪，按清除就從這台拿�
     assert.ok(!(await x.page.eval("JSON.stringify(localStorage)")).includes('機密'), '還沒連上，原文就要先拿掉');
     await x.page.eval("gone = false; cut = ''; reconnect(true); 0");
     await x.page.waitFor('!localRows().length && !inFlight.size', { timeout: 15000 });
-    assert.deepEqual(x.done, []); assert.equal(asked.length, 1, '送過一次的那句要請主機取消');
+    assert.deepEqual(x.done, []); assert.equal(asked.length, 2, '別的分頁可能送過，兩句都請主機取消');
   } finally { await x.close(); }
 });
 test('輸入框裡有別人的字：說清楚在等什麼', async () => {
@@ -292,5 +292,83 @@ test('更新前就留在這台裝置的句子（沒有「送過」記號）：�
     await x.page.eval(`document.querySelector('[data-drop="${id}"]').click()`);
     await x.page.waitFor('!localRows().length && !inFlight.size', { timeout: 8000 });
     assert.deepEqual([asked, x.done], [[id], []]);
+  } finally { await x.close(); }
+});
+
+// ---------- 兩個分頁對同一句：取消說了算，舊主機只能有一個分頁送 ----------
+const NOSAVE = "Storage.prototype.setItem = () => { throw new DOMException('滿了', 'QuotaExceededError'); }";
+test('甲頁記不下「送過」、乙頁取消：甲頁不能再自動送，主機那邊也取消', async () => {
+  const st = defaultState(), did = [], asked = []; st.onSend = b => { did.push(b.text); return { queued: b.clientId }; }; st.onUnqueue = b => { asked.push(b.id); return { ok: true }; };
+  const x = await open(st); let two;
+  try {
+    const id = await x.page.eval(`(() => { const f = window.fetch; window.fetch = (u, o) => window.gone && /send|unqueue/.test(u) ? Promise.reject(new TypeError('x')) : f(u, o); window.gone = true;
+      const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (/"tried":1/.test(v)) throw new DOMException('滿了', 'QuotaExceededError'); return set.call(this, k, v); };
+      say('甲頁送、乙頁取消'); return localRows()[0].id; })()`);
+    await x.page.waitFor('localMem.size === 1 && !inFlight.size'); // 甲頁送出時斷線，「送過」只記在記憶體
+    two = await chrome.newPage({ width: 390, mobile: true });
+    await two.send('Page.addScriptToEvaluateOnNewDocument', { source: "const f0 = window.fetch; window.fetch = (u, o) => window.gone !== false && /send/.test(u) ? Promise.reject(new TypeError('x')) : f0(u, o);" });
+    await two.goto(x.api.url); await two.waitFor('localReady && localRows().length === 1');
+    await two.eval('localCancel(localRows()[0]); reconnect(true); 0');
+    await x.page.eval('gone = false; reconnect(true); 0');
+    await sleep(4000);
+    assert.deepEqual(did, [], '乙頁取消了，甲頁不能再送');
+    assert.ok(asked.includes(id), '甲頁可能送過，要請主機取消');
+    assert.equal(await x.page.eval('localRows().length'), 0); assert.equal(await two.eval('localRows().length'), 0);
+  } finally { await two?.close(); await x.close(); }
+});
+test('取消刪得掉、卻一筆都存不進去：明講只記在這一頁', async () => {
+  const x = await open();
+  try {
+    await x.page.eval("cut = 'before'; say('存不了取消'); 0"); await x.page.waitFor('localRows().length === 1 && !inFlight.size');
+    await x.page.eval("(() => { const f = window.fetch; window.fetch = (u, o) => /unqueue|send|caps/.test(u) ? Promise.reject(new TypeError('x')) : f(u, o); })(); " + NOSAVE + '; localCancel(localRows()[0]); 0');
+    assert.match(await x.page.eval("document.querySelector('#toast').textContent"), /只記在這一頁/);
+  } finally { await x.close(); }
+});
+for (const locks of [true, false]) test(`複製分頁配舊主機（${locks ? '有' : '沒有'}鎖功能）：同一句只送一次`, async () => {
+  const st = oldHost(), x = await open(st), pages = [];
+  try {
+    st.delay['/api/caps'] = 300; st.delay['/api/send'] = 800;
+    const row = JSON.stringify({ key: KEY, id: 'c'.repeat(32), text: '兩頁同一句', at: Date.now(), order: 1, page: 'same', tried: 0, before: [] });
+    for (let i = 0; i < 2; i++) {
+      const p = await chrome.newPage({ width: 390, mobile: true });
+      await p.send('Page.addScriptToEvaluateOnNewDocument', { source: `sessionStorage.setItem('bridge.page', 'same'); ${locks ? '' : "Object.defineProperty(navigator, 'locks', { value: undefined });"}` });
+      await p.goto(x.api.url); await p.waitFor('localReady'); pages.push(p);
+    }
+    assert.equal(await pages[0].eval('!!navigator.locks'), locks);
+    await pages[0].eval(`localStorage.setItem('bridge.pending.v1:${'c'.repeat(32)}', ${JSON.stringify(row)}); 0`);
+    await Promise.all(pages.map(p => p.eval('reconnect(true); 0')));
+    await sleep(4500);
+    assert.deepEqual(st.did, ['兩頁同一句']);
+    assert.equal(await pages[0].eval('localRows().length'), 0, '送到了就收掉');
+  } finally { for (const p of pages) await p.close(); await x.close(); }
+});
+test('舊主機、手機又存滿：沒有辦法跟別的分頁協調，只有打這句的那一頁能送', async () => {
+  const st = oldHost(), x = await open(st); let two;
+  try {
+    two = await chrome.newPage({ width: 390, mobile: true });
+    const setup = "Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }); 0";
+    await two.goto(x.api.url); await two.waitFor('localReady'); await two.eval(setup); await x.page.eval(setup);
+    const cutOff = "window.real = window.fetch; window.fetch = () => Promise.reject(new TypeError('x')); 0"; await two.eval(cutOff); await x.page.eval(cutOff);
+    await two.eval(`PAGE = ${JSON.stringify(await x.page.eval('PAGE'))}; 0`); // 複製出來的分頁
+    await x.page.eval("say('存滿時的舊主機'); 0");
+    await x.page.waitFor('localRows().length === 1 && !inFlight.size');
+    await x.page.eval(NOSAVE); await two.eval(NOSAVE);
+    await two.eval('window.fetch = real; reconnect(true); 0'); await sleep(2500);
+    assert.deepEqual(st.did, [], '不是打這句的那一頁，先停住');
+    await x.page.eval('window.fetch = real; reconnect(true); 0'); await sleep(4000);
+    assert.deepEqual(st.did, ['存滿時的舊主機']);
+  } finally { await two?.close(); await x.close(); }
+});
+
+// ---------- 上一版留下、沒記時間的 ----------
+test('沒有記「送過」和時間的舊紀錄：只去查收據，查不到就請人核對，不自動重做', async () => {
+  const st = defaultState(), did = [], seen = new Set(['d'.repeat(32)]);
+  st.onSend = b => { if (seen.has(b.clientId)) return { queued: b.clientId, duplicate: true }; if (b.since !== undefined && !(Date.now() - b.since < 7 * 86400e3)) return { code: 410, error: '隔太久了，查不到這句有沒有送過' }; did.push(b.text); return { queued: b.clientId }; };
+  const x = await open(st);
+  try {
+    await x.page.eval(`for (const [id, text] of [['${'d'.repeat(32)}', '主機記得的'], ['${'e'.repeat(32)}', '主機忘掉的']]) localSave({ key: ${JSON.stringify(KEY)}, id, text, at: Date.now() - 9 * 3600e3, order: id === '${'d'.repeat(32)}' ? 1 : 2, before: [] }); reconnect(true); 0`);
+    await x.page.waitFor("!inFlight.size && localRows().length === 1 && /不確定有沒有送到/.test(document.querySelector('#msgs').textContent)", { timeout: 8000 });
+    await sleep(2000);
+    assert.deepEqual(did, []); assert.equal(await x.page.eval('localRows()[0].text'), '主機忘掉的');
   } finally { await x.close(); }
 });

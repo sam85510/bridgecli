@@ -14,7 +14,7 @@ let I, key, ctrl, log, file;
 const lines = () => { try { return fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter(x => x.ev === 'line').map(x => x.text); } catch { return []; } };
 const count = t => lines().filter(x => x === t).length;
 const state = s => fs.writeFileSync(ctrl, s);
-const msgs = async () => (await I.get('/api/msgs?key=' + encodeURIComponent(key))).json;
+const msgs = async () => (await I.get('/api/msgs?doubt=1&key=' + encodeURIComponent(key))).json;
 const saved = () => JSON.parse(fs.readFileSync(file, 'utf8'));
 const ready = () => waitFor(async () => (await I.get('/api/list')).json?.list?.some(x => x.key === key && x.canType), { timeout: 15000, what: '對話可以打字' });
 
@@ -50,7 +50,12 @@ test('貼字途中主機被強制關掉：重開後不重貼，標成不確定�
   assert.equal(count('還沒貼的話'), 1);
   const j = await msgs();
   assert.equal(j.qdone.find(x => x.id === a)?.uncertain, true, '要標成不確定：' + JSON.stringify(j.qdone));
-  assert.equal(j.qdone.find(x => x.id === a)?.how, 'sent', '舊網頁看到 sent 才不會把字放回輸入框');
+  assert.equal(j.qdone.find(x => x.id === a)?.how, 'sent');
+  // 舊網頁不認得「不確定」：不能說送出、也不能把字放回輸入框，改在對話裡寫一行
+  const old = (await I.get('/api/msgs?key=' + encodeURIComponent(key))).json;
+  assert.equal(old.qdone.find(x => x.id === a)?.how, 'unqueued');
+  assert.ok(old.items.some(x => x.r === 'note' && /貼到一半的話/.test(x.t) && /不確定有沒有送到/.test(x.t)), JSON.stringify(old.items));
+  assert.ok(!j.items.some(x => x.r === 'note'), '新網頁自己會標，不重複');
 });
 
 test('存檔失敗：回錯誤，不說「已排隊」；恢復後同一句再送只有一次', async () => {
@@ -85,4 +90,16 @@ test('收下之前真的寫進硬碟：先存好檔案內容、再換名、再�
   assert.ok(renamed > 0, JSON.stringify(ops));
   assert.ok(ops.slice(0, renamed).some(x => x.op === 'fsync' && x.p === ops[renamed].from), '換名前要先存好內容：' + JSON.stringify(ops));
   assert.ok(ops.slice(renamed).some(x => x.op === 'fsync' && x.p === I.dirs.data), '換名後要存好資料夾：' + JSON.stringify(ops));
+});
+
+test('資料夾存不進硬碟：照樣收下，主機紀錄留一行，同一種只記一次', async () => {
+  const trace = path.join(I.dirs.tmp, 'fs.jsonl');
+  fs.writeFileSync(trace + '.fail', '');
+  try {
+    for (const text of ['資料夾同步失敗甲', '資料夾同步失敗乙']) assert.ok((await I.post('/api/send', { key, text })).json.queued);
+    assert.ok(saved().q[key].some(m => m.text === '資料夾同步失敗乙'), '檔案本身有存好');
+    await waitFor(() => /資料夾.*沒存進硬碟.*EIO/.test(I.log()), { timeout: 3000, what: '主機紀錄' });
+    assert.equal(I.log().match(/沒存進硬碟/g).length, 1);
+    assert.ok(!I.log().split('\n').find(l => l.includes('沒存進硬碟')).includes('資料夾同步失敗甲'), '紀錄不能帶訊息內容');
+  } finally { fs.rmSync(trace + '.fail', { force: true }); }
 });
