@@ -2598,7 +2598,7 @@ function renderPending(p) {
   LASTPEND = p;
   newbarTick(p);
   swTick(p);
-  const parts = p.filter(x => x.state !== '好了' && !PENDHIDE.has(x.name) && !(NEWJOB && x.name === NEWJOB.name && !x.ask) && !(SWJOB && x.name === SWJOB.name && !x.ask)).map(x => { const bad = x.ask || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
+  const parts = p.filter(x => x.state !== '好了' && !PENDHIDE.has(x.name) && !(NEWJOB && x.name === NEWJOB.name && !x.ask) && !(SWJOB && x.name === SWJOB.name && !x.ask && !x.review)).map(x => { const bad = x.ask || x.review || /開不起來|要在電腦|沒好|沒看到|失敗/.test(x.state); return `<div class="pend${bad ? ' bad' : ''}">${bad ? icon('alert') + ' ' : ''}${x.what ? esc(x.what) + '：' : (x.state.includes('：') ? '' : '新任務：')}${esc(x.state)}${x.ask || x.review ? `<button data-pend="${esc(x.name)}">看畫面</button>` : ''}</div>`; });
   if (NEEDLOGIN) parts.push('<div class="pend bad needlogin">還沒有登入任何 AI 帳號<button data-needlogin="1">去登入</button></div>');
   for (const x of CLIV) parts.push(x.type === 'fail' ? `<div class="pend bad cliver">${icon('alert')} <span>${esc(x.text)}<small>${esc(x.how || '')}</small></span><button data-clitest="${esc(x.kind)}">再測一次</button></div>`
     : x.type === 'testing' ? `<div class="pend cliver">${esc(x.text)}</div>`
@@ -4422,7 +4422,10 @@ function newbarTick(p) {
 
   if (/開不起來|沒好|要在電腦|失敗/.test(x.state)) { const t = NEWJOB.text || ''; PENDHIDE.add(x.name); newDone(); if (t && !$('#newText').value.trim()) $('#newText').value = t; newbar('沒開成功', x.state + (t ? '（打的字留在「新增」裡，可以馬上再按一次）' : ''), 'bad'); return; }
 
-  const tag = x.ask ? 'ask:' + x.state : 'wait'; NEWJOB.tag = tag;
+  const tag = x.ask ? 'ask:' + x.state : x.first ? 'first' : 'wait'; NEWJOB.tag = tag;
+  if (x.first && !x.ask && !x.review && PENDNAME === x.name) pendClose();
+  if (!x.ask) NEWJOB.opened = false;
+  if (x.review) { newDone(); newbarOff(0); return; } // 清單上會留一條「看畫面」，之後對到收件紀錄會自己消失
   if (NEWJOB.mute === tag) return;
   if (x.ask) {
     if (PENDNAME === x.name) { newbarOff(0); return; }
@@ -4430,6 +4433,7 @@ function newbarTick(p) {
       NEWJOB.opened = true; newbarOff(0); pendOpen(x.name); return;
     }
     newbar('它在等你按', x.state, 'bad', { text: '看畫面', go: () => pendOpen(x.name) }); return; }
+  if (x.first) { newbar(x.state, '視窗已開啟，請勿重複送出'); return; }
   newbar('等 AI 啟動…', '開對話要十幾秒是正常的，已經 ' + secs + ' 秒，請不要再按一次');
 }
 $('#nbX').onclick = () => { if (NEWJOB) NEWJOB.mute = NEWJOB.tag; newbarOff(0); };
@@ -5768,7 +5772,7 @@ async function pendShow() {
   try { const j = await api('/api/pend/screen?name=' + encodeURIComponent(PENDNAME)); $('#pendScreen').innerHTML = linkify(j.text); $('#pendAuth').hidden = !(LASTPEND || []).some(x=>x.name===PENDNAME && x.state==='登入'); $('#pendErr').textContent = ''; }
   catch (e) { $('#pendErr').textContent = e.message; }
 }
-function pendOpen(name) { PENDNAME = name; $('#pendScreen').textContent = '讀取中…'; sh('pendSheet', true); pendShow(); clearInterval(pendTimer); pendTimer = setInterval(pendShow, 1500); }
+function pendOpen(name) { PENDNAME = name; $('#pendSheet h2').textContent = LASTPEND?.find(x => x.name === name)?.review ? '核對第一句' : '它在等你按'; $('#pendScreen').textContent = '讀取中…'; sh('pendSheet', true); pendShow(); clearInterval(pendTimer); pendTimer = setInterval(pendShow, 1500); }
 $('#pendSend').onclick = async () => {
   const text = $('#pendCode').value.trim();
   if (!PENDNAME || !text) return;
@@ -5781,7 +5785,18 @@ $('#pendSheet').addEventListener('click', async e => {
   const b = e.target.closest('[data-pk]'); if (!b) return;
   try { await api('/api/pend/key', { name: PENDNAME, k: b.dataset.pk }); setTimeout(pendShow, 400); setTimeout(refresh, 1500); } catch (er) { $('#pendErr').textContent = er.message; }
 });
-$('#pendKill').onclick = async () => { if (!confirm('關掉這個還沒開好的視窗？')) return; try { await api('/api/pend/key', { name: PENDNAME, k: 'kill' }); pendClose(); } catch (er) { $('#pendErr').textContent = er.message; } };
+$('#pendKill').onclick = async () => {
+  const name = PENDNAME;
+  if (!name || !confirm('關掉這個還沒開好的視窗？')) return;
+  try {
+    await api('/api/pend/key', { name, k: 'kill' });
+    if (NEWJOB?.name === name) { // 打的字放回「新增」，按鈕也要能再按
+      if (NEWJOB.text && !$('#newText').value.trim()) $('#newText').value = NEWJOB.text;
+      newDone(); newbarOff(0);
+    }
+    if (PENDNAME === name) pendClose();
+  } catch (er) { if (PENDNAME === name) $('#pendErr').textContent = er.message; }
+};
 // 換家：把這個對話交給別家或別的帳號接著做，換之前先看權限、工具哪裡不同
 let SWWHO = '', SWSEQ = 0, SWKEY = '';
 function switchSheet(show) {

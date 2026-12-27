@@ -19,7 +19,7 @@ before(async () => {
   fs.chmodSync(path.join(FAKE, 'codex-update.mjs'), 0o755);
   I = await startInstance({
     config: ({ dirs }) => ({ codex: { enabled: true, id: 'X', command: path.join(FAKE, 'codex-update.mjs'), home: path.join(dirs.tmp, 'codex-home'), processNames: ['node'] } }),
-    env: ({ dirs }) => ({ FAKE_CODEX_LOG: path.join(dirs.tmp, 'codex-log.jsonl'), FAKE_CODEX_CTRL: path.join(dirs.tmp, 'codex-ctrl.txt') }),
+    env: ({ dirs }) => ({ FAKE_CODEX_RECEIPTS: '1', FAKE_CODEX_LOG: path.join(dirs.tmp, 'codex-log.jsonl'), FAKE_CODEX_CTRL: path.join(dirs.tmp, 'codex-ctrl.txt') }),
   });
   log = path.join(I.dirs.tmp, 'codex-log.jsonl'); ctrl = path.join(I.dirs.tmp, 'codex-ctrl.txt');
   codexHome = path.join(I.dirs.tmp, 'codex-home');
@@ -128,3 +128,78 @@ test('b. 其他錯誤（模型不支援）也顯示，標 error；同一句不�
 function lastSess() {
   return I.tmux('list-panes', '-a', '-F', '#{session_name}').trim().split('\n').filter(n => n.startsWith('bridgecli-X-')).pop() || '';
 }
+
+test('更新選單在貼字後才出現，跳過後保留原文，第一次 Enter 被忽略也只送一次',async()=>{
+  fs.writeFileSync(ctrl,'late');
+  const text='測試 Update available 0.177.3→0.179.0 / 1.Update now 2.Skip';
+  const r=await I.post('/api/new',{acct:'X',text});
+  assert.equal(r.status,200,r.text);
+  await waitFor(async()=> (await I.get('/api/list')).json.pending.some(x=>x.name===r.json.name && x.state==='好了'),{timeout:25000,what:'確認已送出'});
+  assert.equal(lines().filter(x=>x===text).length,1);
+  assert.equal(evs().filter(x=>x.ev==='ignored').length,1);
+  assert.ok(!evs().some(x=>['update','esc-in-chat','pasted-into-update'].includes(x.ev)));
+});
+
+test('新視窗已回到空白輸入框，收到本次 UserMessage 才顯示好了',async()=>{
+  fs.writeFileSync(ctrl,'hold-receipt');
+  const text='驗證收件只一次';
+  const r=await I.post('/api/new',{acct:'X',text});
+  assert.equal(r.status,200);
+  const pending=async()=> (await I.get('/api/list')).json.pending.find(x=>x.name===r.json.name);
+  await waitFor(()=>lines().includes(text),{timeout:16000,what:'貼字及 Enter'});
+  await sleep(1200);
+  const p=await pending();
+  assert.equal(p.first,true);
+  assert.ok(!p.ask);
+  assert.match(p.state,/確認 Codex/);
+  fs.writeFileSync(ctrl,'receipt');
+  const done=await waitFor(async()=>{const x=await pending();return x?.state==='好了' && x;},{timeout:15000,what:'相符收件'});
+  assert.ok(done.key.startsWith('X:') && !done.key.includes(':new-'));
+  assert.equal(lines().filter(x=>x===text).length,1);
+});
+
+const pidOf = name => Number(I.tmux('display-message', '-p', '-t', name, '#{pane_pid}').trim());
+test('兩個 Codex 同時開在同一個資料夾：各自的列對到各自的視窗，字不會送錯', async () => {
+  fs.writeFileSync(ctrl, 'slow-file'); // 兩個都開了，對話檔才陸續出現：只看時間會配反
+  const names = [];
+  for (const text of ['甲視窗的第一句', '乙視窗的第一句']) {
+    const r = await I.post('/api/new', { acct: 'X', text });
+    assert.equal(r.status, 200, r.text);
+    names.push(r.json.name);
+    await waitFor(() => evs().some(x => x.ev === 'start' && x.pid === pidOf(r.json.name)), { timeout: 10000, what: '假 Codex 啟動' });
+    await sleep(1100); // ps 的開始時間只到秒
+  }
+  const jobs = await waitFor(async () => {
+    const p = (await I.get('/api/list')).json.pending.filter(x => names.includes(x.name) && x.state === '好了' && x.key && !x.key.includes(':new-'));
+    return p.length === 2 && p;
+  }, { timeout: 40000, what: '兩個都確認收件' });
+  const key = n => jobs.find(x => x.name === n).key;
+  assert.notEqual(key(names[0]), key(names[1]));
+  for (const [n, t] of [[names[0], '給甲的話'], [names[1], '給乙的話']]) {
+    const r = await I.post('/api/send', { key: key(n), text: t });
+    assert.equal(r.status, 200, r.text);
+    const got = await waitFor(() => evs().find(x => x.ev === 'line' && x.text === t), { timeout: 15000, what: t });
+    assert.equal(got.pid, pidOf(n), t + '：要進對的視窗');
+  }
+});
+
+test('對不到收件紀錄：請人核對、擋住後面的話、不自己重送；人在終端機接手後才放行', async () => {
+  fs.writeFileSync(ctrl, 'hold-receipt');
+  const text = '一直沒有收件紀錄的第一句';
+  const r = await I.post('/api/new', { acct: 'X', text });
+  assert.equal(r.status, 200, r.text);
+  const pend = async () => (await I.get('/api/list')).json.pending.find(x => x.name === r.json.name);
+  const p = await waitFor(async () => { const x = await pend(); return x?.review && x; }, { timeout: 90000, what: '標成待核對' });
+  assert.match(p.state, /還沒收到 Codex 的收件紀錄/);
+  assert.equal(lines().filter(x => x === text).length, 1, '不能自己重送');
+  const key = (await I.get('/api/list')).json.list.find(x => x.startKey === 'X:new-' + pidOf(r.json.name))?.key;
+  assert.ok(key, '找得到這個視窗的那一列');
+  const q = await I.post('/api/send', { key, text: '後面排隊的話' });
+  assert.ok(q.json.queued, '還沒核對前要排隊：' + q.text);
+  await sleep(3500);
+  assert.ok(!lines().includes('後面排隊的話'));
+  fs.writeFileSync(ctrl, '');
+  I.tmux('send-keys', '-t', r.json.name, '-l', '人在終端機自己打的'); I.tmux('send-keys', '-t', r.json.name, 'Enter');
+  await waitFor(() => lines().includes('後面排隊的話'), { timeout: 25000, what: '接手後排隊的話送出' });
+  assert.equal(lines().filter(x => x === '後面排隊的話').length, 1);
+});

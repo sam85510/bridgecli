@@ -47,3 +47,21 @@ test('新開、換帳號與保留子目錄都不能誤選同字首的另一位�
   assert.equal(await resolve('07X-其他',{}),dirs[2]);
   assert.equal(await resolve('07X-客戶甲',{}),dirs[1]);
 });
+
+test('Codex 直接開檔，兩個同目錄視窗先依持有檔案的程序配對，不受首句延遲影響',async()=>{
+  const a={id:'B'},cwd='/work',root='/B/sessions/';
+  const files=['late','early','child','other'].map(id=>root+'rollout-'+id+'.jsonl');
+  const logs=['p11','n'+files[0],'n'+files[2],'p12','n'+files[1],'p13','n'+files[3],'n/A/sessions/rollout-wrong.jsonl'].join('\n');
+  const entries=extract('terminal','const codexBindings =','async function codexList','codexEntries',{
+    resumedCodex:new Map(),rolloutPathCache:new Map(),fs:{existsSync:()=>true},fsp:{realpath:async s=>s},
+    path,process,CENV:{},TRIAL:false,underDir:(f,r)=>f.startsWith(r+'/'),codexHomeOf:()=>'/B',
+    remember:(m,k,v)=>m.set(k,v),findRollout:async id=>id,listLimit:()=>fn=>fn(),unLsof:s=>s,
+    run:async(cmd,args)=>({stdout:args[args.indexOf('-p')+1].split(',').includes('11')?logs:''}),
+    rolloutMeta:async f=>({originator:'codex-tui',id:path.basename(f).slice(8,-6),cwd,ts:90000,child:f===files[2]})
+  });
+  const run=async daemons=>(await entries([],[],{accts:[a],daemons,procs:[10,11,12].map(pid=>({
+    pid,a,cwd,start:pid*1000,t:{sess:'s'+pid,pane:'%'+pid},cmd:'codex'
+  }))})).map(p=>p.thread?.id);
+  assert.deepEqual(await run([]),[undefined,'late','early']);
+  assert.deepEqual(await run(['13']),['other','late','early']);
+});
