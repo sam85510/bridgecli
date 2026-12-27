@@ -16,7 +16,7 @@ Ask Claude why a date is off by one day. Switch to Codex to fix it and add a tes
 
 ## Quick start
 
-Web v0.11.0 Beta. On macOS or Linux, install Git, Node.js 18 or later and tmux. Install and sign in to at least one CLI in a terminal — Claude Code, Codex or Gemini (Antigravity CLI).
+Web v0.11.1 Beta. On macOS or Linux, install Git, Node.js 18 or later and tmux. Install and sign in to at least one CLI in a terminal — Claude Code, Codex or Gemini (Antigravity CLI).
 
 ```sh
 git clone https://github.com/sam85510/bridgecli.git bridgecli
@@ -44,6 +44,12 @@ node server.mjs
 
 ## What’s new
 
+- **Web v0.11.1** sends messages again after a dropped connection and fixes several problems with starting and renaming chats.
+  - If the computer can't be reached when you send a regular message in an existing chat, the message stays in the browser and is sent once you reconnect. If delivery can't be confirmed, BridgeCLI asks you to check first.
+  - Long or multi-line first messages in a new Codex chat are now sent on their own.
+  - Renaming a chat no longer piles commands into one long title.
+  - If the folder you picked can't be read, BridgeCLI tells you why instead of starting the chat in another folder.
+  - After updating and restarting the server, reload any open BridgeCLI pages. Known issue: a first Codex message containing prompt text such as "Enter to confirm" may stay in the input box. Tap CLI above the chat (shown as >_ on phones), check the text, then tap ⏎.
 - **Web v0.11.0** adds [Share to edit](docs/guide.md#share-to-edit). Send a page link to someone who can reach this computer over Tailscale, and they can ask AI to change that page. Off by default. Edits use your AI quota, so share only with people you trust.
 - **[Mac app v0.5.0](docs/guide.md#mac)** shows remaining account quotas and official service status in the menu bar.
 

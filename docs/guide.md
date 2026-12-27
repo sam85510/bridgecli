@@ -14,7 +14,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 
 | # | Version | Status | Tested so far |
 |---|---|---|---|
-| 1 | Web (server + phone page) | **v0.11.0 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
+| 1 | Web (server + phone page) | **v0.11.1 Beta** | Used daily on macOS by the author. Automated tests pass on macOS. The clean-machine install check was last run on v0.9.9 with Claude Code, and on v0.9.5 with only Codex installed. Linux is not tested regularly. |
 | 2 | Mac App | **v0.5.0 Beta** | A native window for the web page, a background helper, macOS notifications, a notch pill (Dynamic Island style, switch between sessions left and right) and a Providers section in Settings. Builds from source (with or without an Apple Development certificate) and passes its offline tests. Real-world use is short; after a reboot, the background helper starting the server on its own has not been tested yet. |
 | 3 | Windows (WSL2) | **v0.1.0 Beta** | **Not tested yet.** The steps below are the Linux steps run inside WSL2. |
 
@@ -23,6 +23,7 @@ Everything here is **Beta**. Expect rough edges, and keep your CLIs' own termina
 - **Resize the sidebar** by dragging the divider beside the chat list on desktop. The page processes the last position in each frame and saves the width when you release it.
 - **Dismiss a pending check** when a quota limit delays a CLI version test. This hides the notice for that provider and version. BridgeCLI still retries and reports failures.
 - **English or Traditional Chinese** — the page, its buttons and its notifications. Chat messages, session titles and names you typed stay as written. Some interface text remains in Chinese, including the previous session label in the screenshot. Also in Chinese: the Mac App's own windows and system notifications, and the instructions BridgeCLI sends to the AI (for example `繼續`, and the handoff text when you switch provider).
+- **Send again after a dropped connection** — if the computer can't be reached when you send a regular message in an existing chat, the message stays in this device's browser and is sent once you reconnect. A slash command that is still unsent after 15 seconds is not resent automatically; you are asked to confirm first. Automatic retries stop after 7 days. To remove unsent messages, go to Settings → Other → **Unsent messages** and select **Clear**. Clearing site data also deletes them.
 - **Swipe right to go back** — on a phone, swipe right anywhere in a chat to return to the session list.
 - **Two views per session** — a chat view (messages read from the CLI's own session files) and a CLI view (the live `tmux` terminal, with keys like Esc / Enter / arrows / Tab).
 - **Start new sessions** — pick an account and a workspace folder; the session is launched inside `tmux` on the computer.

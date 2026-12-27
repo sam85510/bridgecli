@@ -16,7 +16,7 @@
 
 ## 快速開始
 
-網頁版 v0.11.0 Beta。先在 Mac 或 Linux 電腦準備 Git、Node.js 18 以上和 tmux。安裝並登入至少一套命令列工具，Claude Code、Codex 或 Gemini（Antigravity CLI）都可以。
+網頁版 v0.11.1 Beta。先在 Mac 或 Linux 電腦準備 Git、Node.js 18 以上和 tmux。安裝並登入至少一套命令列工具，Claude Code、Codex 或 Gemini（Antigravity CLI）都可以。
 
 ```sh
 git clone https://github.com/sam85510/bridgecli.git bridgecli
@@ -44,6 +44,12 @@ node server.mjs
 
 ## 這次更新
 
+- **網頁版 v0.11.1**　斷線後自動補送訊息，並修正開新對話和改名的幾個問題。
+  - 在既有對話裡送一般訊息時，如果連不上電腦，還沒送到的會留在瀏覽器裡，連上後自動補送。無法確認有沒有送到時，會請你先核對。
+  - 新開 Codex 對話時，較長或多行的第一句會自己送出。
+  - 改對話名稱時，指令不會再疊成一長串。
+  - BridgeCLI 讀不到你選的資料夾時會說明原因，不會改在別的資料夾開對話。
+  - 更新並重開伺服器後，請重新整理還開著的網頁。已知問題：Codex 的第一句若包含「Enter to confirm」這類確認用語，可能停在輸入框，請按上方的 CLI（手機上顯示 >_），核對後按 ⏎。
 - **網頁版 v0.11.0**　新增[共編連結](docs/guide.zh-TW.md#共編連結)。把一頁的連結傳給能用 Tailscale 連到這台電腦的人，對方就能打字叫 AI 改那一頁。預設關，修改用你的 AI 額度，連結只給信任的人。
 - **[Mac App v0.5.0](docs/guide.zh-TW.md#mac)**　點選單列圖示就能看各帳號的剩餘額度和官方服務狀態。
 
