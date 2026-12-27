@@ -192,7 +192,7 @@ test('對不到收件紀錄：請人核對、擋住後面的話、不自己重�
   const p = await waitFor(async () => { const x = await pend(); return x?.review && x; }, { timeout: 90000, what: '標成待核對' });
   assert.match(p.state, /還沒收到 Codex 的收件紀錄/);
   assert.equal(lines().filter(x => x === text).length, 1, '不能自己重送');
-  const key = (await I.get('/api/list')).json.list.find(x => x.startKey === 'X:new-' + pidOf(r.json.name))?.key;
+  const key = (await I.get('/api/list')).json.list.find(x => x.startKey?.startsWith('X:new-' + pidOf(r.json.name) + '-'))?.key;
   assert.ok(key, '找得到這個視窗的那一列');
   const q = await I.post('/api/send', { key, text: '後面排隊的話' });
   assert.ok(q.json.queued, '還沒核對前要排隊：' + q.text);
@@ -209,8 +209,7 @@ test('對話換成正式編號後，手機才用舊編號重送：放進現在�
   const r = await I.post('/api/new', { acct: 'X', text: '換編號的第一句' });
   assert.equal(r.status, 200, r.text);
   const list = async () => (await I.get('/api/list')).json.list;
-  const old = 'X:new-' + pidOf(r.json.name);
-  await waitFor(async () => (await list()).some(x => x.key === old), { timeout: 8000, every: 100, what: '先看到暫時編號' });
+  const old = (await waitFor(async () => (await list()).find(x => x.key.startsWith('X:new-' + pidOf(r.json.name) + '-')), { timeout: 8000, every: 100, what: '先看到暫時編號' })).key;
   const now = await waitFor(async () => (await list()).find(x => x.startKey === old && x.key !== old), { timeout: 15000, what: '換成正式編號' });
   fs.writeFileSync(ctrl, '');
   await waitFor(() => lines().includes('換編號的第一句'), { timeout: 25000, what: '第一句送出' });

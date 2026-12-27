@@ -31,8 +31,11 @@ test('終端機改掉空白、好幾句併成一則：都認得', () => {
   assert.deepEqual(left([sent('1', '先做甲'), sent('2', '再做乙', T + 10)], [me('先做甲\n再做乙', T + 100)]), []);
   assert.deepEqual(left([sent('1', '先做')], [me('先做甲', T + 100)]), ['1'], '只有開頭一樣不算');
 });
-test('後面的已經出現，前面確定送出的不再等；不確定的照樣留著', () => {
-  assert.deepEqual(left([sent('1', '對不上的'), sent('2', '不明的', T + 5, 'uncertain'), sent('3', '後面的', T + 10)], [me('後面的', T + 100)]), ['2']);
+test('只收到後面那句：前面沒對到的留著，改成請人核對，不能跟著一起消失', () => {
+  const done = [sent('1', '先送的'), sent('2', '不明的', T + 5, 'uncertain'), sent('3', '後送的', T + 10), sent('4', '最後的', T + 20)];
+  const v = queueView([], done, [me('後送的', T + 100)], T + 9000);
+  assert.deepEqual(v.receipts.map(x => [x.id, x.uncertain]), [['1', true], ['2', true], ['4', false]]);
+  assert.deepEqual(left(done, [me('後送的', T + 100), me('先送的', T + 150)]), ['2', '4'], '晚一點才出現也算收到');
 });
 test('隔了兩天才打開：不確定的那句還在提醒', () => {
   const v = queueView([], [sent('1', '不明', T, 'uncertain'), sent('2', '送過的', T + 10)], [], T + 2 * 86400e3);

@@ -29,15 +29,15 @@ import {
   usableDir, validKey, workspaces, writeJSONAtomic
 } from './lib/core/runtime.mjs';
 import {
-  GEM_BUSY, capture, changedFiles, cliProcess, cliProcs, codexEntries, codexScreenErr,
-  connectTerminal, descendants, fillProcs, gQuota, geminiEntries, jsonStr, lastSettings, listLimit,
-  modelLabel, parse, parseCodex, parseGemini, paste, promptSuggestion, psWithStart, readTail,
+  GEM_BUSY, boxScreen, capture, changedFiles, cliProcess, cliProcs, codexEntries, codexScreenErr,
+  connectTerminal, descendants, fillProcs, gQuota, geminiEntries, isBorn, jsonStr, lastSettings, listLimit,
+  modelLabel, newId, parse, parseCodex, parseGemini, paste, promptSuggestion, psWithStart, readTail,
   resumedCodex, resumedGemini, tm, tmuxPanes, transcriptPath, withResumeNotes
 } from './lib/core/terminal.mjs';
 import {
   RENAME_WANT, TTYOFF, claudeResumeTargets, claudeSessionFiles, closeTask, codexCtx,
   connectSessions, cuLockTick, dedupeClaude, deliver, editSecs, findRollout, findSession,
-  firstLine, hasTalks, invalidateList, killManaged, lastLine, lastTalkOf, listCwd, listFile, listPane, listPid,
+  firstLine, hasTalks, invalidateList, killManaged, lastLine, lastTalkOf, listBorn, listCwd, listFile, listPane, listPid,
   listRefresh, listSessions, listShared, listedTranscript, movedKey, newInflight, newTask, notifyManager,
   oldSessions, originalKey, pendWhat, pending, readerFor, renameTick, secOrder, sendToDesktop,
   stamp, trialMay, unlinking
@@ -58,10 +58,10 @@ import {
   unsentAfterUnlink, visiblePane
 } from './lib/providers/accounts.mjs';
 import {
-  ANSWERED, ArtifactInputError, BUSY_RE, CLOSING, CMDS, KEYLOCK, KEYS, QDONE, artifactView, askSig,
-  b_key, compactInfo, compactSet, invalidateUsage, modeOf, otherCommand, otherCompact, otherModels,
-  otherStatus, otherWindows, outboxBroken, pendT, qDone, qPush, queue, readArtifactState, saveQueue,
-  pageShareFile, pageShareTitle, serveArtifactView, startArtifactScan, udCache, udNum, updateArtifactState, usage, usageDetail,
+  ANSWERED, ArtifactInputError, TOO_OLD, BUSY_RE, CLOSING, CMDS, KEYLOCK, KEYS, QDONE, artifactView, askSig,
+  b_key, compactInfo, compactSet, doneRows, invalidateUsage, modeOf, otherCommand, otherCompact, otherModels,
+  otherStatus, otherWindows, outboxBroken, pendT, qDone, qPush, queue, queuedIn, readArtifactState, saveQueue,
+  pageShareFile, pageShareTitle, serveArtifactView, startArtifactScan, tooOld, udCache, udNum, updateArtifactState, usage, usageDetail,
   usageResume, usageSend, usageSources
 } from './lib/tasks/usage.mjs';
 import {
@@ -74,11 +74,11 @@ import {
 
 connectRuntime({
   LIVE, WAKING, claudeSessionFiles, cliProcess, cliProcs, codexEntries, descendants, fillProcs,
-  findScheduledSession, geminiEntries, listLimit, listPane, listPid, liveable, newTask, prefs,
+  findScheduledSession, geminiEntries, isBorn, listLimit, listPane, listPid, liveable, newId, newTask, prefs,
   psWithStart, queue, tmuxPanes
 });
 connectTerminal({
-  BUSY_RE, codexCtx, findRollout, firstLine, lastLine, lastTalkOf, listCwd, listFile, listPane,
+  BUSY_RE, codexCtx, findRollout, firstLine, lastLine, lastTalkOf, listBorn, listCwd, listFile, listPane,
   listPid, titlesForList
 });
 connectSessions({
@@ -440,6 +440,7 @@ function capabilities() {
     mainAccountId: defaultAccount() || null, mainSet: !!mainSetId(), baseAccountId: defaultClaude() || null, // 主帳號（設定頁）：mainSet＝有特別選過；baseAccountId＝沒選時的預設
     trial: TRIAL,
     bugreport: true, perf: true,
+    sendIds: true, // 認得每句話的編號，重送不會做兩次。舊主機沒有這個，網頁就不自己重送
     defaultWorkspaceId: defaultWorkspace()?.id || null,
     workspaces: workspaces().map(({ id, label }) => ({ id, label })),
     scheduleModes: SCHEDULE_MODES,
@@ -667,25 +668,25 @@ registerHistory(on, {
   ticketPrompt, transcriptPath, trialMarkOwn, trialRows, usableDir, validKey, webPins, writeJSONAtomic
 });
 registerSessions(on, {
-  ACCOUNTS, ACCTS, CLOSING, LIVE, QDONE, SOCKET, TRIAL, TRIAL_NO, WAKING, body, chainOf, chainSegs, invalidateList, sleepRows,
-  claudeResumeTargets, closeScheduledRun, closeTask, defaultAccount, directLocal, findSession,
+  ACCOUNTS, ACCTS, CLOSING, LIVE, QDONE, SOCKET, TOO_OLD, TRIAL, TRIAL_NO, WAKING, body, chainOf, chainSegs, invalidateList, sleepRows,
+  claudeResumeTargets, closeScheduledRun, closeTask, defaultAccount, directLocal, doneRows, findSession,
   forgetLive, fromDesktopFor, integrationArgv, jsonStr, killManaged, listSessions, newInflight,
-  movedKey, newTask, oldSessions, paste, pending, qDone, queue, readSchedules, readTail, resumedCodex,
+  newTask, oldSessions, paste, pending, qDone, queue, queuedIn, readSchedules, readTail, resumedCodex,
   resumedGemini, saveQueue, scheduledKey, send, sendToDesktop, sessionId, sleep, spawnTask,
-  stopDesktopCopy, switchPreview, switchTask, transcriptPath, trialBeforeExit, trialResume,
+  stopDesktopCopy, switchPreview, switchTask, tooOld, transcriptPath, trialBeforeExit, trialResume,
   checkedTarget, wakeSession
 });
 registerNotifications(on, {
   APP_NAME, CFG, MAC_MUTE, appOnly, body, directLocal, macMuted, onThisMac, push, send
 });
 registerCommands(on, {
-  ACCOUNTS, ANSWERED, CFG, CMDS, KEYLOCK, KEYS, LIVE, QDONE, SOCKET, TRIAL, TRIAL_NO, WAKING, askSig,
-  available, body, capture, compactInfo, compactSet, deliver, findSession, otherCommand, otherCompact,
-  kickQueue, movedKey, otherModels, otherStatus, otherWindows, paste, pendT, pending, qPush, queue, send, setupQuestion, tm, unlinking,
+  ACCOUNTS, ANSWERED, CFG, CMDS, KEYLOCK, KEYS, LIVE, SOCKET, TOO_OLD, TRIAL, TRIAL_NO, WAKING, askSig,
+  available, body, capture, compactInfo, compactSet, deliver, doneRows, findSession, otherCommand, otherCompact,
+  kickQueue, movedKey, otherModels, otherStatus, otherWindows, paste, pendT, pending, qPush, queuedIn, send, setupQuestion, tm, tooOld, unlinking,
   touchSchedule, trialMay, checkedTarget, usageSend, visiblePane, wakeSession, withCfgLock
 });
 registerMessages(on, {
-  ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, b_key, capture, changedFiles,
+  ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, b_key, boxScreen, capture, changedFiles,
   claudeResumeTargets, codexScreenErr, findSession, fromDesktopFor, gQuota, hasTalks, isSwitchPrompt,
   lastSettings, listFile, listedTranscript, modeOf, modelLabel, msgPinsOf, promptSuggestion, queue,
   readerFor, saveQueue, scheduledWait, send, tm, transcriptPath, usableDir, withResumeNotes

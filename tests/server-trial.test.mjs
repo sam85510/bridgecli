@@ -226,7 +226,7 @@ function scenario() {
     writeJSONAtomic: (file, ids) => events.push([...ids]), saveLive: () => events.push('live'),
     launchFlags: async () => [], newTask: async () => events.push('new'),
     skipCodexUpdate: async () => events.push('esc'), paste: async () => events.push('paste'),
-    launching: () => false, capture: async () => '─────\n❯ \n─────', WAIT_RE: /wait/, BUSY_RE: /busy/,
+    launching: () => false, boxScreen: async () => '', hasDraft: () => false, capture: async () => '─────\n❯ \n─────', WAIT_RE: /wait/, BUSY_RE: /busy/,
     saveQueue: () => true, qDone() {}, setTimeout, sendingChat: new Set(), inputBlock, waitingNow, GEM_BUSY: /busy/, pasteChat: async () => { events.push('paste'); return { ok: true }; }, qPush: () => events.push('queue'),
     CFG: { notify: { managerTitle: '主管' } }, pickManagers: async rows => rows,
     listSessions: async () => [{ ...row, [listPane]: external.t }],

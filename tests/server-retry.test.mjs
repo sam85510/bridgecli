@@ -103,3 +103,41 @@ test('編號格式不對、對話不存在：講清楚，不收', async () => {
   const r = await I.post('/api/send', { key: 'T:' + crypto.randomUUID(), text: 'x', clientId: id() });
   assert.equal(r.status, 400); assert.match(r.json.error, /不能從這裡打字/);
 });
+
+test('主機說得出自己認編號；很久以前送過、主機已經忘記的，不做、請人核對', async () => {
+  assert.equal((await I.get('/api/caps')).json.sendIds, true);
+  const DAY = 86400e3, old = { key, text: '八天前送過的', clientId: id(), since: Date.now() - 8 * DAY };
+  const r = await I.post('/api/send', old);
+  assert.equal(r.status, 410, r.text);
+  assert.equal((await I.post('/api/unqueue', { key, id: old.clientId, pending: true, since: old.since })).status, 410, '也不能說取消成功');
+  assert.equal((await I.post('/api/send', { ...old, since: 0 })).status, 410, '不知道哪天送的，一樣不做');
+  const fresh = { key, text: '一小時前送過的', clientId: id(), since: Date.now() - 3600e3 };
+  assert.equal((await I.post('/api/send', fresh)).json.queued, fresh.clientId);
+  assert.equal((await I.post('/api/send', { ...fresh, since: Date.now() - 8 * DAY })).json.duplicate, true, '還記得的照樣回收過');
+  await waitFor(() => count(fresh.text) === 1, { timeout: 12000, what: '近的照送' });
+  await sleep(1500);
+  assert.equal(count(old.text), 0);
+});
+test('輸入框裡有人打到一半的字：不貼、排隊、講得出在等什麼；清掉後自動送，長文照常', async () => {
+  const sid = crypto.randomUUID(), k = 'T:' + sid, c = path.join(I.dirs.tmp, 'box.txt'), l = path.join(I.dirs.tmp, 'box.jsonl');
+  const got = () => { try { return fs.readFileSync(l, 'utf8').trim().split('\n').map(JSON.parse).map(x => x.text); } catch { return []; } };
+  fs.writeFileSync(c, ''); fs.writeFileSync(path.join(path.dirname(chat), sid + '.jsonl'), '');
+  I.tmux('new-session', '-d', '-s', 'box', '-x', '120', '-y', '30', '-c', I.dirs.ws, '-e', `FAKE_CLI_CTRL=${c}`, '-e', `FAKE_CLI_LOG=${l}`,
+    '-e', `FAKE_SESSION_DIR=${path.join(I.dirs.cfg, 'sessions')}`, '-e', `FAKE_SID=${sid}`, process.execPath, path.join(FAKE, 'box-cli.mjs'));
+  await waitFor(async () => (await I.get('/api/list')).json?.list?.some(x => x.key === k && x.canType), { timeout: 15000, what: '對話可以打字' });
+  const view = async () => (await I.get('/api/msgs?key=' + encodeURIComponent(k))).json;
+  assert.equal((await I.post('/api/send', { key: k, text: '灰色建議句不算有字' })).json.ok, true);
+  assert.deepEqual(got(), ['灰色建議句不算有字']);
+  fs.writeFileSync(c, 'draft'); await waitFor(() => fs.readFileSync(c, 'utf8') === '');
+  const long = Array.from({ length: 40 }, (_, i) => `${i + 1}. 第 ${i + 1} 行`).join('\n');
+  assert.ok((await I.post('/api/send', { key: k, text: '舊網頁送的' })).json.queued, '舊網頁也排隊');
+  assert.equal((await I.post('/api/send', { key: k, text: long, clientId: id() })).status, 200);
+  await sleep(6000);
+  assert.deepEqual(got().slice(1), []);
+  assert.equal((await view()).draft, true); assert.equal((await view()).queue.length, 2);
+  assert.match(I.tmux('capture-pane', '-p', '-t', 'box'), /❯.還沒打完的草稿\s*\n/);
+  fs.writeFileSync(c, 'clear');
+  await waitFor(() => got().length === 3, { timeout: 20000, what: '清掉後兩句都送出' });
+  assert.deepEqual(got().slice(1), ['舊網頁送的', long]);
+  assert.ok(!(await view()).draft);
+});

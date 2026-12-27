@@ -327,6 +327,8 @@ body.ttyon #composer,body.ttyon #wait,body.ttyon #chips,body.ttyon #sugRow{displ
 .macgear{margin:6px 4px 0}
 .inrow>span:first-child{display:flex;flex-direction:column;min-width:0}
 .inrow small{font-size:12px;color:var(--muted)}
+#localClear{flex:none;min-width:64px;min-height:44px;border:0;background:none;color:var(--accent);font-size:16px;cursor:pointer}
+#localClear:disabled{color:var(--muted);cursor:default}
 #inputSet .schedule-switch input{background:var(--line);border-color:transparent}
 #inputSet .schedule-switch input:checked{background:var(--primary)}
 
@@ -1900,6 +1902,7 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <div class="vrow" id="bpRow" hidden><button data-open="perfSheet" id="pfOpenBtn" hidden>電腦狀況</button><button data-open="bugSheet" id="bugOpenBtn" hidden>回報問題</button></div>
   <div class="vrow" id="roleMenu" hidden><button data-open="roleSheet">角色機（選裝）</button></div>
   <div class="sub macgear" id="macGearNote" hidden>通知、隱藏列、手機 QR code、讓 Claude 用 Chrome 不再每次問：到 App 的齒輪改（或 Dock 圖示按右鍵 →「設定…」）。</div>
+  <div class="inrow" style="cursor:default"><span>待送的話<small id="localNote">沒送到的先存在這台裝置，清掉網站資料就沒了</small></span><button type="button" id="localClear" disabled>清除</button></div>
   <label class="inrow"><span>自動檢查更新<small>到 GitHub 看 BridgeCLI 和角色機有沒有新版</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="optUpd"></span></label>
   <label class="inrow" id="shareRow" hidden><span>共編連結<small id="shareNote">拿到連結的人能叫 AI 改那一頁，用你的額度</small></span><span class="schedule-switch"><input type="checkbox" role="switch" id="optShare"></span></label>
   </section>
@@ -2219,6 +2222,7 @@ function bootSeen(j) {
   BOOTAT = b.at;
 }
 window.addEventListener('offline', () => setOffline(true, '手機沒有網路。連上後會自動恢復。'));
+let HOSTAT = 1e12; // 主機自己報的時間（還不知道時先放一個很久以前的，位數一樣，存滿時才改得動）：這台裝置的時鐘可能不準，算「多久以前送的」只看主機的
 async function api(p, body, ms = 12000) {
   const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), ms);
   let r;
@@ -2237,6 +2241,7 @@ async function api(p, body, ms = 12000) {
     setOffline(true, navigator.onLine ? '手機有開 Tailscale 嗎？電腦有開著嗎？連上後會自動恢復。' : '手機沒有網路。連上後會自動恢復。'); throw new Error('連不到電腦');
   }
   finally { clearTimeout(to); }
+  HOSTAT = Date.parse(r.headers.get('date')) || HOSTAT;
   // 送字、收回時主機自己回的「等一下」（有寫原因）不是斷線
   const busy = r.status === 503 && j?.error && (p === '/api/send' || p === '/api/unqueue');
   if (!busy && (r.status === 502 || r.status === 503 || r.status === 504)) { setOffline(true, '電腦連得到，但 BridgeCLI 尚未開啟。'); throw new Error('交接程式沒在跑'); }
@@ -3106,7 +3111,7 @@ async function loadMsgs(first) {
     const queued = (j.queue || []).filter(q => !soon(q)), going = [...(j.queue || []).filter(soon), ...checking];
     const doubt = (j.receipts || []).filter(x => x.uncertain);
     const sent = [...(j.receipts || []).filter(x => !x.uncertain).map(x => ({ text: x.text, slow: Date.now() - x.at > 90e3 })), ...sentLeft(key, j.items), ...going.map(q => ({ text: q.text }))];
-    const sig2 = [sig, sent.length, sent.some(x => x.slow), queued.length, doubt.map(x => x.id).join(','), !!j.wait].join(':');
+    const sig2 = [sig, sent.length, sent.some(x => x.slow), queued.length, doubt.map(x => x.id).join(','), !!j.wait, !!j.draft].join(':');
     if (sig2 === lastSig) { localPaint(); return; }
     lastSig = sig2;
     saveTalk(key, j.items);
@@ -3118,7 +3123,7 @@ async function loadMsgs(first) {
       + queued.map(q => `<div class="bub me queued"><span>${esc(q.text)}</span><button data-unq="${esc(q.id)}" aria-label="收回">${icon('close')}</button></div>`).join('')
       + sent.map(x => `<div class="bub me sent">${esc(x.text)}</div>`).join('')
       + (sent.length ? `<div class="sentnote">${sent.some(x => x.slow) ? '送出了，紀錄裡還沒出現；可按上面 CLI 看看' : '已送出，等它收到…'}</div>` : '')
-      + (queued.length ? `<div class="qnote">${j.wait ? '請先回答上面的問題，這幾句會等你答完再送；按叉號收回' : !j.alive && j.status !== 'sleep' ? '對話關了，排隊的這幾句還沒送出；接回後會自動送出，按叉號收回' : j.status === 'sleep' ? '還沒送出：對話叫醒後會照順序送出；按叉號收回' : '它還在忙，做完會自動送出；按叉號收回'}</div>` : '')
+      + (queued.length ? `<div class="qnote">${j.wait ? '請先回答上面的問題，這幾句會等你答完再送；按叉號收回' : j.draft ? '電腦上的輸入框裡有還沒送出的字，送出或清掉後就會自動送；按叉號收回' : !j.alive && j.status !== 'sleep' ? '對話關了，排隊的這幾句還沒送出；接回後會自動送出，按叉號收回' : j.status === 'sleep' ? '還沒送出：對話叫醒後會照順序送出；按叉號收回' : '它還在忙，做完會自動送出；按叉號收回'}</div>` : '')
       + (j.status === 'busy' ? busyLine(j.items) : '')
       + (!j.alive ? '<div class="fold"><span>這個對話已經關了</span></div>' : '')
       + swWaitHtml(key)
@@ -3379,17 +3384,21 @@ $('#sugBtn').onclick = () => {
 };
 // ---------- 按了送出、主機還沒說收到的話 ----------
 // 每句存在這台裝置（重新整理、關掉分頁都還在），主機回「收到」才刪。一個對話一次送一句，照順序。
+// tried：送過、還不知道結果。主機認得編號（CAPS.sendIds）才能自己重送；舊主機會再做一次，所以停下來請人核對（unsure）。
+// 舊主機也分不出兩個分頁送的是同一句，只有按送出的那個分頁（page）能送。
 const LOCAL_PREFIX = 'bridge.pending.v1:', localMem = new Map(), inFlight = new Map(), retryAt = new Map();
 let localOrder = 0, localReady = false;
+let PAGE = Math.random().toString(36).slice(2, 10);
+try { PAGE = sessionStorage.getItem('bridge.page') || PAGE; sessionStorage.setItem('bridge.page', PAGE); } catch { }
 function localRows(key) {
-  const rows = [...localMem.values()];
+  const rows = [...localMem.values()]; // 存不進去、只在記憶體的比較新，同一句以它為準
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (!k?.startsWith(LOCAL_PREFIX)) continue;
       try {
         const m = JSON.parse(localStorage.getItem(k));
-        if (m && k === LOCAL_PREFIX + m.id && /^[a-f0-9]{32}$/.test(m.id) && typeof m.key === 'string' && typeof m.text === 'string' && Number.isFinite(m.at)) rows.push(m);
+        if (m && k === LOCAL_PREFIX + m.id && !localMem.has(m.id) && /^[a-f0-9]{32}$/.test(m.id) && typeof m.key === 'string' && typeof m.text === 'string' && Number.isFinite(m.at)) rows.push(m);
       } catch { }
     }
   } catch { }
@@ -3406,16 +3415,35 @@ function localDone(m) {
   try { localStorage.removeItem(LOCAL_PREFIX + m.id); } catch { }
   localMem.delete(m.id); retryAt.delete(m.id); localPaint();
 }
+// 取消要讓重新整理後、別的分頁都看得到。存滿時先刪原文再寫（取消的紀錄比原本短，放得下）；原文還在就是沒取消到。
+// 還沒送過的（tried 是 0）直接拿掉；送過的、舊版網頁留下沒記的，留一筆去請主機取消，舊主機不認得編號，請了也沒用
+function localCancel(m, text = m.text) {
+  const k = LOCAL_PREFIX + m.id, ask = m.tried !== 0 && !m.unsure, row = { key: m.key, id: m.id, text, at: m.at, order: m.order, cancel: 1, tried: 1, host: m.host };
+  const put = () => { try { localStorage.setItem(k, JSON.stringify(row)); return true; } catch { return false; } };
+  let kept = ask && put();
+  if (!kept) {
+    try { localStorage.removeItem(k); } catch { }
+    kept = ask && put();
+    let left = false; try { left = !kept && localStorage.getItem(k) !== null; } catch { }
+    if (left) { toast('這句沒取消到，還是會送出', 5000); return false; }
+  }
+  if (ask && !kept) localMem.set(m.id, row); else localMem.delete(m.id);
+  retryAt.delete(m.id); localPaint();
+  return true;
+}
 // 停住的要人處理才會再動，後面的照順序等它：主機說不行、超過 7 天、斷線太久的指令（晚到的 /clear 會清掉後來的內容）
 const LOCAL_OLD = 7 * 86400e3;
 const slashLate = m => m.text.startsWith('/') && Date.now() - (m.retry || m.at) >= 15000;
-const localStopped = m => !m.cancel && !!(m.error || Date.now() - m.at >= LOCAL_OLD || slashLate(m));
+const oldHost = () => capsReady && !CAPS.sendIds, localAway = m => oldHost() && !m.tried && m.page !== PAGE;
+const localStopped = m => !m.cancel && !!(m.error || m.unsure || localAway(m) || Date.now() - m.at >= LOCAL_OLD || slashLate(m));
 function localState(m, first) {
   if (m.cancel) return '正在取消…';
+  if (m.unsure) return '不確定有沒有送到。請按上面 CLI 核對，先不要重送';
   if (m.error) return '沒送出：' + m.error;
   if (first.id !== m.id && localStopped(first)) return '還沒送：先處理上面那句';
   if (Date.now() - m.at >= LOCAL_OLD) return '超過 7 天沒送出，已停止自動重送';
   if (slashLate(m)) return '指令還沒送出，請確認是否還要送';
+  if (localAway(m)) return '還沒送出，請確認是否還要送';
   if (retryAt.get(m.id)?.why) return retryAt.get(m.id).why + '，會自動再送';
   if (retryAt.has(m.id) || Date.now() - m.at > 4000 || !navigator.onLine) return '還沒確認送到，連上後自動送出，不會重複';
   return '';
@@ -3424,10 +3452,11 @@ function localHtml() {
   const rows = localShown();
   return rows.map(m => {
     const st = localState(m, rows[0]);
-    return `<div class="bub me sent">${esc(m.text)}</div>` + (st ? `<div class="sentnote act"><span>${esc(st)}</span>${m.cancel ? '' : `${m.error || (slashLate(m) && Date.now() - m.at < LOCAL_OLD) ? `<button type="button" data-retry="${m.id}">重試</button>` : ''}<button type="button" data-drop="${m.id}">取消這句</button>`}</div>` : '');
+    return (m.text ? `<div class="bub me sent">${esc(m.text)}</div>` : '') + (st ? `<div class="sentnote act"><span>${esc(st)}</span>${m.cancel ? '' : `${m.error || m.unsure || ((slashLate(m) || localAway(m)) && Date.now() - m.at < LOCAL_OLD) ? `<button type="button" data-retry="${m.id}">重試</button>` : ''}<button type="button" data-drop="${m.id}">${m.unsure ? '知道了' : '取消這句'}</button>`}</div>` : '');
   }).join('') + (rows.length && !rows.some(m => localState(m, rows[0])) ? '<div class="sentnote">傳送中…</div>' : '');
 }
 function localPaint() {
+  $('#localClear').disabled = !localRows().length;
   if (!CUR) return;
   const box = $('#msgs'), html = localHtml();
   let w = box.querySelector(':scope > .localbox');
@@ -3454,14 +3483,29 @@ function localAck(m, r) { // 主機收到了：從這台拿掉，泡泡原地留
 }
 async function transmit(m) {
   const now = () => localRows(m.key).find(x => x.id === m.id);
-  let r;
+  const again = !!m.tried, doubt = () => { const cur = now(); if (cur?.text) localSave({ ...cur, cancel: 0, unsure: 1 }); else if (cur) localDone(cur); };
+  let r, gone = false; // gone＝這次的要求已經送出門
   try {
-    r = m.cancel ? await api('/api/unqueue', { key: m.key, id: m.id, pending: true }) : await api('/api/send', { key: m.key, text: m.text, clientId: m.id });
+    // 送過的、還不知道主機認不認得編號的：先問，也順便確定連得到。中途換回舊主機就不能再送
+    if (again || !capsReady || !CAPS.sendIds) {
+      CAPS.sendIds = !!(await api('/api/caps')).sendIds;
+      const cur = now(); if (!cur || !!cur.cancel !== !!m.cancel) return;
+      if (!CAPS.sendIds && again && !m.hostId) return doubt();
+      if (!CAPS.sendIds && !again && m.page !== PAGE) return;
+    }
+    if (!m.cancel && !again) { const cur = now(); if (!cur || cur.cancel) return; localSave(m = { ...cur, tried: 1, host: HOSTAT }); } // 先記「送過」再送
+    gone = true;
+    const since = again ? { since: m.host || 0 } : {};
+    r = m.cancel ? await api('/api/unqueue', { key: m.key, id: m.hostId || m.id, pending: true, ...since }) : await api('/api/send', { key: m.key, text: m.text, clientId: m.id, ...since });
     if (!r || r.error) throw new Error(r?.error || '連線不穩');
   } catch (err) {
-    const cur = now();
+    const cur = now(), st = err.status || 0;
+    if (cur && gone && st === 410) return doubt(); // 主機也查不到有沒有送過
+    if (cur && gone && !CAPS.sendIds && !m.cancel) { // 舊主機：沒有明講「不收」的，都當成可能送到了
+      if (!(st >= 400 && st < 500)) return doubt();
+      if ([401, 408, 425, 429].includes(st)) localSave({ ...cur, tried: 0 });
+    }
     if (!cur || !!cur.cancel !== !!m.cancel) return; // 送的途中按了取消：下一輪改送取消
-    const st = err.status || 0;
     if (m.cancel && (st === 400 || st === 409)) { localDone(m); toast('來不及取消，這句已經送出去了'); lastSig = ''; loadMsgs(false); return; }
     if (!m.cancel && st === 400 && /不能從這裡打字/.test(err.message)) { // 對話關了：字放回輸入框
       qGiveBack(m.key, [m.text]); localDone(m);
@@ -3474,9 +3518,14 @@ async function transmit(m) {
     return;
   }
   const cur = now();
-  if (!cur || !!cur.cancel !== !!m.cancel) return;
+  if (!cur) return;
+  if (cur.cancel && !m.cancel && r.queued !== m.id) { // 舊主機收下後才按取消：排隊的用它給的編號收回，直接送進去的來不及
+    if (r.queued) localSave({ ...cur, hostId: r.queued }); else { localDone(m); toast('來不及取消，這句已經送出去了'); }
+    return;
+  }
+  if (!!cur.cancel !== !!m.cancel) return;
   if (!m.cancel) return localAck(m, r);
-  UNQ.add(m.id); localDone(m);
+  UNQ.add(m.hostId || m.id); localDone(m);
   if (localHere(m.key)) { msgApplied = ++msgSeq; lastSig = ''; loadMsgs(false); }
 }
 function localFlush(key, force = false) {
@@ -3500,10 +3549,19 @@ $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-drop],[data-retry],[data-seen]'); if (!b || !CUR) return;
   if (b.dataset.seen) { try { await api('/api/unqueue', { key: CUR.key, id: b.dataset.seen, seen: true }); lastSig = ''; loadMsgs(false); } catch (er) { toast(er.message); } return; }
   const m = localShown().find(x => x.id === (b.dataset.drop || b.dataset.retry)); if (!m) return;
-  delete m.error;
-  if (b.dataset.drop) m.cancel = true; else m.retry = Date.now();
-  localSave(m); retryAt.delete(m.id); localPaint(); localFlush(m.key, true);
+  if (b.dataset.drop) { if (!localCancel(m)) return; }
+  else { // 人確認過要送：不確定的那句重新算一次沒送過的
+    if (m.unsure || m.error) m.tried = 0;
+    delete m.error; delete m.unsure; m.page = PAGE; m.retry = Date.now(); localSave(m);
+  }
+  retryAt.delete(m.id); localPaint(); localFlush(m.key, true);
 });
+$('#localClear').onclick = () => {
+  const rows = localRows();
+  if (!rows.length || !confirm('還沒送到的話會從這台裝置拿掉，不再送出。確定嗎？')) return;
+  for (const m of rows) localCancel(m, ''); // 送過的只留編號去請主機取消，不留原文
+  reconnect(true);
+};
 window.addEventListener('online', () => reconnect(true));
 window.addEventListener('pageshow', () => reconnect(true));
 document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnect(true); });
@@ -3521,7 +3579,7 @@ async function sendMsg(how) {
   if (ATT.length) text = (text || '請看這些檔案') + '\n\n附檔：\n' + ATT.map(a => a.path).join('\n');
   const key = CUR.key, id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
   // 先存在這台、畫上泡泡、清空輸入框，再送。斷線就用同一個編號重送，主機收過的不會再做一次
-  localSave({ key, id, text, at: Date.now(), order: ++localOrder, before: sentRows(recentChats.get(key)?.items || [], text) });
+  localSave({ key, id, text, at: Date.now(), order: ++localOrder, page: PAGE, tried: 0, host: HOSTAT, before: sentRows(recentChats.get(key)?.items || [], text) });
   const box = $('#msgs'); box.querySelector('.empty')?.remove();
   localPaint(); box.scrollTop = box.scrollHeight;
   input.value = ''; input.style.height = 'auto';

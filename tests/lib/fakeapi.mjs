@@ -13,14 +13,15 @@ export function defaultState() {
     caps: {
       appName: '測試交接', accounts: [{ id: 'T', label: '測試帳', provider: 'claude', canLaunch: true, toDesktop: false, fromDesktop: false }],
       defaultAccountId: 'T', defaultWorkspaceId: 'ws', workspaces: [{ id: 'ws', label: 'ws' }], scheduleModes: { default: '跟開新對話一樣' },
-      artifacts: false, stt: false, usage: false, tickets: null, push: false, pushTest: false, quickModelChoices: false, role: false,
+      artifacts: false, stt: false, usage: false, tickets: null, push: false, pushTest: false, quickModelChoices: false, role: false, sendIds: true,
     },
     list: [{ key: KEY, acct: 'T', kind: 'claude', acctLabel: '測試帳', title: '測試對話', section: 'ws', status: 'idle', canType: true, where: '終端機', last: '', mtime: Date.now(), ctx: null, pinned: false }],
     items: [{ r: 'ai', t: '你好，我是假 AI', ts: new Date(Date.now() - 60000).toISOString() }],
     queue: [], status: 'idle', files: {},
     delay: {}, // 路徑 → 毫秒
     calls: [], // 每個 API 要求記一筆 { path, method, at, body }
-    onSend: null, // (body, state) => 回應物件
+    onSend: null, // (body, state) => 回應物件；帶 code 就用那個狀態碼
+    onUnqueue: null, now: null, // 取消時回什麼；now()＝主機的時間（回應的 Date 標頭）
     sttCount: 0,
     pins: {}, // 對話 key → 釘選的訊息
     notes: [], pending: [], // 通知欄：伺服器記的事件、開新對話的狀態
@@ -47,7 +48,7 @@ export async function startFakeApi(state = defaultState()) {
     let body = null; try { body = JSON.parse(raw.toString() || 'null'); } catch { }
     state.calls.push({ path: u.pathname, method: req.method, at: Date.now(), body, size: raw.length });
     const d = state.delay[u.pathname]; if (d) await sleep(d);
-    const json = (obj, code = 200) => { res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
+    const json = (obj, code = 200) => { res.writeHead(code, { ...(state.now ? { date: new Date(state.now()).toUTCString() } : {}), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); };
     if (u.pathname === '/' || u.pathname === '/index.html') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return res.end(state.html || html); } // state.html：測試模擬「頁面檔換新版」
     const i18n = u.pathname.match(/^\/i18n\/(en|translate)\.js$/);
     if (i18n) { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }); return res.end(fs.readFileSync(path.join(process.env.BRIDGE_TEST_INDEX ? path.dirname(process.env.BRIDGE_TEST_INDEX) : path.join(BRIDGE, 'public'), 'i18n', i18n[1] + '.js'))); }
@@ -63,7 +64,7 @@ export async function startFakeApi(state = defaultState()) {
       case '/api/screen': return json(state.screen || { text: 'ready\n> ' }); // state.screen：{ text, ask }（權限選單和它的指紋）
       case '/api/key': { const r = state.onKey ? state.onKey(body, state) : { ok: true }; return json(r, r?.code || (r?.error ? 400 : 200)); } // 按鍵回什麼（例 409 題目換了）
       case '/api/new': { const r = state.onNew ? state.onNew(body, state) : { name: 'new-1' }; return json(r, r?.error ? 400 : 200); } // 開新對話回什麼
-      case '/api/send': { const r = state.onSend ? state.onSend(body, state) : { ok: true }; return json(r, r?.error ? 400 : 200); } // 回 error 就當 400（模擬「不能從這裡打字」）
+      case '/api/send': { const r = state.onSend ? state.onSend(body, state) : { ok: true }; return json(r, r?.code || (r?.error ? 400 : 200)); } // 回 error 就當 400（模擬「不能從這裡打字」）
       case '/api/resume': { const r = state.onResume ? state.onResume(body, state) : { name: 'resume-1' }; return json(r, r?.error ? 400 : 200); }
       case '/api/msgpins': {
         const k = body?.key, l = (state.pins[k] || []).filter(p => p.id !== body.id);
@@ -88,7 +89,7 @@ export async function startFakeApi(state = defaultState()) {
         return json({ ok: true, ...c, model: (req.method === 'POST' ? body?.model : u.searchParams.get('model')) || '', windows: ['auto', '200k', '350k', '500k', '1m'] });
       }
       case '/api/switch/preview': return json(state.switchPreview || { ok: true, notes: [], from: {}, to: {} });
-      case '/api/unqueue': state.queue = state.queue.filter(q => q.id !== body?.id); return json({ ok: true });
+      case '/api/unqueue': if (state.onUnqueue) { const r = state.onUnqueue(body, state); return json(r, r?.code || (r?.error ? 400 : 200)); } state.queue = state.queue.filter(q => q.id !== body?.id); return json({ ok: true });
       case '/api/clis': return json({ list: [], role: null });
       case '/api/shared': return json(state.shared || { enabled: false, list: [] }); // 共用 Chrome：state.shared = { enabled, ready, token, noAsk, list }
       case '/api/usage': return json({ usage: state.usage || [], order: state.usageOrder ?? null });

@@ -20,7 +20,7 @@ const ready = () => waitFor(async () => (await I.get('/api/list')).json?.list?.s
 
 before(async () => {
   assert.equal(await prodCaps(), 200, '跑測試前正式機 3100 要活著');
-  I = await startInstance();
+  I = await startInstance({ env: ({ dirs }) => ({ NODE_OPTIONS: '--import ' + new URL('./fake/fs-trace.mjs', import.meta.url).href, FS_TRACE: path.join(dirs.tmp, 'fs.jsonl') }) });
   const sid = crypto.randomUUID(), cwd = I.dirs.ws;
   key = 'T:' + sid; ctrl = path.join(I.dirs.tmp, 'ctrl.txt'); log = path.join(I.dirs.tmp, 'log.jsonl'); file = path.join(I.dirs.data, 'queue.json');
   state('wait');
@@ -73,4 +73,16 @@ test('排隊紀錄檔壞掉：留底、照常開機、清單提醒，權限只�
   await ready();
   assert.ok(fs.readdirSync(I.dirs.data).some(f => f.startsWith('queue.json.broken-')), '壞掉的要留一份');
   assert.ok((await I.get('/api/list')).json.perfAlerts.some(x => x.type === 'outbox'));
+});
+
+test('收下之前真的寫進硬碟：先存好檔案內容、再換名、再存好資料夾', async () => {
+  state('wait'); await sleep(400);
+  const trace = path.join(I.dirs.tmp, 'fs.jsonl');
+  fs.writeFileSync(trace, '');
+  assert.ok((await I.post('/api/send', { key, text: '斷電也要在的話' })).json.queued);
+  const ops = fs.readFileSync(trace, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse).filter(x => x.p.startsWith(I.dirs.data) && (x.p === I.dirs.data || x.p.includes('queue.json')));
+  const renamed = ops.findIndex(x => x.op === 'rename');
+  assert.ok(renamed > 0, JSON.stringify(ops));
+  assert.ok(ops.slice(0, renamed).some(x => x.op === 'fsync' && x.p === ops[renamed].from), '換名前要先存好內容：' + JSON.stringify(ops));
+  assert.ok(ops.slice(renamed).some(x => x.op === 'fsync' && x.p === I.dirs.data), '換名後要存好資料夾：' + JSON.stringify(ops));
 });

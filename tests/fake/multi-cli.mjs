@@ -50,10 +50,12 @@ if (args[0] === 'login') {
     process.stdin.on('data',()=>note({ev:'unexpected'}));
     await new Promise(()=>stay());
   }
-  process.stdout.write(kind === 'codex' ? '  >_ OpenAI Codex (fake)\n\n› Ask Codex to do anything\n\n  ? for shortcuts\n' : '  Antigravity (fake)\n\n> Type your message\n');
   if (process.stdin.isTTY) process.stdin.setRawMode(true);
   process.stdin.setEncoding('utf8');
   let buf = '';
+  // 貼進來的字要畫在輸入框裡，跟真的 CLI 一樣：主機看到整句才會按 Enter
+  const draw = () => process.stdout.write('\x1b[H\x1b[2J' + (kind === 'codex' ? '  >_ OpenAI Codex (fake)\n\n› ' + (buf || 'Ask Codex to do anything') + '\n\n  ? for shortcuts\n' : '  Antigravity (fake)\n\n> ' + (buf || 'Type your message') + '\n'));
+  draw();
   process.stdin.on('data', d => {
     buf += d.replace(/\x1b\[20[01]~/g, '');
     let i;
@@ -63,6 +65,7 @@ if (args[0] === 'login') {
       note({ ev: 'line', text: line });
       if (line === '/quit') process.exit(0);
     }
+    draw();
   });
   stay();
 }
