@@ -82,7 +82,7 @@ context.exceptionHandler = { _, ex in print("JS錯誤", ex?.toString() ?? ""); f
 context.setObject(payload["/api/list"], forKeyedSubscript: "sample" as NSString)
 context.evaluateScript("""
     var LIST = sample.list, location = { hash:'' }, history={pushState(){}}, app={classList:{add(){},remove(){}}},
-        CUR = null, PENDNAME='', pendTimer=null, msgTimer=null, DOM = {classList:{contains(){return false}}};
+        CUR = null, PENDNAME='', LASTPEND=[], pendTimer=null, msgTimer=null, DOM = {classList:{contains(){return false}}};
     var chatVisit=0, recentChats=new Map(), quickTalk=noop, sayStop=noop, IN_MAC_APP=false,
         RESTORE_ROOM='', viewingSegment=false, paintWaitOpts=noop, document={hidden:false};
     function noop(){}
