@@ -15,7 +15,7 @@ const note = obj => { if (E.FAKE_MULTI_LOG) try { fs.appendFileSync(E.FAKE_MULTI
 const stay = () => setInterval(() => { }, 1 << 30);
 if (kind === 'agy' && args[0] === 'usage') {
   note({ ev: 'usage' });
-  if (fs.existsSync(path.join(E.HOME, '.gemini', 'fake-token'))) console.log('Gemini Models\tWeekly Limit Remaining\t61%\t2026-12-21T05:18:51Z');
+  if (fs.existsSync(path.join(E.HOME, '.gemini', 'fake-token'))) console.log('Gemini Models\tWeekly Limit Remaining\t61%\t' + new Date(Date.now() + 3 * 86400e3).toISOString()); // 重置時間要永遠在以後：寫死日期的話，過了那天伺服器就照「已重置」算成 0
   else console.log('Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.');
   process.exit(0);
 }
