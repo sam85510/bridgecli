@@ -118,51 +118,14 @@ test('主機說得出自己認編號；很久以前送過、主機已經忘記�
   await sleep(1500);
   assert.equal(count(old.text), 0);
 });
-test('輸入框裡有人打到一半的字：不貼、排隊、講得出在等什麼；清掉後自動送，長文照常', async () => {
-  const sid = crypto.randomUUID(), k = 'T:' + sid, c = path.join(I.dirs.tmp, 'box.txt'), l = path.join(I.dirs.tmp, 'box.jsonl');
-  const got = () => { try { return fs.readFileSync(l, 'utf8').trim().split('\n').map(JSON.parse).map(x => x.text); } catch { return []; } };
-  fs.writeFileSync(c, ''); fs.writeFileSync(path.join(path.dirname(chat), sid + '.jsonl'), '');
-  I.tmux('new-session', '-d', '-s', 'box', '-x', '120', '-y', '30', '-c', I.dirs.ws, '-e', `FAKE_CLI_CTRL=${c}`, '-e', `FAKE_CLI_LOG=${l}`,
-    '-e', `FAKE_SESSION_DIR=${path.join(I.dirs.cfg, 'sessions')}`, '-e', `FAKE_SID=${sid}`, process.execPath, path.join(FAKE, 'box-cli.mjs'));
-  await waitFor(async () => (await I.get('/api/list')).json?.list?.some(x => x.key === k && x.canType), { timeout: 15000, what: '對話可以打字' });
-  const view = async () => (await I.get('/api/msgs?key=' + encodeURIComponent(k))).json;
-  assert.equal((await I.post('/api/send', { key: k, text: '灰色建議句不算有字' })).json.ok, true);
-  assert.deepEqual(got(), ['灰色建議句不算有字']);
-  fs.writeFileSync(c, 'draft'); await waitFor(() => fs.readFileSync(c, 'utf8') === '');
-  const long = Array.from({ length: 40 }, (_, i) => `${i + 1}. 第 ${i + 1} 行`).join('\n');
-  assert.ok((await I.post('/api/send', { key: k, text: '舊網頁送的' })).json.queued, '舊網頁也排隊');
-  assert.equal((await I.post('/api/send', { key: k, text: long, clientId: id() })).status, 200);
-  await sleep(6000);
-  assert.deepEqual(got().slice(1), []);
-  assert.equal((await view()).draft, true); assert.equal((await view()).queue.length, 2);
-  assert.match(I.tmux('capture-pane', '-p', '-t', 'box'), /❯.還沒打完的草稿\s*\n/);
-  fs.writeFileSync(c, 'clear');
-  await waitFor(() => got().length === 3, { timeout: 20000, what: '清掉後兩句都送出' });
-  assert.deepEqual(got().slice(1), ['舊網頁送的', long]);
-  assert.ok(!(await view()).draft);
-});
-
 test('舊網頁直接送、結果不明：不能回成功，字留在它的輸入框；換新網頁也看得到這句要核對', async () => {
-  const sid = crypto.randomUUID(), k = 'T:' + sid, c = path.join(I.dirs.tmp, 'deaf.txt'), l = path.join(I.dirs.tmp, 'deaf.jsonl');
-  fs.writeFileSync(c, 'deaf'); fs.writeFileSync(path.join(path.dirname(chat), sid + '.jsonl'), '');
-  I.tmux('new-session', '-d', '-s', 'deaf', '-x', '120', '-y', '30', '-c', I.dirs.ws, '-e', `FAKE_CLI_CTRL=${c}`, '-e', `FAKE_CLI_LOG=${l}`,
+  const sid = crypto.randomUUID(), k = 'T:' + sid, c = path.join(I.dirs.tmp, 'stuck.txt'), l = path.join(I.dirs.tmp, 'stuck.jsonl');
+  fs.writeFileSync(c, 'stuck'); fs.writeFileSync(path.join(path.dirname(chat), sid + '.jsonl'), '');
+  I.tmux('new-session', '-d', '-s', 'stuck', '-x', '120', '-y', '30', '-c', I.dirs.ws, '-e', `FAKE_CLI_CTRL=${c}`, '-e', `FAKE_CLI_LOG=${l}`,
     '-e', `FAKE_SESSION_DIR=${path.join(I.dirs.cfg, 'sessions')}`, '-e', `FAKE_SID=${sid}`, process.execPath, path.join(FAKE, 'box-cli.mjs'));
   await waitFor(async () => (await I.get('/api/list')).json?.list?.some(x => x.key === k && x.canType) && !fs.readFileSync(c, 'utf8'), { timeout: 15000, what: '對話可以打字' });
   const r = await I.post('/api/send', { key: k, text: '舊網頁的不明句' });
   assert.equal(r.status, 409, r.text); assert.match(r.json.error, /不確定有沒有送到/);
   const j = (await I.get('/api/msgs?doubt=1&key=' + encodeURIComponent(k))).json;
   assert.ok(j.receipts.some(x => x.text === '舊網頁的不明句' && x.uncertain));
-});
-
-test('剛開的對話、畫面還很空：長句少了開頭就不按 Enter，不能當成框太高要捲動', async () => {
-  const sid = crypto.randomUUID(), k = 'T:' + sid, c = path.join(I.dirs.tmp, 'behead.txt'), l = path.join(I.dirs.tmp, 'behead.jsonl');
-  fs.writeFileSync(c, 'behead'); fs.writeFileSync(path.join(path.dirname(chat), sid + '.jsonl'), '');
-  I.tmux('new-session', '-d', '-s', 'behead', '-x', '120', '-y', '50', '-c', I.dirs.ws, '-e', `FAKE_CLI_CTRL=${c}`, '-e', `FAKE_CLI_LOG=${l}`,
-    '-e', `FAKE_SESSION_DIR=${path.join(I.dirs.cfg, 'sessions')}`, '-e', `FAKE_SID=${sid}`, process.execPath, path.join(FAKE, 'box-cli.mjs'));
-  await waitFor(async () => (await I.get('/api/list')).json?.list?.some(x => x.key === k && x.canType) && !fs.readFileSync(c, 'utf8'), { timeout: 15000, what: '對話可以打字' });
-  const long = Array.from({ length: 80 }, (_, i) => `第${i}句不一樣`).join('，');
-  assert.equal((await I.post('/api/send', { key: k, text: long, clientId: id() })).status, 200);
-  await waitFor(async () => (await I.get('/api/msgs?doubt=1&key=' + encodeURIComponent(k))).json.receipts?.some(x => x.text === long && x.uncertain), { timeout: 15000, what: '標成不確定' });
-  assert.equal(fs.existsSync(l), false, '沒有送出去');
-  assert.match(I.tmux('capture-pane', '-p', '-t', 'behead'), /❯.不一樣，第2句/, '字真的貼進去了');
 });

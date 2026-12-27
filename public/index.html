@@ -3111,7 +3111,7 @@ async function loadMsgs(first) {
     const queued = (j.queue || []).filter(q => !soon(q)), going = [...(j.queue || []).filter(soon), ...checking];
     const doubt = (j.receipts || []).filter(x => x.uncertain);
     const sent = [...(j.receipts || []).filter(x => !x.uncertain).map(x => ({ text: x.text, slow: Date.now() - x.at > 90e3 })), ...sentLeft(key, j.items), ...going.map(q => ({ text: q.text }))];
-    const sig2 = [sig, sent.length, sent.some(x => x.slow), queued.length, doubt.map(x => x.id).join(','), !!j.wait, !!j.draft].join(':');
+    const sig2 = [sig, sent.length, sent.some(x => x.slow), queued.length, doubt.map(x => x.id).join(','), !!j.wait].join(':');
     if (sig2 === lastSig) { localPaint(); return; }
     lastSig = sig2;
     saveTalk(key, j.items);
@@ -3123,7 +3123,7 @@ async function loadMsgs(first) {
       + queued.map(q => `<div class="bub me queued"><span>${esc(q.text)}</span><button data-unq="${esc(q.id)}" aria-label="收回">${icon('close')}</button></div>`).join('')
       + sent.map(x => `<div class="bub me sent">${esc(x.text)}</div>`).join('')
       + (sent.length ? `<div class="sentnote">${sent.some(x => x.slow) ? '送出了，紀錄裡還沒出現；可按上面 CLI 看看' : '已送出，等它收到…'}</div>` : '')
-      + (queued.length ? `<div class="qnote">${j.wait ? '請先回答上面的問題，這幾句會等你答完再送；按叉號收回' : j.draft ? '電腦上的輸入框裡有還沒送出的字，送出或清掉後就會自動送；按叉號收回' : !j.alive && j.status !== 'sleep' ? '對話關了，排隊的這幾句還沒送出；接回後會自動送出，按叉號收回' : j.status === 'sleep' ? '還沒送出：對話叫醒後會照順序送出；按叉號收回' : '它還在忙，做完會自動送出；按叉號收回'}</div>` : '')
+      + (queued.length ? `<div class="qnote">${j.wait ? '請先回答上面的問題，這幾句會等你答完再送；按叉號收回' : !j.alive && j.status !== 'sleep' ? '對話關了，排隊的這幾句還沒送出；接回後會自動送出，按叉號收回' : j.status === 'sleep' ? '還沒送出：對話叫醒後會照順序送出；按叉號收回' : '它還在忙，做完會自動送出；按叉號收回'}</div>` : '')
       + (j.status === 'busy' ? busyLine(j.items) : '')
       + (!j.alive ? '<div class="fold"><span>這個對話已經關了</span></div>' : '')
       + swWaitHtml(key)

@@ -29,7 +29,7 @@ import {
   usableDir, validKey, workspaces, writeJSONAtomic
 } from './lib/core/runtime.mjs';
 import {
-  GEM_BUSY, boxScreen, capture, changedFiles, cliProcess, cliProcs, codexEntries, codexScreenErr,
+  GEM_BUSY, capture, changedFiles, cliProcess, cliProcs, codexEntries, codexScreenErr,
   connectTerminal, descendants, fillProcs, gQuota, geminiEntries, isBorn, jsonStr, lastSettings, listLimit,
   modelLabel, newId, parse, parseCodex, parseGemini, paste, promptSuggestion, psWithStart, readTail,
   resumedCodex, resumedGemini, tm, tmuxPanes, transcriptPath, withResumeNotes
@@ -39,7 +39,7 @@ import {
   connectSessions, cuLockTick, dedupeClaude, deliver, editSecs, findRollout, findSession,
   firstLine, hasTalks, invalidateList, killManaged, lastLine, lastTalkOf, listBorn, listCwd, listFile, listPane, listPid,
   listRefresh, listSessions, listShared, listedTranscript, movedKey, newInflight, newTask, notifyManager, oldNewId,
-  oldSessions, originalKey, pendWhat, pending, readerFor, renameTick, secOrder, sendToDesktop,
+  oldSessions, originalKey, pendWhat, pending, readerFor, renameInto, renameTick, secOrder, sendToDesktop,
   stamp, trialMay, unlinking
 } from './lib/core/sessions.mjs';
 import {
@@ -671,7 +671,7 @@ registerSessions(on, {
   ACCOUNTS, ACCTS, CLOSING, LIVE, QDONE, SOCKET, TOO_OLD, TRIAL, TRIAL_NO, WAKING, body, chainOf, chainSegs, invalidateList, sleepRows,
   claudeResumeTargets, closeScheduledRun, closeTask, defaultAccount, directLocal, doneRows, findSession,
   forgetLive, fromDesktopFor, integrationArgv, jsonStr, killManaged, listSessions, newInflight,
-  newTask, oldSessions, paste, pending, qDone, queue, queuedIn, readSchedules, readTail, resumedCodex,
+  newTask, oldSessions, paste, pending, renameInto, qDone, queue, queuedIn, readSchedules, readTail, resumedCodex,
   resumedGemini, saveQueue, scheduledKey, send, sendToDesktop, sessionId, sleep, spawnTask,
   stopDesktopCopy, switchPreview, switchTask, tooOld, transcriptPath, trialBeforeExit, trialResume,
   checkedTarget, wakeSession
@@ -686,7 +686,7 @@ registerCommands(on, {
   touchSchedule, trialMay, checkedTarget, usageSend, visiblePane, wakeSession, withCfgLock
 });
 registerMessages(on, {
-  ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, b_key, boxScreen, capture, changedFiles,
+  ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, b_key, capture, changedFiles,
   claudeResumeTargets, codexScreenErr, findSession, fromDesktopFor, gQuota, hasTalks, isSwitchPrompt,
   lastSettings, listFile, listedTranscript, modeOf, modelLabel, msgPinsOf, promptSuggestion, queue,
   readerFor, saveQueue, scheduledWait, send, tm, transcriptPath, usableDir, withResumeNotes

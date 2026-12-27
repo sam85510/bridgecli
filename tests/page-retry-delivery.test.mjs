@@ -274,13 +274,6 @@ test('設定裡看得到「待送的話」存在哪，按清除就從這台拿�
     assert.deepEqual(x.done, []); assert.equal(asked.length, 2, '別的分頁可能送過，兩句都請主機取消');
   } finally { await x.close(); }
 });
-test('輸入框裡有別人的字：說清楚在等什麼', async () => {
-  const st = defaultState(); st.msgsBy[KEY] = { queue: [{ id: 'q1', text: '在排隊的' }], draft: true };
-  const x = await open(st);
-  try { await x.page.waitFor("/輸入框裡有還沒送出的字/.test(document.querySelector('#msgs .qnote')?.textContent || '')", { timeout: 6000 }); }
-  finally { await x.close(); }
-});
-
 test('更新前就留在這台裝置的句子（沒有「送過」記號）：取消時照樣去請主機取消', async () => {
   const asked = [], st = { ...defaultState(), onUnqueue: b => { asked.push(b.id); return { ok: true }; } };
   const x = await open(st);
