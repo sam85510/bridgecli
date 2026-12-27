@@ -2,7 +2,8 @@
 "note": "Input boxes captured from real CLIs with tmux capture-pane -e -J. Only the box is kept; the status line is replaced.",
 "versions": {
 "claude": "2.1.354",
-"codex": "0.179.0"
+"codex": "0.179.0",
+"gemini": "1.6.4 (agy)"
 },
 "boxes": {
 "claude": {
@@ -1101,6 +1102,204 @@
 "screen": "\u001b[38;2;128;128;128m────────────\n\u001b[1m\u001b[39m›\u001b[0m 草稿新的一句\n\u001b[38;2;128;128;128m────────────\n\u001b[39m  \u001b[38;2;108;210;244mMODEL\u001b[39m · Context"
 }
 }
+},
+"gemini": {
+"120x40": {
+"empty": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;66mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\n\u001b[38;5;254m────────────\n\u001b[38;5;66m? for shortcuts\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"bang": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m !ls -la\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"bar": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m |\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"cjk": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 中文，ＡＢ！「測試」。\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"emoji": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 好👍🏽 謝謝🇹🇼\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"file": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m @README.md 看一下\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"hidden": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m\n  第二行有字\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"mid-gt": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 看這段\n  > 引用的字\n  最後一行\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"multi": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 第一行\n  第二行 abc\n  第三行\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"one": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 甲\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"slash": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;32m/help\u001b[39m 請看\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"slashonly": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;32m/help\u001b[39m\n\u001b[38;5;254m────────────\n\u001b[38;5;32m> /help\u001b[39m  \u001b[38;5;60mShow available commands and keybindings\u001b[39m\n  \u001b[1m\u001b[38;5;32m↑/↓\u001b[0m\u001b[38;5;66m Navigate · \u001b[1m\u001b[38;5;32menter\u001b[0m\u001b[38;5;66m Select · \u001b[1m\u001b[38;5;32mtab\u001b[0m\u001b[38;5;66m Complete\nesc to cancel\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"spaces": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 甲  乙    丙\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"start-gt": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m > 引用開頭\n  第二行\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"start-num": {
+"above": 11,
+"rows": 40,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 1. 第一\n  2. 第二\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+}
+},
+"80x24": {
+"empty": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;66mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\n\u001b[38;5;254m────────────\n\u001b[38;5;66m? for shortcuts\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"bang-draft": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m !甲\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"bang": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m !ls -la\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"bar": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m |\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"draft-short": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 草稿新的一句\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"hidden": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m\n  第二行有字\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"mid-prompt": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 看這段\n  ❯ 甲\n  › 乙\n  完\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"mid-rule": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 上面\n  ────────────\n  下面\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"multi": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 第一行\n  第二行 abc\n  第三行\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"one": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 甲\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"slash": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;32m/help\u001b[39m 請看\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"slashonly": {
+"above": 11,
+"rows": 24,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;32m/help\u001b[39m\n\u001b[38;5;254m────────────\n\u001b[38;5;32m> /help\u001b[39m  \u001b[38;5;60mShow available commands and keybindings\u001b[39m\n  \u001b[1m\u001b[38;5;32m↑/↓\u001b[0m\u001b[38;5;66m Navigate · \u001b[1m\u001b[38;5;32menter\u001b[0m\u001b[38;5;66m Select · \u001b[1m\u001b[38;5;32mtab\u001b[0m\u001b[38;5;66m Complete\nesc to cancel\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+}
+},
+"45x50": {
+"empty": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;66mAuto mode: edits & safe commands auto-a...\n\u001b[38;5;254m────────────\n\u001b[38;5;66m? for shortcuts"
+},
+"bang": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m !ls -la\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"draft-short": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 草稿新的一句\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"emoji": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 好👍🏽 謝謝🇹🇼\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"hidden-short": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m\n  草稿新的一句\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"hidden": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m\n  第二行有字\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"multi": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 第一行\n  第二行 abc\n  第三行\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"one": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 甲\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"slash": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m \u001b[38;5;32m/help\u001b[39m 請看\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"spaces": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 甲  乙    丙\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+},
+"wrap": {
+"above": 17,
+"rows": 50,
+"screen": "\u001b[38;5;254m────────────\n\u001b[38;5;32m>\u001b[39m 這是一段用來看折行的長句子，裡面有\n  English words、數字 12345\n  和全形標點（像這樣）；這是一段用來看折行的\n  長句子，裡面有 English words、數字 12345\n  和全形標點（像這樣）；這是一段用來看折行的\n  長句子，裡面有 English words、數字 12345\n  和全形標點（像這樣）；這是一段用來看折行的\n  長句子，裡面有 English words、數字 12345\n  和全形標點（像這樣）；這是一段用來看折行的\n  長句子，裡面有 English words、數字 12345\n  和全形標點（像這樣）；\n\u001b[38;5;254m────────────\n\u001b[39m      \u001b[38;5;166mauto\u001b[38;5;66m · model"
+}
+}
 }
 },
 "texts": {
@@ -1150,6 +1349,8 @@
 "bang-draft": [
 "!",
 "甲"
-]
+],
+"file": "@README.md 看一下",
+"slashonly": "/help"
 }
 }

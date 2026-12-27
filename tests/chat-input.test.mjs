@@ -220,3 +220,31 @@ test('沒有框線的舊版面：我們自己的字有空行、或某一行剛�
   for (const text of ['第一段\n\n第二段', '比較這兩個\nGPT-6 和別家\n哪個好', '看\n? for shortcuts 是什麼意思']) for (const foot of ['\n\n  ? for shortcuts', '\n' + edge + '\n  GPT-6.3 high · Context 90% left', '\n\n  沒看過的狀態列'])
     assert.deepEqual(await press(text, '› Ask Codex to do anything' + foot, '› ' + text.replaceAll('\n', '\n  ') + foot), { put: 1, enter: 1, ok: true }, text + foot);
 });
+
+// ---------- Gemini：空框提示跟著配色主題換顏色，跟下面狀態列同一個顏色 ----------
+const gem = (body, foot = `\x1b[38;5;66m? for shortcuts\x1b[39m      \x1b[38;5;166mauto\x1b[38;5;66m · model`, mark = '\x1b[38;5;32m') => `\x1b[38;5;254m${edge}\n${mark}>\x1b[39m ${body}\n\x1b[38;5;254m${edge}\n${foot}`;
+const AUTO = 'Auto mode: edits & safe commands auto-approved (shift+tab to cycle)';
+test('Gemini 空框提示：換別的配色、換沒看過的句子，只要跟狀態列同色就不算草稿', () => {
+  for (const ink of ['38;5;66', '38;5;108', '38;2;90;140;200', '36']) {
+    const foot = `\x1b[${ink}m? for shortcuts\x1b[39m`;
+    for (const words of [AUTO, 'A hint nobody has seen yet']) assert.equal(hasDraft(gem(`\x1b[${ink}m${words}`, foot)), false, ink + words);
+  }
+});
+test('Gemini 空框提示：顏色看不出來時認句子，太窄被截短的也認', () => {
+  for (const words of [AUTO, 'Auto mode: edits & safe commands auto-a...', 'Plan mode: research & plan only (shift+tab to cycle)', 'Accept-edits mode: file edits auto-approved (shift+tab to cycle)', 'Best-of-N mode: parallel arms, /model to pick models (shift+tab to cycle)'])
+    assert.equal(hasDraft(gem(words, '? for shortcuts')), false, words);
+});
+test('Gemini 有顏色但跟誰都對不上：拿不準，貼之前照送；貼完不是整句就不按', async () => {
+  const odd = gem('\x1b[38;5;200mSomething new');
+  assert.equal(hasDraft(odd), false);
+  assert.deepEqual(await press('乙', odd, gem('\x1b[38;5;200mSomething new\x1b[39m乙')), { put: 1, enter: 0, ok: false });
+});
+test('Gemini 人打的字：預設色、CLI 自己上色的指令、跟狀態列同色的 / 和 @，都算草稿', () => {
+  for (const body of ['草稿', 'Auto mode: 這樣改好嗎', '\x1b[38;5;32m/help\x1b[39m', '\x1b[38;5;66m/help\x1b[39m', '\x1b[38;5;66m@README.md\x1b[39m', '\x1b[38;5;66m甲\x1b[39m 乙', '!ls'])
+    assert.equal(hasDraft(gem(body)), true, body);
+});
+test('Gemini 的配色剛好讓打的字跟狀態列同色：貼完看到整句照按', async () => {
+  const say = '\x1b[38;5;66m要送的話';
+  assert.deepEqual(await press('要送的話', gem('\x1b[38;5;66m' + AUTO), gem(say)), { put: 1, enter: 1, ok: true });
+  assert.deepEqual(await press('要送的話', gem('\x1b[38;5;66m' + AUTO), gem('\x1b[38;5;66m草稿要送的話')), { put: 1, enter: 0, ok: false });
+});
