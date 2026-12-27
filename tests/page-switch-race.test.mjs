@@ -203,7 +203,7 @@ test('第 12 題：送出還沒回應時接著打的下一句不會被清掉，�
     await page.eval(`sendMsg(); 0`);
     await sleep(300);
     await typeIn(page, '第二句');
-    await page.waitFor(`!sending`, { timeout: 4000, what: '送出回來' });
+    await page.waitFor(`!inFlight.size`, { timeout: 4000, what: '送出回來' });
     await sleep(200);
     assert.equal(await page.eval(`document.getElementById('input').value`), '第二句', '下一句留著');
     assert.equal(await page.eval(`JSON.parse(localStorage.getItem('bdrafts') || '{}')[${JSON.stringify(KC)}]?.t`), '第二句', '草稿有存');
@@ -211,7 +211,7 @@ test('第 12 題：送出還沒回應時接著打的下一句不會被清掉，�
   } finally { await done(); }
 });
 
-test('第 12 題：在原本那句後面接著打，只清掉送出的那句', async () => {
+test('第 12 題：按送出馬上清空，接著打的那句不會跟送出的混在一起', async () => {
   const { api, page, done } = await open();
   try {
     api.state.delay['/api/send'] = 1500;
@@ -220,8 +220,10 @@ test('第 12 題：在原本那句後面接著打，只清掉送出的那句', a
     await typeIn(page, '第一句');
     await page.eval(`sendMsg(); 0`);
     await sleep(300);
-    await typeIn(page, '第一句\n第二句');
-    await page.waitFor(`!sending`, { timeout: 4000, what: '送出回來' });
+    // 按送出的當下框就清空了，接著打的從空的框開始
+    assert.equal(await page.eval(`document.getElementById('input').value`), '');
+    await typeIn(page, '第二句');
+    await page.waitFor(`!inFlight.size`, { timeout: 4000, what: '送出回來' });
     assert.equal(await page.eval(`document.getElementById('input').value`), '第二句');
   } finally { await done(); }
 });

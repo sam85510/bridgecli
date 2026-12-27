@@ -612,6 +612,9 @@ body:has(#pendSheet.show) #newbar{display:none}
 .qnote{align-self:flex-end;font-size:12px;color:var(--muted);margin-top:-6px}
 .bub.me.sent{opacity:.75}
 .sentnote{align-self:flex-end;font-size:12px;color:var(--muted);margin-top:-6px}
+.sentnote.act{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px 12px;max-width:min(86%,560px);text-align:right}
+.sentnote button{color:var(--hot);background:transparent;border:0;padding:8px 4px;font-size:13px}
+.localbox{display:contents}
 .ro .cmdrow{justify-content:center;margin-top:8px}
 .ro .cmdrow button{border:1px solid var(--accent);color:var(--accent);background:var(--card);border-radius:10px;padding:6px 14px;font-size:15px}
 .ro .cmdrow button:disabled,#goOld:disabled{opacity:.45;filter:grayscale(1);cursor:default}
@@ -2222,20 +2225,26 @@ async function api(p, body, ms = 12000) {
   const headers = {};
   if (p.startsWith('/api/schedules') || p.startsWith('/api/artifacts')) headers['x-local'] = '1';
   if (body) headers['content-type'] = 'application/json';
-  try { r = await fetch(p, { signal: ctl.signal, headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }); }
+  let j = null;
+  try {
+    r = await fetch(p, { signal: ctl.signal, headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) });
+    // 內容收到一半卡住也要算逾時，不然會一直等
+    j = await r.json().catch(e => { if (e?.name === 'AbortError') throw e; return null; });
+  }
   catch (e) {
 
     if (e?.name === 'AbortError' && navigator.onLine) throw new Error('電腦在忙，回得比較慢，等一下再試');
     setOffline(true, navigator.onLine ? '手機有開 Tailscale 嗎？電腦有開著嗎？連上後會自動恢復。' : '手機沒有網路。連上後會自動恢復。'); throw new Error('連不到電腦');
   }
   finally { clearTimeout(to); }
-  if (r.status === 502 || r.status === 503 || r.status === 504) { setOffline(true, '電腦連得到，但 BridgeCLI 尚未開啟。'); throw new Error('交接程式沒在跑'); }
+  // 送字、收回時主機自己回的「等一下」（有寫原因）不是斷線
+  const busy = r.status === 503 && j?.error && (p === '/api/send' || p === '/api/unqueue');
+  if (!busy && (r.status === 502 || r.status === 503 || r.status === 504)) { setOffline(true, '電腦連得到，但 BridgeCLI 尚未開啟。'); throw new Error('交接程式沒在跑'); }
   // 網路斷一半時回應只收到一截、讀不成資料：當成連不到，等連回來自動恢復（以前會把清單弄壞、整頁卡死要重新整理）
-  const j = await r.json().catch(() => null);
   if (!j && r.ok) { setOffline(true, '連線不穩，資料沒收完整。連上後會自動恢復。'); throw new Error('連線不穩'); }
   setOffline(false);
-  if (r.status === 401 && p !== '/api/login') { showLogin(j?.passwordLogin); throw new Error('要登入'); }
-  if (!r.ok) throw new Error(j?.error || r.status);
+  if (r.status === 401 && p !== '/api/login') { showLogin(j?.passwordLogin); throw Object.assign(new Error('要登入'), { status: 401 }); }
+  if (!r.ok) throw Object.assign(new Error(j?.error || r.status), { status: r.status });
   return j;
 }
 // 邀請按星星：開好第 3 個對話後出現一次；按「去按星星」或「不用了」就永遠不再出現
@@ -2645,7 +2654,7 @@ async function refresh() {
       await new Promise(r => setTimeout(r, 400));
     }
     if (seq < refreshApplied) return; refreshApplied = seq;
-    LIST = j.list; FOLDED = Array.isArray(j.folded) ? j.folded : []; ORDER = j.order || []; applyPinLocal(); renderList(); renderPending(j.pending || []); rejoinTick(j.pending || []); NOTESRV = Array.isArray(j.notes) ? j.notes : []; if (Array.isArray(j.lpins)) LPALL = j.lpins; renderNotes(); pfStrip(j.perfAlerts); sysPaint(j.sys);
+    LIST = j.list; FOLDED = Array.isArray(j.folded) ? j.folded : []; if (!localReady) { localReady = true; setTimeout(() => reconnect(true)); } ORDER = j.order || []; applyPinLocal(); renderList(); renderPending(j.pending || []); rejoinTick(j.pending || []); NOTESRV = Array.isArray(j.notes) ? j.notes : []; if (Array.isArray(j.lpins)) LPALL = j.lpins; renderNotes(); pfStrip(j.perfAlerts); sysPaint(j.sys);
     if (CUR && !viewingSegment) {
       const next = roomTarget(CUR.key);
       if (next && next.key !== CUR.key && (next.startKey === CUR.key || next.roomKeys?.includes(CUR.key) || next.childKeys?.includes(CUR.key))) {
@@ -3011,7 +3020,8 @@ document.addEventListener('click', e => {
 });
 
 const SENT = {}, QSEEN = {}, UNQ = new Set(); // 剛送出、紀錄裡還沒看到的訊息（依對話）；上次看到的排隊；自己收回的排隊
-const sentKey = t => String(t || '').replace(/\s+/g, '').slice(0, 60);
+const sentKey = t => String(t || '').replace(/\s+/g, ''); // 比整句：只比開頭的話，開頭一樣的兩句會互相抵掉，剛送的那句就不見了
+const sentRows = (items, text) => { const k = sentKey(text); return items.filter(m => m.r === 'me' && sentKey(m.t) === k).map(m => String(m.ts || '')); };
 // 排隊的字沒送出就不見了：放回那個對話的輸入框（已經有同樣的字就不重複放），跳一句講清楚
 function qGiveBack(key, texts) {
   if (!(CUR && CUR.key === key)) draftsSync(); // 別的對話：先跟裝置上存的合併，才不會蓋掉別的分頁的草稿
@@ -3027,9 +3037,16 @@ function qGiveBack(key, texts) {
 const tsMs = v => typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v || '') || 0;
 function sentLeft(key, items) {
   const l = SENT[key]; if (!l || !l.length) return [];
-  const t0 = Math.min(...l.map(x => x.at)) - 120e3; // 手機和電腦時間可能差一點，放寬 2 分鐘
-  const mine = items.filter(m => m.r === 'me' && (!m.ts || tsMs(m.ts) >= t0)).map(m => sentKey(m.t));
-  SENT[key] = l.filter(x => { const k = sentKey(x.text); const i = mine.findIndex(t => t && (t.startsWith(k) || k.startsWith(t))); if (i >= 0) { mine.splice(i, 1); return false; } return Date.now() - x.at < 10 * 60e3; });
+  // 只認送出後才多出來的同一句；同一句連送兩次時，一筆紀錄只抵掉一個泡泡
+  const used = new Map();
+  SENT[key] = l.filter(x => {
+    const k = sentKey(x.text), rows = sentRows(items, x.text);
+    for (const ts of [...(x.before || []), ...(used.get(k) || [])]) { const n = rows.indexOf(ts); if (n >= 0) rows.splice(n, 1); }
+    const hit = rows.find(ts => !tsMs(ts) || tsMs(ts) >= x.at - 120e3); // 手機和電腦時間可能差一點，放寬 2 分鐘
+    if (hit === undefined) return Date.now() - x.at < 10 * 60e3;
+    used.set(k, [...(used.get(k) || []), hit]);
+    return false;
+  });
   return SENT[key].map(x => ({ text: x.text, slow: Date.now() - x.at > 90e3 }));
 }
 async function loadMsgs(first) {
@@ -3067,30 +3084,46 @@ async function loadMsgs(first) {
     const qNow = (j.queue || []).map(q => q.id), qPrev = QSEEN[key] || [];
 
     // 送出 sent（或紀錄裡已經有這句）才寫「已送出」；收回、搬到接回的新對話不用講；其他＝沒送出，把字放回輸入框並說清楚
-    const qHow = Object.fromEntries((j.qdone || []).map(x => [x.id, x.how])), mineNow = new Set(j.items.filter(m => m.r === 'me').slice(-30).map(m => sentKey(m.t))), qBack = [];
+    // 新主機另外給 receipts（送進去了、但對話紀錄還沒出現的），由主機核對；舊主機沒有，才用這邊記的 SENT
+    const qHow = Object.fromEntries((j.qdone || []).map(x => [x.id, x.how])), hosted = Array.isArray(j.receipts), qBack = [], checking = [];
     qPrev.forEach(q => {
-      if (qNow.includes(q.id) || UNQ.has(q.id)) return;
-      const how = !Array.isArray(j.qdone) || mineNow.has(sentKey(q.text)) ? 'sent' : qHow[q.id] || 'lost';
-      if (how === 'sent') { if (!q.text.startsWith('/')) (SENT[key] ||= []).push({ text: q.text, at: Date.now() }); }
+      if (qNow.includes(q.id)) { delete q.missing; return; }
+      if (UNQ.has(q.id)) return;
+      let how = qHow[q.id];
+      if (!how) {
+        const rows = sentRows(j.items, q.text);
+        for (const ts of q.before || []) { const n = rows.indexOf(ts); if (n >= 0) rows.splice(n, 1); }
+        if (rows.length || !Array.isArray(j.qdone)) how = 'sent';
+        else if (Date.now() - (q.missing ??= Date.now()) < 2000) { checking.push(q); return; } // 這次讀到的可能剛好早一步，再看一次才下結論
+      }
+      if (how === 'sent') { if (!hosted && !q.text.startsWith('/')) (SENT[key] ||= []).push({ text: q.text, at: Date.now(), before: q.before }); }
       else if (how !== 'unqueued' && how !== 'moved') qBack.push(q.text);
     });
     if (qBack.length) qGiveBack(key, qBack);
-    QSEEN[key] = (j.queue || []).map(q => ({ id: q.id, text: q.text }));
-    const sent = sentLeft(key, j.items);
-    if (sig + ':' + sent.length + ':' + sent.some(x => x.slow) === lastSig) return; lastSig = sig + ':' + sent.length + ':' + sent.some(x => x.slow);
+    QSEEN[key] = (j.queue || []).map(q => qPrev.find(x => x.id === q.id) || { id: q.id, text: q.text, before: sentRows(j.items, q.text), at: 0 }).concat(checking);
+    // 剛送出、馬上就會進去的，先畫成跟「已送出」一樣，不要閃一下排隊的樣子；超過 2.5 秒還在排才換
+    const soon = q => q.sending || (!j.wait && j.alive && j.status !== 'sleep' && Date.now() - (QSEEN[key].find(x => x.id === q.id)?.at || 0) < 2500);
+    const queued = (j.queue || []).filter(q => !soon(q)), going = [...(j.queue || []).filter(soon), ...checking];
+    const doubt = (j.receipts || []).filter(x => x.uncertain);
+    const sent = [...(j.receipts || []).filter(x => !x.uncertain).map(x => ({ text: x.text, slow: Date.now() - x.at > 90e3 })), ...sentLeft(key, j.items), ...going.map(q => ({ text: q.text }))];
+    const sig2 = [sig, sent.length, sent.some(x => x.slow), queued.length, doubt.map(x => x.id).join(','), !!j.wait].join(':');
+    if (sig2 === lastSig) { localPaint(); return; }
+    lastSig = sig2;
     saveTalk(key, j.items);
     const box = $('#msgs'), atEnd = first || !!box.querySelector('.empty') || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
     MSGMAP = new Map();
     const chainH = chainHtml(key);
     box.innerHTML = chainH + talkHtml(j.items)
-      + (j.queue || []).map(q => `<div class="bub me queued"><span>${esc(q.text)}</span><button data-unq="${esc(q.id)}" aria-label="收回">${icon('close')}</button></div>`).join('')
+      + doubt.map(x => `<div class="bub me sent">${esc(x.text)}</div><div class="sentnote act"><span>不確定有沒有送到。請按上面 CLI 核對，先不要重送</span><button type="button" data-seen="${esc(x.id)}">知道了</button></div>`).join('')
+      + queued.map(q => `<div class="bub me queued"><span>${esc(q.text)}</span><button data-unq="${esc(q.id)}" aria-label="收回">${icon('close')}</button></div>`).join('')
       + sent.map(x => `<div class="bub me sent">${esc(x.text)}</div>`).join('')
       + (sent.length ? `<div class="sentnote">${sent.some(x => x.slow) ? '送出了，紀錄裡還沒出現；可按上面 CLI 看看' : '已送出，等它收到…'}</div>` : '')
-      + ((j.queue || []).length ? `<div class="qnote">${!j.alive && j.status !== 'sleep' ? '對話關了，排隊的這幾句還沒送出；接回後會自動送出，按叉號收回' : j.status === 'sleep' ? '還沒送出：對話叫醒後會照順序送出；按叉號收回' : '它還在忙，做完會自動送出；按叉號收回'}</div>` : '')
+      + (queued.length ? `<div class="qnote">${j.wait ? '請先回答上面的問題，這幾句會等你答完再送；按叉號收回' : !j.alive && j.status !== 'sleep' ? '對話關了，排隊的這幾句還沒送出；接回後會自動送出，按叉號收回' : j.status === 'sleep' ? '還沒送出：對話叫醒後會照順序送出；按叉號收回' : '它還在忙，做完會自動送出；按叉號收回'}</div>` : '')
       + (j.status === 'busy' ? busyLine(j.items) : '')
       + (!j.alive ? '<div class="fold"><span>這個對話已經關了</span></div>' : '')
-      + swWaitHtml(key);
-    if (!j.items.length && !sent.length && !chainH) box.innerHTML = '<div class="empty">還沒有對話內容</div>' + swWaitHtml(key);
+      + swWaitHtml(key)
+      + `<div class="localbox">${localHtml()}</div>`;
+    if (!j.items.length && !sent.length && !queued.length && !doubt.length && !localShown().length && !chainH) box.innerHTML = '<div class="empty">還沒有對話內容</div>' + swWaitHtml(key);
     if ((j.files || []).length) {
       const open = box.dataset.filesOpen === '1';
       box.insertAdjacentHTML('beforeend', `<details class="files"${open ? ' open' : ''}><summary>改了 ${j.files.length} 個檔</summary><ul>${j.files.map(f => { const n = esc(f.split('/').slice(-2).join('/')); return /\.(png|jpe?g|gif|webp|heic|svg|mp4|mov|m4v|webm|mp3|m4a|wav|pdf|html?|txt|md|srt|csv|json)$/i.test(f) ? `<li><a href="${esc(fileUrl(f))}" target="_blank" rel="noopener">${n}</a></li>` : `<li>${n}</li>`; }).join('')}</ul></details>`);
@@ -3323,8 +3356,8 @@ document.addEventListener('keydown', e => {
   e.preventDefault(); e.stopPropagation(); a[3]();
 }, true); // 按鍵列不搶焦點，手機鍵盤不會收起來
 const input = $('#input'), sendBtn = $('#sendBtn');
-let ATT = [], sending = false;
-function updateSend() { sendBtn.disabled = sending || (!input.value.trim() && !ATT.length); }
+let ATT = [];
+function updateSend() { sendBtn.disabled = (!input.value.trim() && !ATT.length); }
 input.addEventListener('input', () => {
   input.style.height = 'auto';
   input.style.height = input.scrollHeight + 2 + 'px';
@@ -3344,6 +3377,139 @@ $('#sugBtn').onclick = () => {
   input.value = t; input.dispatchEvent(new Event('input'));
   input.focus(); try { input.setSelectionRange(t.length, t.length); } catch { }
 };
+// ---------- 按了送出、主機還沒說收到的話 ----------
+// 每句存在這台裝置（重新整理、關掉分頁都還在），主機回「收到」才刪。一個對話一次送一句，照順序。
+const LOCAL_PREFIX = 'bridge.pending.v1:', localMem = new Map(), inFlight = new Map(), retryAt = new Map();
+let localOrder = 0, localReady = false;
+function localRows(key) {
+  const rows = [...localMem.values()];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k?.startsWith(LOCAL_PREFIX)) continue;
+      try {
+        const m = JSON.parse(localStorage.getItem(k));
+        if (m && k === LOCAL_PREFIX + m.id && /^[a-f0-9]{32}$/.test(m.id) && typeof m.key === 'string' && typeof m.text === 'string' && Number.isFinite(m.at)) rows.push(m);
+      } catch { }
+    }
+  } catch { }
+  return rows.filter(m => !key || m.key === key).sort((a, b) => a.at - b.at || a.order - b.order || a.id.localeCompare(b.id));
+}
+// Codex 剛開時先用暫時的編號，存檔出現才換成正式的；換之前按的那幾句也算這個對話的
+const localHere = key => !!CUR && (CUR.key === key || CUR.startKey === key);
+const localShown = () => localRows().filter(m => localHere(m.key));
+function localSave(m) {
+  try { localStorage.setItem(LOCAL_PREFIX + m.id, JSON.stringify(m)); localMem.delete(m.id); }
+  catch { if (!localMem.has(m.id)) toast('這台裝置存不了待送的話，送到之前先別關掉這頁', 5000); localMem.set(m.id, m); }
+}
+function localDone(m) {
+  try { localStorage.removeItem(LOCAL_PREFIX + m.id); } catch { }
+  localMem.delete(m.id); retryAt.delete(m.id); localPaint();
+}
+// 停住的要人處理才會再動，後面的照順序等它：主機說不行、超過 7 天、斷線太久的指令（晚到的 /clear 會清掉後來的內容）
+const LOCAL_OLD = 7 * 86400e3;
+const slashLate = m => m.text.startsWith('/') && Date.now() - (m.retry || m.at) >= 15000;
+const localStopped = m => !m.cancel && !!(m.error || Date.now() - m.at >= LOCAL_OLD || slashLate(m));
+function localState(m, first) {
+  if (m.cancel) return '正在取消…';
+  if (m.error) return '沒送出：' + m.error;
+  if (first.id !== m.id && localStopped(first)) return '還沒送：先處理上面那句';
+  if (Date.now() - m.at >= LOCAL_OLD) return '超過 7 天沒送出，已停止自動重送';
+  if (slashLate(m)) return '指令還沒送出，請確認是否還要送';
+  if (retryAt.get(m.id)?.why) return retryAt.get(m.id).why + '，會自動再送';
+  if (retryAt.has(m.id) || Date.now() - m.at > 4000 || !navigator.onLine) return '還沒確認送到，連上後自動送出，不會重複';
+  return '';
+}
+function localHtml() {
+  const rows = localShown();
+  return rows.map(m => {
+    const st = localState(m, rows[0]);
+    return `<div class="bub me sent">${esc(m.text)}</div>` + (st ? `<div class="sentnote act"><span>${esc(st)}</span>${m.cancel ? '' : `${m.error || (slashLate(m) && Date.now() - m.at < LOCAL_OLD) ? `<button type="button" data-retry="${m.id}">重試</button>` : ''}<button type="button" data-drop="${m.id}">取消這句</button>`}</div>` : '');
+  }).join('') + (rows.length && !rows.some(m => localState(m, rows[0])) ? '<div class="sentnote">傳送中…</div>' : '');
+}
+function localPaint() {
+  if (!CUR) return;
+  const box = $('#msgs'), html = localHtml();
+  let w = box.querySelector(':scope > .localbox');
+  if (!w) { if (!html) return; w = document.createElement('div'); w.className = 'localbox'; box.appendChild(w); }
+  if (w._html === html || (!w._html && w.innerHTML === html)) return;
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  w.innerHTML = html; w._html = html;
+  if (atEnd) box.scrollTop = box.scrollHeight;
+}
+function localAck(m, r) { // 主機收到了：從這台拿掉，泡泡原地留著，等下一次讀取接手
+  const here = localHere(m.key), key = here ? CUR.key : m.key;
+  if (r.queued) { const seen = QSEEN[key] ||= []; if (!seen.some(q => q.id === r.queued)) seen.push({ id: r.queued, text: m.text, before: m.before, at: Date.now() }); }
+  else if (!m.text.startsWith('/')) (SENT[key] ||= []).push({ text: m.text, at: m.at, before: m.before });
+  if (here) {
+    msgApplied = ++msgSeq; // 送之前發出去的讀取不算數，不然會把泡泡蓋掉
+    const w = $('#msgs').querySelector(':scope > .localbox');
+    if (w && VIEW === 'clean') w.insertAdjacentHTML('beforebegin', `<div class="bub me sent">${esc(m.text)}</div>`);
+  }
+  localDone(m);
+  if (r.woke || r.waking) { WAKELOCAL.set(key, Date.now()); if (here && CUR.sleep) { CUR.sleep.waking = true; sleepPaint(); } refresh(); }
+  if (!here) return;
+  lastSig = ''; loadMsgs(false);
+  setTimeout(() => { if (CUR?.key === key) loadMsgs(false); }, 1200);
+}
+async function transmit(m) {
+  const now = () => localRows(m.key).find(x => x.id === m.id);
+  let r;
+  try {
+    r = m.cancel ? await api('/api/unqueue', { key: m.key, id: m.id, pending: true }) : await api('/api/send', { key: m.key, text: m.text, clientId: m.id });
+    if (!r || r.error) throw new Error(r?.error || '連線不穩');
+  } catch (err) {
+    const cur = now();
+    if (!cur || !!cur.cancel !== !!m.cancel) return; // 送的途中按了取消：下一輪改送取消
+    const st = err.status || 0;
+    if (m.cancel && (st === 400 || st === 409)) { localDone(m); toast('來不及取消，這句已經送出去了'); lastSig = ''; loadMsgs(false); return; }
+    if (!m.cancel && st === 400 && /不能從這裡打字/.test(err.message)) { // 對話關了：字放回輸入框
+      qGiveBack(m.key, [m.text]); localDone(m);
+      if (CUR?.key === m.key) { closedSet(m.key, true); toast('這個對話已經關了，按「接回這個對話」接著聊，打的字會留著'); }
+      return;
+    }
+    if (!m.cancel && st >= 400 && st < 500 && ![401, 408, 425, 429].includes(st)) { localSave({ ...cur, error: err.message }); return; }
+    const delay = Math.min(12000, (retryAt.get(m.id)?.delay || 750) * 2);
+    retryAt.set(m.id, { delay, at: Date.now() + delay, why: st >= 500 ? err.message : '' });
+    return;
+  }
+  const cur = now();
+  if (!cur || !!cur.cancel !== !!m.cancel) return;
+  if (!m.cancel) return localAck(m, r);
+  UNQ.add(m.id); localDone(m);
+  if (localHere(m.key)) { msgApplied = ++msgSeq; lastSig = ''; loadMsgs(false); }
+}
+function localFlush(key, force = false) {
+  if (!localReady || !navigator.onLine || !$('#login').hidden) return;
+  if (inFlight.has(key)) return inFlight.get(key);
+  const m = localRows(key)[0];
+  if (!m || localStopped(m) || (!force && retryAt.get(m.id)?.at > Date.now())) return;
+  const p = transmit(m).finally(() => {
+    inFlight.delete(key); localPaint();
+    const next = localRows(key)[0];
+    if (next && (next.id !== m.id || !!next.cancel !== !!m.cancel)) localFlush(key);
+  });
+  inFlight.set(key, p);
+  return p;
+}
+function reconnect(force = false) {
+  localPaint();
+  for (const key of new Set(localRows().map(m => m.key))) localFlush(key, force);
+}
+$('#msgs').addEventListener('click', async e => {
+  const b = e.target.closest('[data-drop],[data-retry],[data-seen]'); if (!b || !CUR) return;
+  if (b.dataset.seen) { try { await api('/api/unqueue', { key: CUR.key, id: b.dataset.seen, seen: true }); lastSig = ''; loadMsgs(false); } catch (er) { toast(er.message); } return; }
+  const m = localShown().find(x => x.id === (b.dataset.drop || b.dataset.retry)); if (!m) return;
+  delete m.error;
+  if (b.dataset.drop) m.cancel = true; else m.retry = Date.now();
+  localSave(m); retryAt.delete(m.id); localPaint(); localFlush(m.key, true);
+});
+window.addEventListener('online', () => reconnect(true));
+window.addEventListener('pageshow', () => reconnect(true));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) reconnect(true); });
+window.addEventListener('storage', e => { if (e.key?.startsWith(LOCAL_PREFIX)) reconnect(); });
+setInterval(() => { if (!document.hidden && localRows().length) reconnect(); }, 1500);
+
 async function sendMsg(how) {
   if (sendBtn.disabled || !CUR) return;
   micStop(true);
@@ -3353,31 +3519,17 @@ async function sendMsg(how) {
   if (/^\/(exit|quit)$/i.test(text) && !confirm('這會關掉這個對話，確定嗎？\n\n〈' + (CUR.title || '這個對話') + '〉')) { CLOG({ k: 'slash', cmd: slashCmd.toLowerCase(), by: typeof how === 'string' ? how : 'button', cancel: true }); return; }
   if (slashCmd) CLOG({ k: 'slash', cmd: slashCmd.toLowerCase(), by: typeof how === 'string' ? how : 'button' });
   if (ATT.length) text = (text || '請看這些檔案') + '\n\n附檔：\n' + ATT.map(a => a.path).join('\n');
-  sending = true;
+  const key = CUR.key, id = Array.from(crypto.getRandomValues(new Uint8Array(16)), x => x.toString(16).padStart(2, '0')).join('');
+  // 先存在這台、畫上泡泡、清空輸入框，再送。斷線就用同一個編號重送，主機收過的不會再做一次
+  localSave({ key, id, text, at: Date.now(), order: ++localOrder, before: sentRows(recentChats.get(key)?.items || [], text) });
+  const box = $('#msgs'); box.querySelector('.empty')?.remove();
+  localPaint(); box.scrollTop = box.scrollHeight;
+  input.value = ''; input.style.height = 'auto';
+  ATT = []; renderChips(); // renderChips 會順便存草稿
+  SUG = { key: '', text: '' }; sugPaint(); // 送出後舊的建議句就不算了
   updateSend();
-  const sentKey = CUR.key;
-
-  const sentVal = input.value, sentAtt = ATT.map(a => a.path);
-  const restOf = v => v === sentVal ? '' : v.startsWith(sentVal) ? v.slice(sentVal.length).replace(/^\s+/, '') : v;
-  try {
-    const r = await api('/api/send', { key: sentKey, text });
-    if (!CUR || CUR.key !== sentKey) { draftsSync(); const d = DRAFTS[sentKey]; if (d) draftPut(sentKey, { t: restOf(d.t || ''), a: (d.a || []).filter(a => !sentAtt.includes(a.path)) }); return; } // 送的途中切到別的對話：不動別人的框
-    // 框清空到重新讀完紀錄之間有一段空白，
-    // 改成清空的同一瞬間就把泡泡畫上去
-    const box = $('#msgs'); box.querySelector('.empty')?.remove();
-    box.insertAdjacentHTML('beforeend', `<div class="bub me ${r.queued ? 'queued' : 'sent'}">${esc(text)}</div>`); box.scrollTop = box.scrollHeight;
-    input.value = restOf(input.value); input.style.height = 'auto'; if (input.value) input.style.height = input.scrollHeight + 2 + 'px';
-    ATT = ATT.filter(a => !sentAtt.includes(a.path)); renderChips(); // renderChips 會順便存草稿（剩下的字）
-    SUG = { key: '', text: '' }; sugPaint(); // 送出後舊的建議句就不算了
-    if (r.woke || r.waking) { WAKELOCAL.set(sentKey, Date.now()); if (CUR.sleep) { CUR.sleep.waking = true; sleepPaint(); } refresh(); }
-    if (r.queued) { lastSig = ''; loadMsgs(false); return; }
-    // 紀錄還沒寫進去前，重畫會把剛送的蓋掉；改成記住，紀錄出現了才拿掉
-    if (!text.startsWith('/')) (SENT[CUR.key] ||= []).push({ text, at: Date.now() });
-    TAPLOG = 3; CLOG({ k: 'send', sy: Math.round(window.scrollY), vv: Math.round(window.visualViewport?.offsetTop || 0), vh: Math.round(window.visualViewport?.height || 0), focus: document.activeElement?.id || '' });
-    lastSig = ''; loadMsgs(false);
-    setTimeout(() => loadMsgs(false), 1200);
-  } catch (er) { if (/不能從這裡打字/.test(er.message) && CUR && CUR.key === sentKey) { closedSet(sentKey, true); toast('這個對話已經關了，按「接回這個對話」接著聊，打的字會留著'); } else alert('沒送出：' + er.message); }
-  finally { sending = false; updateSend(); }
+  TAPLOG = 3; CLOG({ k: 'send', sy: Math.round(window.scrollY), vv: Math.round(window.visualViewport?.offsetTop || 0), vh: Math.round(window.visualViewport?.height || 0), focus: document.activeElement?.id || '' });
+  return localFlush(key);
 }
 sendBtn.onclick = sendMsg;
 // iPhone 收鍵盤後畫面常留在被推上去的位置，
@@ -3459,7 +3611,7 @@ document.addEventListener('paste', e => {
 $('#msgs').addEventListener('click', async e => {
   const b = e.target.closest('[data-unq]'); if (!b) return;
   UNQ.add(b.dataset.unq);
-  try { await api('/api/unqueue', { key: CUR.key, id: b.dataset.unq }); lastSig = ''; loadMsgs(false); } catch (er) { alert(er.message); }
+  try { await api('/api/unqueue', { key: CUR.key, id: b.dataset.unq }); lastSig = ''; loadMsgs(false); } catch (er) { UNQ.delete(b.dataset.unq); lastSig = ''; loadMsgs(false); alert(er.message); }
 });
 // 桌面視窗拉到手機接著聊
 $('#ro').addEventListener('click', async e => {

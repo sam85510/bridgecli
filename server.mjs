@@ -29,7 +29,7 @@ import {
   usableDir, validKey, workspaces, writeJSONAtomic
 } from './lib/core/runtime.mjs';
 import {
-  GEM_BUSY, WAIT_RE, capture, changedFiles, cliProcess, cliProcs, codexEntries, codexScreenErr,
+  GEM_BUSY, capture, changedFiles, cliProcess, cliProcs, codexEntries, codexScreenErr,
   connectTerminal, descendants, fillProcs, gQuota, geminiEntries, jsonStr, lastSettings, listLimit,
   modelLabel, parse, parseCodex, parseGemini, paste, promptSuggestion, psWithStart, readTail,
   resumedCodex, resumedGemini, tm, tmuxPanes, transcriptPath, withResumeNotes
@@ -38,9 +38,9 @@ import {
   RENAME_WANT, TTYOFF, claudeResumeTargets, claudeSessionFiles, closeTask, codexCtx,
   connectSessions, cuLockTick, dedupeClaude, deliver, editSecs, findRollout, findSession,
   firstLine, hasTalks, invalidateList, killManaged, lastLine, lastTalkOf, listCwd, listFile, listPane, listPid,
-  listRefresh, listSessions, listShared, listedTranscript, newInflight, newTask, notifyManager,
+  listRefresh, listSessions, listShared, listedTranscript, movedKey, newInflight, newTask, notifyManager,
   oldSessions, originalKey, pendWhat, pending, readerFor, renameTick, secOrder, sendToDesktop,
-  stamp, trialMay
+  stamp, trialMay, unlinking
 } from './lib/core/sessions.mjs';
 import {
   GEM_USAGE, LIVE, LPINF, MPINF, PINF, TITF, UNIFY, UORDF, WAKING, agyUsage, checkWaking,
@@ -68,7 +68,7 @@ import {
   SCHEDULE_FILE, SCHEDULE_MODES, SCHEDULE_PERIOD, ScheduleInputError, addScheduledRows,
   checkSchedules, checkSpawns, closeScheduledRun, deleteSchedule, findScheduledSession,
   flushQueues, readSchedules, saveSchedule, scheduleInput, scheduleView, scheduledKey,
-  scheduledWait, sendingQueue, spawnTask, startSchedule, touchSchedule, watchScheduledRuns,
+  kickQueue, scheduledWait, sendingQueue, spawnTask, startSchedule, touchSchedule, watchScheduledRuns,
   writeSchedules
 } from './lib/tasks/schedules.mjs';
 
@@ -84,7 +84,7 @@ connectTerminal({
 connectSessions({
   BUSY_RE, CHAINS, LPINF, MPINF, PINF, TITF, addScheduledRows, desktopReturnFor,
   findScheduledSession, forgetLive, gemLinkHome, integrationArgv, msgPinsAll, otherCompact, pendT,
-  pickManagers, qDone, qPush, queue, resolveChains, resumeAcctFor, saveQueue, setupQuestion,
+  QDONE, pickManagers, qDone, qPush, queue, resolveChains, resumeAcctFor, saveQueue, setupQuestion,
   setupReady, sharedOn, titlesForList, udNum, visiblePane, webPinsSafe, webTitles, withUnifyPerm
 });
 connectWorkspace({ CLOSING, canUnlink, qDone, qPush, queue, saveQueue, tildify });
@@ -667,10 +667,10 @@ registerHistory(on, {
   ticketPrompt, transcriptPath, trialMarkOwn, trialRows, usableDir, validKey, webPins, writeJSONAtomic
 });
 registerSessions(on, {
-  ACCOUNTS, ACCTS, CLOSING, LIVE, SOCKET, TRIAL, TRIAL_NO, WAKING, body, chainOf, chainSegs, invalidateList, sleepRows,
+  ACCOUNTS, ACCTS, CLOSING, LIVE, QDONE, SOCKET, TRIAL, TRIAL_NO, WAKING, body, chainOf, chainSegs, invalidateList, sleepRows,
   claudeResumeTargets, closeScheduledRun, closeTask, defaultAccount, directLocal, findSession,
   forgetLive, fromDesktopFor, integrationArgv, jsonStr, killManaged, listSessions, newInflight,
-  newTask, oldSessions, paste, pending, qDone, queue, readSchedules, readTail, resumedCodex,
+  movedKey, newTask, oldSessions, paste, pending, qDone, queue, readSchedules, readTail, resumedCodex,
   resumedGemini, saveQueue, scheduledKey, send, sendToDesktop, sessionId, sleep, spawnTask,
   stopDesktopCopy, switchPreview, switchTask, transcriptPath, trialBeforeExit, trialResume,
   checkedTarget, wakeSession
@@ -679,16 +679,16 @@ registerNotifications(on, {
   APP_NAME, CFG, MAC_MUTE, appOnly, body, directLocal, macMuted, onThisMac, push, send
 });
 registerCommands(on, {
-  ACCOUNTS, ANSWERED, CFG, CMDS, KEYLOCK, KEYS, LIVE, SOCKET, TRIAL, TRIAL_NO, WAKING, askSig,
+  ACCOUNTS, ANSWERED, CFG, CMDS, KEYLOCK, KEYS, LIVE, QDONE, SOCKET, TRIAL, TRIAL_NO, WAKING, askSig,
   available, body, capture, compactInfo, compactSet, deliver, findSession, otherCommand, otherCompact,
-  otherModels, otherStatus, otherWindows, paste, pendT, pending, send, setupQuestion, tm,
+  kickQueue, movedKey, otherModels, otherStatus, otherWindows, paste, pendT, pending, qPush, queue, send, setupQuestion, tm, unlinking,
   touchSchedule, trialMay, checkedTarget, usageSend, visiblePane, wakeSession, withCfgLock
 });
 registerMessages(on, {
   ACCOUNTS, BUSY_RE, CHAINS, GEM_BUSY, LIVE, QDONE, b_key, capture, changedFiles,
   claudeResumeTargets, codexScreenErr, findSession, fromDesktopFor, gQuota, hasTalks, isSwitchPrompt,
   lastSettings, listFile, listedTranscript, modeOf, modelLabel, msgPinsOf, promptSuggestion, queue,
-  readerFor, scheduledWait, send, tm, transcriptPath, usableDir, withResumeNotes
+  readerFor, saveQueue, scheduledWait, send, tm, transcriptPath, usableDir, withResumeNotes
 });
 registerTerminal(on, {
   TRIAL, TTYOFF, askSig, body, capture, findSession, send, sleep, tm, touchSchedule,

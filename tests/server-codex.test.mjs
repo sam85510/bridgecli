@@ -203,3 +203,22 @@ test('對不到收件紀錄：請人核對、擋住後面的話、不自己重�
   await waitFor(() => lines().includes('後面排隊的話'), { timeout: 25000, what: '接手後排隊的話送出' });
   assert.equal(lines().filter(x => x === '後面排隊的話').length, 1);
 });
+
+test('對話換成正式編號後，手機才用舊編號重送：放進現在這個對話、只送一次，看得到有沒有收到', async () => {
+  fs.writeFileSync(ctrl, 'slow-file'); // 對話檔晚 3 秒才出現：清單先用暫時編號
+  const r = await I.post('/api/new', { acct: 'X', text: '換編號的第一句' });
+  assert.equal(r.status, 200, r.text);
+  const list = async () => (await I.get('/api/list')).json.list;
+  const old = 'X:new-' + pidOf(r.json.name);
+  await waitFor(async () => (await list()).some(x => x.key === old), { timeout: 8000, every: 100, what: '先看到暫時編號' });
+  const now = await waitFor(async () => (await list()).find(x => x.startKey === old && x.key !== old), { timeout: 15000, what: '換成正式編號' });
+  fs.writeFileSync(ctrl, '');
+  await waitFor(() => lines().includes('換編號的第一句'), { timeout: 25000, what: '第一句送出' });
+  const body = { key: old, text: '換編號後才重送', clientId: 'c'.repeat(32) };
+  assert.equal((await I.post('/api/send', body)).json.queued, body.clientId);
+  assert.equal((await I.post('/api/send', body)).json.duplicate, true);
+  await waitFor(() => lines().includes(body.text), { timeout: 25000, what: '送進去' });
+  await waitFor(async () => (await I.get('/api/msgs?key=' + encodeURIComponent(now.key))).json.qdone.some(x => x.id === body.clientId), { timeout: 5000, what: '新編號看得到結果' });
+  assert.equal((await I.post('/api/send', body)).json.duplicate, true);
+  assert.equal(lines().filter(x => x === body.text).length, 1);
+});
