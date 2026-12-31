@@ -64,7 +64,7 @@
   const skip = el => { const x = el && el.closest(SKIP); return !!x && !(x.matches('.bub') && el.closest('button')); };
   const text = n => {
     if (/^歷史對話 \w+$/.test(n.data)) { n.data = n.data.replace('歷史對話', 'Session'); return; } // past session without a title
-    if (!CJK.test(n.data) || skip(n.parentElement)) return; const t = n.data.trim() === '置頂' && n.parentElement?.closest('#cmdPinBtn,#ipPin,[data-act="pin"],[data-page-action="pin"]') ? 'Pin' : tr(n.data); if (t !== n.data) n.data = t; };
+    if (!CJK.test(n.data) || skip(n.parentElement)) return; const t = n.data.trim() === '置頂' && n.parentElement?.closest('#cmdPinBtn,#ipPin,#selPin,[data-act="pin"],[data-page-action="pin"]') ? 'Pin' : tr(n.data); if (t !== n.data) n.data = t; };
   const attrs = el => { for (const a of ATTR) { const v = el.getAttribute(a); if (v && CJK.test(v) && !(a === 'title' && skip(el))) { const t = tr(v); if (t !== v) el.setAttribute(a, t); } } };
   function walk(root) {
     if (root.nodeType === 3) return text(root);

@@ -13,7 +13,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/icon-32.png">
 <title>__BRIDGE_APP_NAME__</title>
 <!-- 每次發版都要改下面這句 bridge-note：20 字內、寫這版改了什麼、跟上一版不同（一樣的話重新整理後不會跳「已更新」） -->
-<meta name="bridge-note" content="往上翻對話時，可一鍵回到最新訊息">
+<meta name="bridge-note" content="左滑收起、可多選，圖片能放大">
 <script>try{const t=JSON.parse(localStorage.getItem('bview')||'{}').theme;if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch{}</script>
 <!-- 語言：畫面原文是繁體中文；英文時載入 i18n/en.js（對照表）＋ i18n/translate.js（換字）。瀏覽器沒有中文就預設英文，設定裡可以換 -->
 <script>try{const l=localStorage.getItem('blang')||((navigator.languages&&navigator.languages.length?navigator.languages:[navigator.language||'']).some(x=>/^zh/i.test(x))?'zh':'en');if(l==='en'){document.documentElement.lang='en';for(const f of['en','translate'])document.write('<scr'+'ipt src="/i18n/'+f+'.js"></scr'+'ipt>')}}catch{}</script>
@@ -164,8 +164,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 #mediaView .mv-doc pre{flex:1;margin:0;overflow:auto;-webkit-overflow-scrolling:touch;background:var(--card);color:var(--fg);font:16px/1.6 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;padding:16px;border-radius:12px 12px 0 0}
 #mediaView audio{width:min(92%,480px)}
 #mediaView.closing{animation:mvOut .18s ease both;pointer-events:none}
-#mediaView img,#mediaView video{max-width:100%;max-height:100%;object-fit:contain;padding:calc(56px + env(safe-area-inset-top)) 8px calc(16px + env(safe-area-inset-bottom))}
-#mediaClose{position:absolute;top:calc(8px + env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:44px;height:44px;border:0;border-radius:50%;background:rgb(255 255 255 / .18);color:#fff;display:grid;place-items:center}
+#mediaView{overscroll-behavior:contain;overflow:hidden;isolation:isolate}
+#mediaView img{position:absolute;inset:calc(56px + env(safe-area-inset-top)) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);width:calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right));height:calc(100% - 56px - env(safe-area-inset-top) - env(safe-area-inset-bottom));object-fit:contain;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:default;-webkit-user-drag:none;transform-origin:0 0;cursor:zoom-in}
+#mediaView.zoomed img{cursor:grab;will-change:transform}#mediaView img.ease{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+#mediaView video{max-width:100%;max-height:100%;object-fit:contain;padding:calc(56px + env(safe-area-inset-top)) 8px calc(16px + env(safe-area-inset-bottom))}
+#mediaClose{position:absolute;z-index:2;top:calc(8px + env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));width:44px;height:44px;border:0;border-radius:50%;background:rgb(255 255 255 / .18);color:#fff;display:grid;place-items:center}
+#mediaView.zoomed #mediaClose{background:rgb(0 0 0 / .62)}
 #mediaClose svg{width:22px;height:22px}
 #mediaName{position:absolute;top:calc(8px + env(safe-area-inset-top));left:max(16px,env(safe-area-inset-left));right:72px;height:44px;display:flex;align-items:center;color:#fff;font-size:14px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @keyframes mvIn{from{opacity:0}to{opacity:1}}
@@ -1631,11 +1635,13 @@ html.kbon .sheet .go{position:static;box-shadow:none}
       <button data-f="codex" hidden>Codex</button>
       <button data-f="gemini" hidden>Gemini</button>
     </nav>
+    <button type="button" id="selBtn" aria-pressed="false" title="一次收起、移區、置頂很多個" hidden>選取</button>
     <label class="rotg" id="roTg" title="藏起只能看、不能打字的對話" hidden><input type="checkbox" id="hideRo"><span class="sw" aria-hidden="true"></span><span class="rolab"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-lock"/></svg>隱藏<small id="roN"></small></span></label>
     </div>
     <div id="pend"></div>
     <div id="pfStrip" class="pfstrip" hidden></div>
     <div id="items" class="scroll"><div class="empty">讀取中…</div></div>
+    <div id="selBar" role="toolbar" aria-label="選取的對話" hidden><button type="button" class="txt" data-sel="done">完成</button><button type="button" class="txt" data-sel="all" id="selAll">全選</button><span id="selN" aria-live="polite"></span><button type="button" data-sel="pin" id="selPin">置頂</button><button type="button" data-sel="move" id="selMove">移區</button><button type="button" class="bad" data-sel="close" id="selClose">收起</button></div>
   </section>
   <section id="chat" class="view">
     <div class="blank">左邊點一個對話</div>
@@ -2099,6 +2105,56 @@ html.kbon .sheet .go{position:static;box-shadow:none}
   <iframe id="artifactFrame" title="頁面內容" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms allow-modals allow-downloads"></iframe>
   <p class="art-view-note">電腦上的版本・要存資料或留言的頁面請按「到 Claude 開」</p>
 </div>
+<style id="qcStyle">
+/* 清單：左滑收起、選取很多個一次處理 */
+#items .item{touch-action:pan-y;transition:background .15s,transform .12s ease,padding-left .2s cubic-bezier(.4,0,.2,1)}
+#items .item.sw{transition:none;z-index:1}
+#items .item.swback{transition:transform .22s cubic-bezier(.4,0,.2,1);z-index:1}
+#items .item.sw:active,#items .item.swback:active{background:transparent}
+.swact{position:absolute;top:0;bottom:0;left:100%;width:84px;display:flex;overflow:hidden}
+.item.swback .swact{transition:width .22s cubic-bezier(.4,0,.2,1)}
+.swact button{flex:1 0 84px;min-height:0;border:0;border-radius:0;margin:0;padding:0;display:flex;align-items:center;justify-content:flex-start;font:inherit;color:#fff;background:#c0392b;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.swact button i{font-style:normal;width:84px;flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;line-height:1.2;font-weight:600;transition:transform .16s cubic-bezier(.4,0,.2,1)}
+.swact button .glyph{width:20px;height:20px}
+.swact button:active{filter:brightness(.9)}
+.swact.full button i{transform:scale(1.14)}
+#items .item.qcgone{overflow:hidden;pointer-events:none;max-height:0!important;padding-top:0!important;padding-bottom:0!important;opacity:0;transition:max-height .28s cubic-bezier(.4,0,.2,1),padding .28s cubic-bezier(.4,0,.2,1),opacity .2s ease,transform .22s cubic-bezier(.4,0,.2,1)}
+#selBtn{flex:none;font:inherit;font-size:14px;font-weight:600;min-height:44px;min-width:44px;padding:0 6px;border:0;border-radius:10px;background:transparent;color:var(--accent);white-space:nowrap;cursor:pointer;transition:background .15s,transform .12s ease;-webkit-tap-highlight-color:transparent}
+#selBtn[hidden]{display:none}
+#selBtn:active{transform:scale(.95)}
+#selBtn[aria-pressed="true"]{background:var(--accent-soft)}
+/* 選取模式：每列前面多一個圈，點了打勾 */
+#items .item::before{content:"";position:absolute;left:16px;top:50%;width:22px;height:22px;margin-top:-11px;border-radius:50%;border:1.5px solid var(--muted);box-sizing:border-box;opacity:0;transform:scale(.6);transition:opacity .18s ease,transform .18s cubic-bezier(.4,0,.2,1),background-color .15s,border-color .15s;pointer-events:none}
+#list.selmode #items .item{margin:0;border-radius:0;padding-left:50px;padding-right:16px}
+#list.selmode #items .item::after{left:102px}
+#list.selmode #items .item::before{opacity:.75;transform:none}
+#list.selmode #items .item.picked::before{opacity:1;border-color:var(--primary);background:var(--primary) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 12.5l4 4L18 8'/%3E%3C/svg%3E") center/14px no-repeat}
+#list.selmode #items .item.sel:not(.picked){background:transparent;box-shadow:none}
+#list.selmode #items .item.picked{background:var(--accent-soft)}
+#list.selmode #items .grp .caret{visibility:hidden}
+#selBar{display:flex;align-items:center;gap:8px;padding:8px 12px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card);animation:selUp .2s cubic-bezier(.4,0,.2,1)}
+#selBar[hidden]{display:none}
+#selBar button{font:inherit;font-size:16px;min-height:44px;min-width:44px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--fg);white-space:nowrap;transition:opacity .15s,transform .12s ease}
+#selBar button:active{transform:scale(.95)}
+#selBar button:disabled{opacity:.4}
+#selBar .txt{border-color:transparent;background:transparent;color:var(--accent);padding:0 4px;font-weight:600}
+#selBar .bad{color:var(--hot);border-color:color-mix(in srgb,var(--hot) 45%,var(--line))}
+#selN{flex:1;min-width:0;font-size:14px;color:var(--muted);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+html[lang="en"] #selBar{gap:6px;padding-inline:8px}
+html[lang="en"] #selBar button{font-size:14px;padding-inline:6px}
+html[lang="en"] #selN{font-size:12px}
+@keyframes selUp{from{transform:translateY(100%);opacity:0}to{transform:none;opacity:1}}
+/* 收起後底下那條：5 秒內可以復原 */
+#qcBar{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));z-index:61;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:var(--toast-bg);color:var(--toast-fg);font-size:14px;line-height:1.45;padding:0 4px 0 16px;border-radius:12px;max-width:min(92vw,420px);width:max-content;box-sizing:border-box;box-shadow:0 6px 20px rgb(0 0 0 / .25);overflow:hidden;animation:qcIn .2s cubic-bezier(.4,0,.2,1)}
+#qcBar[hidden]{display:none}
+#qcMsg{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#qcBar button{flex:none;font:inherit;font-size:15px;font-weight:700;min-height:44px;min-width:44px;padding:0 12px;border:0;background:transparent;color:inherit;text-decoration:underline;text-underline-offset:3px}
+#qcBar.run::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:currentColor;opacity:.55;transform-origin:left;animation:qcTick var(--qcms,5s) linear forwards}
+@keyframes qcTick{to{transform:scaleX(0)}}
+@keyframes qcIn{from{opacity:0;transform:translate(-50%,8px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (prefers-reduced-motion:reduce){#items .item,#items .item.swback,.item.swback .swact,#items .item.qcgone,#items .item::before{transition:none}#selBar,#qcBar{animation:none}}
+</style>
+<div id="qcBar" role="status" aria-live="polite" hidden><span id="qcMsg"></span><button type="button" id="qcUndo">復原</button></div>
 <div class="toast" id="toast"></div>
 <div id="newbar" hidden role="status" aria-live="polite"><span class="spin"></span><div class="nbt"><span id="nbMsg"></span><small id="nbSub"></small></div><button type="button" class="nbgo" id="nbGo" data-nbgo="1" hidden></button><button class="nbx" id="nbX" aria-label="收起"><svg class="glyph" aria-hidden="true"><use href="#bridge-icon-close"/></svg></button></div>
 <div id="offline" hidden role="status">連不到電腦・點我看原因<small id="offlineWhy">手機有開 Tailscale 嗎？連上後會自動恢復。</small></div>
@@ -2275,7 +2331,8 @@ $('#optShare').onchange = e => shareLoad(e.target.checked);
 $('#optUpd').onchange = e => updLoad({ op: 'toggle', on: e.target.checked }).then(() => toast(e.target.checked ? '會自動檢查更新' : '不檢查更新了'));
 setTimeout(() => updLoad(), 3000); setInterval(() => updLoad(), 30 * 60e3);
 function showLogin(canUsePassword) {
-  recentChats.clear();
+  recentChats.clear(); snapDrop(); mediaClose();
+  if (QC.pend) { clearTimeout(QC.pend.t); for (const k of QC.pend.keys) QC.hide.delete(k); QC.pend = null; qcBarPaint(); } // 還沒送出的收起就不送了
   $('#login').hidden = false;
   $('#offline').hidden = true;
   if (canUsePassword === false) $('#passwordHint').textContent = '這台只開放本機或已授權的連線。';
@@ -2464,21 +2521,24 @@ const foldKey = g => g === SCHEDULE_GROUP ? (FILTER === 'wait' ? g + ':wait' : g
 const isFolded = g => FOLD[foldKey(g)] ?? (g === SCHEDULE_GROUP && FILTER !== 'wait');
 let JUSTOPEN = '';
 let FOLDT = 0, FOLDING = 0, LISTH = '';
+// 左滑收起、選取的狀態（程式在下面「清單左滑收起」那段）
+const QC = { on: false, sel: new Set(), last: '', hide: new Set(), pend: null, open: null, drag: false, dragAt: 0, hold: 0, ms: 5000, flushMs: 4000, rt: 0, ot: 0, shut: () => {} };
+function qcBusy() { if (QC.open && !QC.open.el.isConnected) QC.open = null; return !!QC.open || (QC.drag && Date.now() - QC.dragAt < 15000) || QC.hold > Date.now(); }
 const RM = matchMedia('(prefers-reduced-motion: reduce)');
 function setList(box, h, top) { if (h === LISTH && !JUSTOPEN) return; LISTH = h; box.innerHTML = h; box.scrollTop = top; }
 function renderList(force) {
-  if (FOLDING && !force) return; // 收合展開動畫跑的時候，輪詢先不重畫
+  if ((FOLDING || qcBusy()) && !force) return; // 收合展開、有列滑開著的時候，輪詢先不重畫
 
   // 「只顯示我能動的」：藏掉在電腦 App 裡、這邊只能看的（有鎖頭的）
   const roN = LIST.filter(x => !x.canType).length;
   $('#roTg').hidden = !roN && !HIDERO; $('#hideRo').checked = HIDERO;
   $('#roN').textContent = HIDERO && roN ? roN : '';
-  const BASE = HIDERO ? LIST.filter(x => x.canType) : LIST;
+  const BASE = (HIDERO ? LIST.filter(x => x.canType) : LIST).filter(x => !QC.hide.has(x.key));
   const cnt = { all: BASE.length, wait: BASE.filter(needsMe).length, claude: BASE.filter(x => x.kind === 'claude').length, codex: BASE.filter(x => x.kind === 'codex').length, gemini: BASE.filter(x => x.kind === 'gemini').length };
   const FN = { all: '全部', wait: '等你', claude: 'Claude', codex: 'Codex', gemini: 'Gemini' };
   const providers = new Set(CAPS.accounts.map(a => a.provider));
   const available = f => f === 'all' || (cnt[f] > 0 && (f === 'wait' || providers.has(f)));
-  if (!available(FILTER)) {
+  if (capsReady && !available(FILTER)) { // 還沒連上時先畫上次的清單，那時不能把選好的篩選改掉
     FILTER = 'all';
     try { localStorage.setItem('bf', FILTER); } catch {}
   }
@@ -2497,7 +2557,7 @@ function renderList(force) {
   let l = BASE.slice().sort(cmp);
   if (FILTER === 'wait') l = l.filter(needsMe);
   if (['claude', 'codex', 'gemini'].includes(FILTER)) l = l.filter(x => x.kind === FILTER);
-  $('#filters').hidden = !LIST.length;
+  $('#filters').hidden = !LIST.length; $('#selBtn').hidden = !LIST.length && !QC.on;
   const box = $('#items');
   box.classList.toggle('compact', PREF.sum === '0' && PREF.meta === '0');
   box.classList.toggle('fs-s', PREF.size === 's'); box.classList.toggle('fs-l', PREF.size === 'l');
@@ -2591,7 +2651,7 @@ function rowsHtml(l) {
     const ring = cr === null ? '' : ` ring ${ctxLv(cr)}" style="--p:${cr.toFixed(1)}" title="記憶 ${Math.round(cc.used / 10000)} 萬，已用 ${Math.floor(cr)}%`;
     const marks = (x.pinned ? `<span title="置頂">${icon('pin')}</span>` : '') + (x.canType ? '' : `<span title="在電腦 App 裡，手機只能看">${icon('lock')}</span>`);
     const fresh = PREVM[x.key] && x.mtime > PREVM[x.key] ? ' fresh' : ''; PREVM[x.key] = x.mtime;
-    return `<div class="item${selected ? ' sel' : ''}${fresh}${x.canType ? '' : ' rdo'}${x.status === 'closing' ? ' closing' : ''}${x.status === 'sleep' ? ' slp' : ''}" data-key="${esc(x.key)}"${selected ? ' aria-current="true"' : ''}>
+    return `<div class="item${selected ? ' sel' : ''}${fresh}${x.canType ? '' : ' rdo'}${x.status === 'closing' ? ' closing' : ''}${x.status === 'sleep' ? ' slp' : ''}${QC.sel.has(x.key) ? ' picked' : ''}" data-key="${esc(x.key)}"${selected ? ' aria-current="true"' : ''}>
       <div class="av ${esc(x.kind)}${ring}"><span>${esc(avt)}</span></div>
       <div class="t"><b>${esc(x.title)}</b>${detail ? `<div class="item-detail">${detail}</div>` : ''}${meta}</div>
       <div class="r"><span class="time">${marks ? `<span class="marks">${marks}</span>` : ''}${ago(x.mtime)}</span></div>
@@ -2659,7 +2719,7 @@ async function refresh() {
       await new Promise(r => setTimeout(r, 400));
     }
     if (seq < refreshApplied) return; refreshApplied = seq;
-    LIST = j.list; FOLDED = Array.isArray(j.folded) ? j.folded : []; if (!localReady) { localReady = true; setTimeout(() => reconnect(true)); } ORDER = j.order || []; applyPinLocal(); renderList(); renderPending(j.pending || []); rejoinTick(j.pending || []); NOTESRV = Array.isArray(j.notes) ? j.notes : []; if (Array.isArray(j.lpins)) LPALL = j.lpins; renderNotes(); pfStrip(j.perfAlerts); sysPaint(j.sys);
+    LIST = j.list; FOLDED = Array.isArray(j.folded) ? j.folded : []; if (!localReady) { localReady = true; setTimeout(() => reconnect(true)); } ORDER = j.order || []; SNAPAT = Date.now(); if (!LIST.length) snapDrop(); applyPinLocal(); renderList(); if (QC.on) selTrim(); renderPending(j.pending || []); rejoinTick(j.pending || []); NOTESRV = Array.isArray(j.notes) ? j.notes : []; if (Array.isArray(j.lpins)) LPALL = j.lpins; renderNotes(); pfStrip(j.perfAlerts); sysPaint(j.sys);
     if (CUR && !viewingSegment) {
       const next = roomTarget(CUR.key);
       if (next && next.key !== CUR.key && (next.startKey === CUR.key || next.roomKeys?.includes(CUR.key) || next.childKeys?.includes(CUR.key))) {
@@ -2810,7 +2870,11 @@ function draftsSync() {
 function draftPut(key, d) {
   draftsSync();
   if (d && ((d.t || '').trim() || (d.a || []).length)) DRAFTS[key] = d; else delete DRAFTS[key];
-  try { localStorage.setItem('bdrafts', draftJson(DRAFTS)); } catch {}
+  draftsWrite(DRAFTS);
+}
+function draftsWrite(o) { // 存不下：先丟掉切回來用的那份再試。回傳存進去了沒
+  const put = () => localStorage.setItem('bdrafts', draftJson(o));
+  try { put(); return true; } catch { snapDrop(); try { put(); return true; } catch { return false; } }
 }
 function draftSave() {
   if (!CUR) return;
@@ -2898,7 +2962,7 @@ function keepRoom(row) {
 function carryDraft(from,key) {
   draftsSync();
   if (!from || from === key || !DRAFTS[from] || DRAFTS[key]) return;
-  const d = DRAFTS[from]; draftPut(key,d); draftPut(from,null);
+  const next = { ...DRAFTS, [key]: DRAFTS[from] }; delete next[from]; if (draftsWrite(next)) DRAFTS = next; // 一次寫完：存不下就留著舊的
 }
 function openChat(key, opt = {}) {
   const dest = !opt.segment && roomTarget(key);
@@ -2992,6 +3056,7 @@ window.onpopstate = () => { if (!$('#mediaView').hidden) return mediaClose(true)
 // 點圖片、影片：疊在頁面上看，右上角叉叉、點旁邊黑色、按返回、Esc 都能關
 const VID_RE = /\.(mp4|mov|m4v|webm)$/i, AUD_RE = /\.(mp3|m4a|wav)$/i, TXT_RE = /\.(txt|md|srt|csv|json)$/i, DOC_RE = /\.(pdf|html?)$/i;
 function mediaOpen(u, p) {
+  zoomReset();
   const v = $('#mediaView'), name = p.split('/').pop();
   $('#mediaName').textContent = name;
   $('#mediaBody').innerHTML = VID_RE.test(p) ? `<video src="${esc(u)}" controls playsinline autoplay></video>`
@@ -3015,7 +3080,73 @@ function mediaClose(fromPop) {
 }
 $('#mediaClose').innerHTML = icon('close');
 $('#mediaClose').onclick = () => mediaClose();
-$('#mediaView').addEventListener('click', e => { if (e.target.id === 'mediaView' || e.target.id === 'mediaBody') mediaClose(); });
+$('#mediaView').addEventListener('click', e => {
+  if (Date.now() - ZM.moved < 350 || (ZM.z > 1 && e.target.tagName === 'IMG')) return; // 剛在放大、拖圖，不當成點一下關掉
+  if (e.target.id === 'mediaView' || e.target.id === 'mediaBody') return mediaClose();
+  if (e.target.tagName !== 'IMG') return;
+  const r = e.target.getBoundingClientRect(), f = zoomFit(e.target); // 點到圖旁邊的黑色也算關
+  if (Math.abs(e.clientX - r.left - r.width / 2) > f.w / 2 || Math.abs(e.clientY - r.top - r.height / 2) > f.h / 2) mediaClose();
+});
+// 圖片放大：兩指撐開、一指拖著看、點兩下放大或還原；電腦用滾輪或點兩下
+const ZM = { z: 1, x: 0, y: 0, moved: 0 };
+const zoomImg = () => $('#mediaBody img');
+function zoomReset() { ZM.z = 1; ZM.x = ZM.y = 0; $('#mediaView').classList.remove('zoomed'); const el = zoomImg(); if (el) { el.classList.remove('ease'); el.style.transform = ''; } }
+// 圖真正佔的那塊（四周留黑不算），用來擋住拖過頭
+function zoomFit(el) {
+  const W = el.clientWidth, H = el.clientHeight, k = Math.min(W / (el.naturalWidth || W), H / (el.naturalHeight || H)), w = (el.naturalWidth || W) * k, h = (el.naturalHeight || H) * k;
+  return { W, H, w, h, l: (W - w) / 2, t: (H - h) / 2 };
+}
+function zoomPut(ease) {
+  const el = zoomImg(); if (!el) return;
+  const f = zoomFit(el), hold = (size, off, view, v) => { const a = size * ZM.z; return a <= view ? (view - a) / 2 - off * ZM.z : Math.min(-off * ZM.z, Math.max(view - a - off * ZM.z, v)); };
+  if (ZM.z <= 1.01) { ZM.z = 1; ZM.x = ZM.y = 0; } else { ZM.x = hold(f.w, f.l, f.W, ZM.x); ZM.y = hold(f.h, f.t, f.H, ZM.y); }
+  el.classList.toggle('ease', !!ease && !matchMedia('(prefers-reduced-motion: reduce)').matches);
+  el.style.transform = ZM.z === 1 ? '' : `translate(${ZM.x}px,${ZM.y}px) scale(${ZM.z})`;
+  $('#mediaView').classList.toggle('zoomed', ZM.z > 1);
+}
+function zoomTo(z, cx, cy, ease) { // cx、cy：畫面上哪一點不動
+  const el = zoomImg(); if (!el) return;
+  const r = $('#mediaView').getBoundingClientRect(), px = cx - r.left - el.offsetLeft, py = cy - r.top - el.offsetTop, k = (z = Math.max(1, Math.min(8, z))) / ZM.z;
+  ZM.x = px - (px - ZM.x) * k; ZM.y = py - (py - ZM.y) * k; ZM.z = z; zoomPut(ease);
+}
+function zoomTap(cx, cy) { // 點兩下：放大到圖把畫面塞滿（至少 2.5 倍），再點兩下還原
+  const el = zoomImg(); if (!el) return; ZM.moved = Date.now();
+  if (ZM.z > 1) { ZM.z = 1; return zoomPut(true); }
+  const f = zoomFit(el); zoomTo(Math.min(6, Math.max(2.5, f.W / f.w, f.H / f.h)), cx, cy, true);
+}
+{
+  const v = $('#mediaView'); let g = null, tap = { at: 0, x: 0, y: 0 };
+  const mid = t => t.length > 1 ? { x: (t[0].clientX + t[1].clientX) / 2, y: (t[0].clientY + t[1].clientY) / 2, d: Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY) } : { x: t[0].clientX, y: t[0].clientY, d: 0 };
+  v.addEventListener('touchstart', e => {
+    if (!e.target.closest('#mediaBody img')) { g = null; return; }
+    const m = mid(e.touches); g = { ...m, n: e.touches.length, x0: m.x, y0: m.y, at: Date.now(), far: g?.far || e.touches.length > 1 };
+    if (e.touches.length > 1) { e.preventDefault(); }
+  }, { passive: false });
+  v.addEventListener('touchmove', e => {
+    if (!g || e.touches.length !== g.n) return;
+    const m = mid(e.touches); if (Math.hypot(m.x - g.x0, m.y - g.y0) > 8) g.far = true;
+    if (g.n < 2 && ZM.z === 1) return; // 沒放大時一指滑：不管
+    e.preventDefault(); ZM.moved = Date.now(); ZM.x += m.x - g.x; ZM.y += m.y - g.y;
+    if (g.n > 1 && g.d) zoomTo(ZM.z * m.d / g.d, m.x, m.y); else zoomPut();
+    g.x = m.x; g.y = m.y; g.d = m.d;
+  }, { passive: false });
+  v.addEventListener('touchend', e => {
+    if (!g) return;
+    if (e.touches.length) { const m = mid(e.touches); g = { ...m, n: e.touches.length, x0: m.x, y0: m.y, at: g.at, far: true }; return; }
+    const t = e.changedTouches[0], quick = !g.far && Date.now() - g.at < 300; g = null; zoomPut(true);
+    if (!quick) return;
+    if (Date.now() - tap.at < 320 && Math.hypot(t.clientX - tap.x, t.clientY - tap.y) < 40) { tap.at = 0; e.preventDefault(); zoomTap(t.clientX, t.clientY); }
+    else tap = { at: Date.now(), x: t.clientX, y: t.clientY };
+  }, { passive: false });
+  v.addEventListener('touchcancel', () => { g = null; zoomPut(true); });
+  v.addEventListener('dblclick', e => { if (e.target.closest('#mediaBody img') && Date.now() - ZM.moved > 400) zoomTap(e.clientX, e.clientY); });
+  v.addEventListener('wheel', e => { if (!e.target.closest('#mediaBody img')) return; e.preventDefault(); ZM.moved = Date.now(); const u = e.deltaMode ? 40 : 1, dx = e.deltaX * u, dy = e.deltaY * u; if (e.ctrlKey || e.deltaMode || ZM.z === 1 || !dx && Math.abs(dy) >= 100) zoomTo(ZM.z * Math.exp(-dy / (e.ctrlKey ? 100 : 300)), e.clientX, e.clientY); else { ZM.x -= dx; ZM.y -= dy; zoomPut(); } }, { passive: false });
+  let drag = null; // 電腦：放大後按住拖
+  v.addEventListener('mousedown', e => { if (ZM.z > 1 && !e.button && e.target.closest('#mediaBody img')) { e.preventDefault(); drag = [e.clientX, e.clientY]; } });
+  addEventListener('mousemove', e => { if (!drag) return; ZM.moved = Date.now(); ZM.x += e.clientX - drag[0]; ZM.y += e.clientY - drag[1]; drag = [e.clientX, e.clientY]; zoomPut(); });
+  addEventListener('mouseup', () => { drag = null; });
+  addEventListener('resize', () => { if (!v.hidden) zoomReset(); });
+}
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#mediaView').hidden) mediaClose(); });
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="/api/file?p="]'); if (!a) return;
@@ -3112,7 +3243,7 @@ async function loadMsgs(first) {
     const doubt = (j.receipts || []).filter(x => x.uncertain);
     const sent = [...(j.receipts || []).filter(x => !x.uncertain).map(x => ({ text: x.text, slow: Date.now() - x.at > 90e3 })), ...sentLeft(key, j.items), ...going.map(q => ({ text: q.text }))];
     const sig2 = [sig, sent.length, sent.some(x => x.slow), queued.length, doubt.map(x => x.id).join(','), !!j.wait].join(':');
-    if (sig2 === lastSig) { localPaint(); return; }
+    if (sig2 === lastSig) { const c = recentChats.get(key); if (c) { c.at = Date.now(); c.iat = 0; } localPaint(); return; }
     lastSig = sig2;
     saveTalk(key, j.items);
     const box = $('#msgs'), atEnd = first || !!box.querySelector('.empty') || box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -3303,6 +3434,7 @@ const closingChats = new Set();
 async function closeRoom(x) {
   const k = x.key;
   if (closingChats.has(k)) return;
+  if (QC.hide.has(k)) return toast('這個對話已經在收起了'); // 清單那邊收了、還在倒數或送出中：不重複收，也不動同一批的別個
   const scope = x.roomKeys?.length > 1 ? '換帳號前仍開著的對話也會一起停下。' : '';
   if (!confirm('收起〈' + (x.title || '這個對話') + '〉？' + scope + '之後可以從「新增 → 舊對話」重開。')) return;
   closingChats.add(k);
@@ -3321,6 +3453,249 @@ async function closeRoom(x) {
   }
 }
 async function closeCur() { if (CUR) await closeRoom(CUR); }
+// ── 清單左滑收起＋選取很多個一次處理 ──
+// 收起先從清單拿掉，底下跳「已收起｜復原」5 秒，過了才真的關；還在做事的才先問一次。
+// 在電腦 App 裡的對話（有鎖頭）這邊關不了：沒有「收起」鈕，多選收起時跳過。
+function qcRow(k) { return document.querySelector(`#items .item[data-key="${CSS.escape(k)}"]`); }
+function qcRepaint() { LISTH = ''; renderList(true); }
+const qcX = k => LIST.find(i => i.key === k);
+const QCI = '<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"/></svg>';
+function qcBarPaint() {
+  const j = QC.pend, bar = $('#qcBar');
+  if (!j) { bar.hidden = true; bar.classList.remove('run'); return; }
+  const what = j.keys.length > 1 ? `已收起 ${j.keys.length} 個` : `已收起：${(j.title || '').slice(0, 14)}`;
+  $('#qcMsg').textContent = what + (j.ro ? `，${j.ro} 個要到電腦關` : '');
+  bar.style.setProperty('--qcms', QC.ms + 'ms');
+  bar.hidden = false; bar.classList.remove('run'); bar.offsetHeight; bar.classList.add('run');
+}
+function qcGone(el) { if (!el) return; el.style.maxHeight = el.offsetHeight + 'px'; el.offsetHeight; el.classList.add('qcgone'); }
+// 收起一個或很多個。回 true＝有收（進入 5 秒可復原）；false＝沒收（按了取消，或都是這邊關不了的）
+function qcClose(xs) {
+  xs = (xs || []).filter(x => x && x.status !== 'closing' && !closingChats.has(x.key) && !QC.hide.has(x.key));
+  const ro = xs.filter(x => !x.canType).length; xs = xs.filter(x => x.canType);
+  if (!xs.length) { if (ro) toast('在電腦 App 裡的對話，要到電腦上關'); return false; }
+  const busy = xs.filter(x => x.status === 'busy').length, chain = xs.some(x => x.roomKeys?.length > 1);
+  if (busy || chain) {
+    const what = xs.length === 1 ? '收起〈' + (xs[0].title || '這個對話') + '〉？' : `收起 ${xs.length} 個對話？`;
+    const why = [busy ? (xs.length === 1 ? '它還在做事，收起會中斷。' : `其中 ${busy} 個還在做事，收起會中斷。`) : '', chain ? '換帳號前仍開著的對話也會一起停下。' : '', '之後可以從「新增 → 舊對話」重開。'];
+    if (!confirm([what, ...why.filter(Boolean)].join('\n\n'))) return false;
+  }
+  const j = QC.pend || (QC.pend = { keys: [], title: '', ro: 0, t: 0, busy: new Set() });
+  for (const x of xs) { j.keys.push(x.key); if (x.status === 'busy') j.busy.add(x.key); QC.hide.add(x.key); qcGone(qcRow(x.key)); }
+  j.title = xs[0].title || ''; j.ro += ro;
+  clearTimeout(j.t); j.t = setTimeout(() => qcCommit(j), QC.ms);
+  QC.hold = Date.now() + 420; clearTimeout(QC.rt); QC.rt = setTimeout(qcRepaint, 400);
+  qcBarPaint();
+  return true;
+}
+$('#qcUndo').onclick = () => {
+  const j = QC.pend; if (!j) return;
+  clearTimeout(j.t); QC.pend = null;
+  for (const k of j.keys) QC.hide.delete(k);
+  qcBarPaint(); qcRepaint(); toast('已復原');
+};
+// 倒數這幾秒又開始做事的：當初沒問過會不會中斷，就不收，放回清單
+function qcLate(j) {
+  j.keys = j.keys.filter(k => qcX(k) || (QC.hide.delete(k), false)); // 已經不在清單的不用收
+  const late = j.keys.filter(k => qcX(k)?.status === 'busy' && !j.busy.has(k)); if (!late.length) return;
+  j.keys = j.keys.filter(k => !late.includes(k)); for (const k of late) QC.hide.delete(k);
+  qcRepaint(); qcLateSay(late);
+}
+function qcLateSay(late) { toast(late.length > 1 ? `${late.length} 個又開始做事，先不收` : `〈${qcX(late[0])?.title || '這個對話'}〉又開始做事，先不收`, 4000); }
+async function qcCommit(j) {
+  if (QC.pend !== j) return;
+  QC.pend = null; clearTimeout(j.t); qcBarPaint(); qcLate(j); if (!j.keys.length) return;
+  const todo = j.keys.slice(), closed = new Set(), bad = [], late = []; let msg = '';
+  const work = async () => { // 一次關兩個：電腦關一個對話要幾秒，全部一起關會搶
+    for (let k; (k = todo.shift());) {
+      if (closed.has(k)) continue;
+      if (!qcX(k)) continue; // 已經不在清單（別台收了、換家了）
+      if (!qcX(k).canType || (qcX(k).status === 'busy' && !j.busy.has(k))) { late.push(k); QC.hide.delete(k); continue; } // 輪到它時已經又在做事
+      try { const r = await api('/api/close', { key: k }, 60000); for (const c of r.closed || [k]) closed.add(c); }
+      catch (e) { bad.push(k); msg = e.message; }
+    }
+  };
+  await Promise.all([work(), work()]);
+  if (CUR && closed.has(CUR.key)) closeChat();
+  await refresh();
+  for (const k of bad) QC.hide.delete(k); // 沒收成的放回清單
+  const still = bad.filter(qcX); if (late.length) qcLateSay(late);
+  qcRepaint();
+  if (still.length) toast(still.length > 1 ? `${still.length} 個沒收成：${msg}` : `沒收成：${msg}`, 4000);
+  // 收成功的：等清單真的沒有它了才解除（清單晚一拍的話，不讓它閃回來），最多再等 9 秒
+  for (let i = 0; i < 6 && j.keys.some(k => QC.hide.has(k) && qcX(k)); i++) { await new Promise(r => setTimeout(r, 1500)); await refresh(); }
+  for (const k of j.keys) QC.hide.delete(k);
+  qcRepaint();
+}
+// 5 秒還沒到就切走或關掉頁面：不等了，直接送出（不然滑掉的對話其實沒關）
+function qcFlush() {
+  const j = QC.pend; if (!j) return;
+  QC.pend = null; clearTimeout(j.t); $('#qcBar').hidden = true; qcLate(j); if (!j.keys.length) return;
+  const ok = new Set(), bad = new Set();
+  for (const k of j.keys) try { fetch('/api/close', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key: k }) }).then(r => (r.ok ? ok : bad).add(k), () => {}); } catch {}
+  (async () => { // 回來後對一次：真的收了就離開那個對話，沒收成的放回清單並說一聲。還沒回覆的先不放回，免得又收一次，最多等約半分鐘
+    const wait = () => j.keys.filter(k => !bad.has(k) && qcX(k));
+    for (let i = 0; i < 8; i++) { await new Promise(r => setTimeout(r, QC.flushMs)); await refresh(); if (!wait().length) break; }
+    const left = j.keys.filter(k => !ok.has(k) && qcX(k) && qcX(k).status !== 'closing');
+    for (const k of j.keys) QC.hide.delete(k); qcRepaint();
+    if (CUR && j.keys.includes(CUR.key) && !qcX(CUR.key)) closeChat();
+    if (left.length) toast(left.some(k => bad.has(k)) ? `${left.length} 個沒收成，請再收一次` : `${left.length} 個還沒確認有沒有收起，請看清單`, 4000);
+  })();
+}
+addEventListener('pagehide', qcFlush);
+document.addEventListener('visibilitychange', () => { if (document.hidden) qcFlush(); });
+
+// 選取模式
+const selKeys = () => [...document.querySelectorAll('#items .item')].map(el => el.dataset.key);
+function selPaint() {
+  for (const k of [...QC.sel]) if (!qcX(k) || QC.hide.has(k)) QC.sel.delete(k);
+  const n = QC.sel.size;
+  document.querySelectorAll('#items .item').forEach(el => { const on = QC.sel.has(el.dataset.key); el.classList.toggle('picked', on); el.setAttribute('aria-selected', String(on)); });
+  $('#selN').textContent = n ? `已選 ${n}` : '點對話來選';
+  for (const id of ['#selMove', '#selClose']) $(id).disabled = !n;
+  const ps = [...QC.sel].map(qcX).filter(x => !x.scheduled); // 排程的不能置頂
+  $('#selPin').disabled = !ps.length; $('#selPin').textContent = ps.length && ps.every(x => x.pinned) ? '取消置頂' : '置頂';
+}
+function selOn(key) {
+  if (QC.on) return;
+  QC.on = true; QC.sel.clear(); QC.last = key || ''; if (key) QC.sel.add(key);
+  QC.shut(true);
+  $('#list').classList.add('selmode'); $('#selBar').hidden = false; $('#selBtn').setAttribute('aria-pressed', 'true'); selPaint();
+}
+function selOff() {
+  if (!QC.on) return;
+  QC.on = false; QC.sel.clear(); LISTH = '';
+  $('#list').classList.remove('selmode'); $('#selBar').hidden = true; $('#selBtn').setAttribute('aria-pressed', 'false');
+  document.querySelectorAll('#items .item').forEach(el => { el.classList.remove('picked'); el.removeAttribute('aria-selected'); });
+}
+function selClick(e) {
+  const g = e.target.closest('.grp');
+  if (g) { // 點分區標題＝整區一起選／一起取消
+    const gb = g.nextElementSibling, ks = gb?.classList.contains('gbody') ? [...gb.querySelectorAll('.item')].map(el => el.dataset.key) : [];
+    if (!ks.length) return; // 收合著的分區：照原本的，先展開
+    e.stopImmediatePropagation(); e.preventDefault();
+    const all = ks.every(k => QC.sel.has(k)); ks.forEach(k => all ? QC.sel.delete(k) : QC.sel.add(k)); selPaint(); return;
+  }
+  const it = e.target.closest('.item'); if (!it) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  const k = it.dataset.key;
+  if (e.shiftKey && QC.last) { // 電腦：按住 Shift 點＝中間整段都選
+    const ks = selKeys(), a = ks.indexOf(QC.last), b = ks.indexOf(k);
+    if (a >= 0 && b >= 0) { for (let i = Math.min(a, b); i <= Math.max(a, b); i++) QC.sel.add(ks[i]); selPaint(); return; }
+  }
+  QC.sel.has(k) ? QC.sel.delete(k) : QC.sel.add(k); QC.last = k; selPaint();
+}
+// 換了篩選：看不到的就不算選著，免得收到沒看見的對話
+const selTrim = () => { if (!QC.on) return; const ks = new Set(selKeys()); for (const k of [...QC.sel]) if (!ks.has(k)) QC.sel.delete(k); selPaint(); if ($('#moveSheet').classList.contains('show') && $('#moveList [data-mm]')) $('#moveFrom').textContent = `要移 ${QC.sel.size} 個對話`; };
+$('#filters').addEventListener('click', selTrim); $('#hideRo').addEventListener('change', selTrim);
+$('#selBar').onclick = async e => {
+  const b = e.target.closest('button'); if (!b || b.disabled) return;
+  const a = b.dataset.sel;
+  if (a === 'done') return selOff();
+  if (a === 'all') { const ks = selKeys(), all = ks.length && ks.every(k => QC.sel.has(k)); if (all) QC.sel.clear(); else ks.forEach(k => QC.sel.add(k)); return selPaint(); }
+  selTrim(); const xs = [...QC.sel].map(qcX).filter(Boolean); if (!xs.length) return;
+  if (a === 'close') { if (qcClose(xs)) selOff(); return; }
+  if (a === 'pin') {
+    const ps = xs.filter(x => !x.scheduled), on = ps.some(x => !x.pinned); let n = 0, bad = '';
+    b.disabled = true;
+    for (const x of ps) if (!!x.pinned !== on) try {
+      await api('/api/pin', { key: x.key, on }); PINLOCAL.set(x.key, { on, at: Date.now() }); n++;
+      const it = qcX(x.key); if (it) it.pinned = on; if (CUR?.key === x.key) CUR.pinned = on;
+    } catch (er) { bad = er.message; break; }
+    selOff(); qcRepaint(); if (bad) toast(bad); else if (n) toast(on ? `已置頂 ${n} 個` : `已取消置頂 ${n} 個`);
+    return;
+  }
+  if (a === 'move') {
+    $('#moveFrom').textContent = `要移 ${xs.length} 個對話`; $('#moveErr').textContent = '';
+    $('#moveList').innerHTML = ORDER.map(n => `<button data-mm="${esc(n)}">${esc(n)}</button>`).join('') + '<button data-mm="">不指定（照原本的分區）</button>';
+    sh('moveSheet', true);
+  }
+};
+$('#moveList').addEventListener('click', async e => { // 多選移分區（單一個的走原本 data-m 那條）
+  const b = e.target.closest('[data-mm]'); if (!b || b.disabled) return;
+  const xs = [...QC.sel].map(qcX).filter(Boolean), name = b.dataset.mm; if (!xs.length) return sh('moveSheet', false);
+  $('#moveList').querySelectorAll('button').forEach(x => { x.disabled = true; });
+  try {
+    for (const x of xs) await api('/api/secs', { op: 'assign', key: x.key, name });
+    sh('moveSheet', false); selOff(); await refresh(); qcRepaint();
+    toast(name ? `${xs.length} 個已移到「${name}」` : `${xs.length} 個已改回原本的分區`);
+  } catch (er) { $('#moveErr').textContent = er.message; $('#moveList').querySelectorAll('button').forEach(x => { x.disabled = false; }); }
+});
+$('#selBtn').onclick = () => QC.on ? selOff() : selOn();
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && QC.on && $('#itemPop').hidden && !sheetsOpen().length && $('#mediaView').hidden) selOff(); });
+
+{ // 左滑
+  const items = $('#items'), BW = 84;
+  let s = null, eat = 0;
+  const setX = (el, x) => { el.style.transform = x ? `translateX(${x}px)` : ''; const r = el.querySelector('.swact'); if (r) r.style.width = Math.max(BW, -x) + 'px'; };
+  const strip = el => { el.classList.remove('sw', 'swback'); el.querySelector('.swact')?.remove(); el.style.transform = ''; };
+  function settle(el, x) { // 滑到定位：x＝0 收回去，其他＝停在打開的位置
+    el.classList.remove('sw'); el.classList.add('swback'); setX(el, x);
+    QC.open = x ? { el, x } : (QC.open?.el === el ? null : QC.open);
+    clearTimeout(QC.ot); if (x) QC.ot = setTimeout(() => shut(), 6000); // 開著不動 6 秒自己收（開著的時候清單不重畫）
+    clearTimeout(el._swt);
+    el._swt = setTimeout(() => { el.classList.remove('swback'); if (!x) { strip(el); if (!qcBusy()) renderList(); } }, RM.matches ? 0 : 240);
+  }
+  function shut(fast) {
+    const o = QC.open; if (!o) return; QC.open = null; clearTimeout(QC.ot);
+    if (!o.el.isConnected) return;
+    if (fast) { clearTimeout(o.el._swt); strip(o.el); } else settle(o.el, 0);
+  }
+  QC.shut = shut;
+  const close = el => { QC.open = null; clearTimeout(QC.ot); el.classList.remove('sw'); el.classList.add('swback'); setX(el, -el.offsetWidth); if (!qcClose([qcX(el.dataset.key)])) settle(el, 0); };
+  items.addEventListener('touchstart', e => {
+    if (QC.open && !QC.open.el.isConnected) QC.open = null;
+    if (s?.on) settle(s.el, 0); // 滑到一半又放第二指：收回去
+    s = null; QC.drag = false;
+    if (QC.on || e.touches.length !== 1) return;
+    const el = e.target.closest('.item'), t = e.touches[0];
+    if (QC.open && QC.open.el !== el) { shut(); eat = Date.now(); return; } // 別列開著：這一下只用來關它
+    if (!el || el.classList.contains('closing') || el.classList.contains('qcgone') || e.target.closest('.swact')) return;
+    const base = QC.open?.el === el ? QC.open.x : 0;
+    s = { el, x0: t.clientX, y0: t.clientY, base, x: base, on: false, full: false, ok: false, w: 0 };
+  }, { passive: true });
+  items.addEventListener('touchmove', e => {
+    if (!s) return;
+    const t = e.touches[0]; if (!t) return;
+    const dx = t.clientX - s.x0, dy = t.clientY - s.y0;
+    if (!s.on) {
+      if (e.touches.length > 1 || (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx))) { s = null; return; } // 上下捲：不管
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
+      const x = qcX(s.el.dataset.key); if (!x || (dx > 0 && !s.base)) { s = null; return; } // 往右滑沒有東西
+      s.on = true; s.ok = x.canType && x.status !== 'closing'; s.w = s.el.offsetWidth;
+      QC.drag = true; QC.dragAt = Date.now(); clearTimeout(QC.ot); clearTimeout(s.el._swt);
+      if (s.ok && !s.el.querySelector('.swact')) s.el.insertAdjacentHTML('beforeend', `<div class="swact"><button type="button"><i>${QCI}<span>收起</span></i></button></div>`);
+      s.el.classList.remove('swback'); s.el.classList.add('sw');
+    }
+    if (e.cancelable) e.preventDefault();
+    let x = Math.min(0, s.base + dx);
+    if (!s.ok) x *= .2; // 這列這邊收不了：只晃一下
+    const full = s.ok && x < -Math.min(s.w * .55, 220);
+    if (full !== s.full) { s.full = full; s.el.querySelector('.swact')?.classList.toggle('full', full); try { full && navigator.vibrate && navigator.vibrate(12); } catch {} }
+    s.x = x; setX(s.el, x);
+  }, { passive: false });
+  const end = e => {
+    const c = s; s = null; QC.drag = false;
+    if (!c || !c.on) return;
+    eat = Date.now();
+    if (c.full && e.type === 'touchend') return close(c.el);
+    const d = c.x - c.base; // 滑一點點（30px）就算
+    settle(c.el, !c.ok ? 0 : c.base ? (d > 30 ? 0 : -BW) : (d < -30 ? -BW : 0));
+  };
+  items.addEventListener('touchend', end);
+  items.addEventListener('touchcancel', end);
+  items.addEventListener('scroll', () => { if (QC.open && !s) shut(); }, { passive: true });
+  document.addEventListener('pointerdown', e => { if (QC.open && !QC.open.el.contains(e.target)) { shut(); if (e.target.closest?.('#items')) eat = Date.now(); } });
+  items.addEventListener('click', e => {
+    if (QC.on) return selClick(e);
+    const b = e.target.closest('.swact button');
+    if (b) { e.stopImmediatePropagation(); e.preventDefault(); close(b.closest('.item')); return; }
+    if (QC.open || Date.now() - eat < 350) { e.stopImmediatePropagation(); e.preventDefault(); shut(); return; }
+    const it = e.target.closest('.item');
+    if (it && (e.metaKey || e.ctrlKey)) { e.stopImmediatePropagation(); e.preventDefault(); selOn(it.dataset.key); } // 電腦：按住 ⌘ 或 Ctrl 點＝開始選取
+  }, true);
+}
+
 let HK = {}; try { HK = JSON.parse(localStorage.getItem('bhotkeys') || '{}'); } catch {}
 // 修飾鍵統一排成 ⌃⌥⇧⌘，預設寫「⌘⇧A」跟按下去記成「⇧⌘A」才對得上
 const hkNorm = c => { const m = String(c || '').match(/^[⌃⌥⇧⌘]*/)[0]; return [...'⌃⌥⇧⌘'].filter(x => m.includes(x)).join('') + String(c || '').slice(m.length); };
@@ -3415,7 +3790,7 @@ const localShown = () => localRows().filter(m => localHere(m.key));
 function localSave(m, alone = false) {
   const k = LOCAL_PREFIX + m.id, put = () => { try { localStorage.setItem(k, JSON.stringify({ ...m, kept: undefined })); localMem.delete(m.id); return true; } catch { return false; } };
   const old = () => { try { return localStorage.getItem(k) !== null; } catch { return false; } };
-  if (put()) return true;
+  if (put() || (snapDrop(), put())) return true;
   if (alone) { try { localStorage.removeItem(k); } catch { } if (put()) return true; }
   if (!localMem.has(m.id)) toast('這台裝置存不了待送的話，送到之前先別關掉這頁', 5000);
   localMem.set(m.id, { ...m, kept: old() });
@@ -4119,7 +4494,7 @@ $('#moveList').onclick = async e => {
 let ITX = null;
 function itemPopOff() { $('#itemPop').hidden = true; $('#itemCatch').hidden = true; ITX = null; }
 function itemPop(x, cx, cy) {
-  if (!x) return; ITX = x;
+  if (!x || QC.on) return; ITX = x;
   const sec = (LIST.find(i => i.key === x.key) || x).section || '';
   $('#ipName').value = x.title || '';
   $('#ipName').disabled = $('#ipSave').disabled = !!x.scheduled;
@@ -6478,6 +6853,31 @@ let RESTORE_ROOM = history.state?.chat || '';
 try { if (!RESTORE_ROOM && IN_MAC_APP) RESTORE_ROOM = localStorage.getItem('bridgeRoom') || ''; } catch {}
 let OPEN_HASH = decodeURIComponent(location.hash.slice(1) || '');
 window.addEventListener('hashchange', () => { OPEN_HASH = decodeURIComponent(location.hash.slice(1) || ''); refresh(); });
+
+// 手機把背景頁面收掉後，切回來會整頁重載：先畫出切走前的清單和正在看的對話，連上後再換成最新的。
+// 只存在這台裝置的瀏覽器，超過 12 小時不用，登入失效就清掉。
+let SNAPAT = 0; // 清單是什麼時候從電腦讀到的：還沒連上又切走，不能把舊的當成新的
+function snapDrop() { try { localStorage.removeItem('bsnap'); } catch {} }
+function snapSave() {
+  if (!LIST.length || !$('#login').hidden) return;
+  const key = CUR && !viewingSegment ? CUR.key : '', c = key && recentChats.get(key);
+  const put = items => { const t = JSON.stringify({ at: SNAPAT || Date.now(), list: LIST.filter(x => !QC.hide.has(x.key)), folded: FOLDED, order: ORDER, room: CUR ? CUR.room || CUR.key : '', key, items, iat: c ? c.iat || c.at : 0 }); if (t.length > 6e5) throw Error('太大'); localStorage.setItem('bsnap', t); };
+  try { put(c && !QC.hide.has(key) && Date.now() - (c.iat || c.at) < 12 * 3600e3 ? c.items.slice(-40) : null); } catch { snapDrop(); try { put(null); } catch { snapDrop(); } } // 存不下就只留清單
+}
+function snapBack() {
+  let j; try { j = JSON.parse(localStorage.getItem('bsnap') || 'null'); } catch {}
+  if (!j || LIST.length || OPEN_HASH || Date.now() - j.at > 12 * 3600e3 && (snapDrop(), true) || !Array.isArray(j.list) || !j.list.length || !$('#login').hidden) return;
+  try {
+    LIST = j.list; SNAPAT = j.at; FOLDED = j.folded || []; ORDER = j.order || []; renderList();
+    if (RESTORE_ROOM && RESTORE_ROOM === j.room && j.items && Date.now() - (j.iat || 0) < 12 * 3600e3 && roomTarget(RESTORE_ROOM)?.key === j.key) {
+      recentChats.set(j.key, { items: j.items, segs: null, at: Date.now(), iat: j.iat }); // iat：這些訊息真的讀到的時間，連上前再存也不續期
+      openChat(RESTORE_ROOM, { replace: !!history.state?.chat });
+    }
+  } catch { LIST = []; FOLDED = []; LISTH = ''; }
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) snapSave(); });
+addEventListener('pagehide', snapSave);
+document.addEventListener('DOMContentLoaded', snapBack);
 
 refresh();
 setInterval(() => { if (!document.hidden) refresh(); }, 4000);
